@@ -81,10 +81,12 @@ function label(...candidates: readonly unknown[]): string | undefined {
  * Join the endpoint base with the listing path. The base is treated as a
  * prefix rather than a URL to resolve against, so a deployment path such as
  * `https://gateway.example/openai/v1` keeps its segments instead of losing
- * them to `URL` resolution.
+ * them to `URL` resolution. A caller that already supplied `/models` is
+ * respected, which avoids requesting `/models/models` from a copied listing URL.
  */
 function listingUrl(baseURL: string): string {
-  return `${baseURL.replace(/\/+$/, '')}/models`
+  const trimmed = baseURL.replace(/\/+$/, '')
+  return /\/models$/i.test(trimmed) ? trimmed : `${trimmed}/models`
 }
 
 /**
@@ -136,10 +138,13 @@ async function readBounded(response: Response, url: string): Promise<string> {
  * should not deny the user the rest of a working endpoint's catalog.
  */
 function readListing(body: unknown): LlmDiscoveredModel[] {
-  const data = (body as { data?: unknown } | null)?.data
+  const data = Array.isArray(body)
+    ? body
+    : (body as { data?: unknown; models?: unknown } | null)?.data
+      ?? (body as { data?: unknown; models?: unknown } | null)?.models
   if (!Array.isArray(data)) {
     throw new LlmError(
-      'the endpoint\'s model listing has no "data" array; enter this provider\'s models by hand',
+      'the endpoint\'s model listing has no model array; enter this provider\'s models by hand',
       'DISCOVERY_FAILED',
     )
   }

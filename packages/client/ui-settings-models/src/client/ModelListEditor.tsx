@@ -14,7 +14,7 @@
  * rows the user can still fill in by hand.
  */
 
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { DiscoveredModelView, IApiClient } from '@deepseek-ai/dsh-api-remotes/client'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -164,6 +164,8 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [candidates, setCandidates] = useState<readonly DiscoveredModelView[] | undefined>(undefined)
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [candidateSearch, setCandidateSearch] = useState('')
+  const probeAbort = useRef<AbortController | undefined>(undefined)
   // Rows carry an id and a name; capacities are the exception, so they stay
   // folded until asked for rather than crowding every row with four inputs.
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
@@ -174,6 +176,19 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // FIELD: a single buffer would be displaced by editing any other field, and
   // the abandoned one would render its stored NaN as the literal `NaN`.
   const [editing, setEditing] = useState<ReadonlyMap<string, string>>(new Map())
+  useEffect(() => () => { probeAbort.current?.abort() }, [])
+  const visibleCandidates = useMemo(() => {
+    const query = candidateSearch.trim().toLocaleLowerCase()
+    if (query.length === 0) return candidates ?? []
+    return (candidates ?? []).filter(candidate => (
+      candidate.id.toLocaleLowerCase().includes(query)
+      || candidate.name?.toLocaleLowerCase().includes(query) === true
+    ))
+  }, [candidateSearch, candidates])
+  const visibleCandidateIds = useMemo(
+    () => new Set(visibleCandidates.map(candidate => candidate.id)),
+    [visibleCandidates],
+  )
 
   /** Buffer key for one capacity field; the row half moves when rows do. */
   const bufferKey = (index: number, field: CapacityField): string => `${String(index)}:${field}`
@@ -228,8 +243,12 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   }
 
   const fetchModels = async (): Promise<void> => {
+    probeAbort.current?.abort()
+    const controller = new AbortController()
+    probeAbort.current = controller
     setBusy(true)
     setFailure(undefined)
+    setCandidateSearch('')
     try {
       const response = await api.llm.discoverModels({
         settingsNs: probe.settingsNs,
@@ -237,12 +256,15 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         ...probe.baseURL === undefined || probe.baseURL.length === 0 ? {} : { baseURL: probe.baseURL },
         ...probe.api === undefined ? {} : { api: probe.api },
         ...probe.apiKey === undefined ? {} : { apiKey: probe.apiKey },
-      })
+      }, controller.signal)
       if (!response.result.ok) {
         setFailure(response.result.error.message)
         return
       }
-      const found = response.result.value.models
+      // The host normally deduplicates endpoint rows; keeping the last row by
+      // id here also makes the picker safe for an adapter that returns a raw
+      // listing with duplicate records.
+      const found = [...new Map(response.result.value.models.map(model => [model.id, model])).values()]
       if (found.length === 0) {
         setFailure(t('fetchEmpty'))
         return
@@ -253,17 +275,22 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       setCandidates(found)
       setPicked(new Set(found.filter(model => !known.has(model.id)).map(model => model.id)))
     } catch (error) {
+      if (controller.signal.aborted) return
       // The transport rejected rather than answering; without this the button
       // would stay busy with nothing shown.
       setFailure(messageOf(error))
     } finally {
-      setBusy(false)
+      if (probeAbort.current === controller) {
+        probeAbort.current = undefined
+        setBusy(false)
+      }
     }
   }
 
   const closePicker = (): void => {
     setCandidates(undefined)
     setPicked(new Set())
+    setCandidateSearch('')
   }
 
   const adoptPicked = (): void => {
@@ -289,6 +316,19 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       return next
     })
   }
+
+  /** Change only rows currently visible through the search filter. */
+  const setVisiblePicked = (mode: 'all' | 'none' | 'invert'): void => {
+    setPicked((current) => {
+      const next = new Set(current)
+      for (const id of visibleCandidateIds) {
+        if (mode === 'all' || (mode === 'invert' && !next.has(id))) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+
 
   // A route the adapter already describes answers without an endpoint; only a
   // draft with neither has nothing to ask about.
@@ -441,12 +481,39 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         footer={(
           <>
             <Button variant="outline" onClick={closePicker}>{t('cancel')}</Button>
-            <Button variant="outline" onClick={adoptPicked}>{t('fetchAdopt')}</Button>
+            <Button variant="outline" disabled={picked.size === 0} onClick={adoptPicked}>{t('fetchAdopt')}</Button>
           </>
         )}
       >
+        <div className={styles['candidateToolbar']}>
+          <label className={styles['candidateSearchLabel']}>
+            <span className={styles['hiddenLabel']}>{t('fetchSearch')}</span>
+            <input
+              className={styles['input']}
+              type="search"
+              value={candidateSearch}
+              placeholder={t('fetchSearchPlaceholder')}
+              aria-label={t('fetchSearch')}
+              onChange={(event) => { setCandidateSearch(event.target.value) }}
+            />
+          </label>
+          <div className={styles['candidateActions']}>
+            <button type="button" className={styles['linkButton']} disabled={visibleCandidates.length === 0} onClick={() => { setVisiblePicked('all') }}>
+              {t('fetchSelectAll')}
+            </button>
+            <button type="button" className={styles['linkButton']} disabled={visibleCandidates.length === 0} onClick={() => { setVisiblePicked('none') }}>
+              {t('fetchSelectNone')}
+            </button>
+            <button type="button" className={styles['linkButton']} disabled={visibleCandidates.length === 0} onClick={() => { setVisiblePicked('invert') }}>
+              {t('fetchInvert')}
+            </button>
+          </div>
+        </div>
+        {visibleCandidates.length === 0
+          ? <p className={styles['modelEmpty']}>{t('fetchNoMatches')}</p>
+          : null}
         <ul className={styles['candidateList']}>
-          {(candidates ?? []).map(candidate => (
+          {visibleCandidates.map(candidate => (
             <li key={candidate.id} className={styles['candidate']}>
               <label className={styles['candidateLabel']}>
                 <input
@@ -454,10 +521,10 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
                   checked={picked.has(candidate.id)}
                   onChange={() => { toggle(candidate.id) }}
                 />
-                {/* The id alone: it is the string adoption writes, and the
-                    capacities the endpoint reported are adopted with it and
-                    editable in the row that appears. */}
-                <span className={styles['candidateId']}>{candidate.id}</span>
+                <span className={styles['candidateId']}>
+                  {candidate.id}
+                  {candidate.name === undefined ? null : <span className={styles['candidateName']}>{candidate.name}</span>}
+                </span>
               </label>
             </li>
           ))}

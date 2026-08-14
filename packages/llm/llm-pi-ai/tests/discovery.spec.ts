@@ -127,6 +127,18 @@ describe('draft-provider model discovery', () => {
     expect(server.headers[0]?.authorization).toBe('Bearer probe-key')
     expect(server.headers[0]?.['user-agent']).toBe(userAgent())
   })
+  it.each([
+    ['top-level array', JSON.stringify([{ id: 'array-model' }])],
+    ['models envelope', JSON.stringify({ models: [{ id: 'models-model', name: 'Models model' }] })],
+  ] as const)('accepts a %s listing response', async (_label, body) => {
+    const server = await listingServer({ body })
+    const ctx = await harness()
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url })).resolves.toEqual(
+      _label === 'top-level array'
+        ? [{ id: 'array-model' }]
+        : [{ id: 'models-model', name: 'Models model' }],
+    )
+  })
 
   it('keeps a deployment path instead of resolving it away', async () => {
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'm' }] }) })
@@ -226,11 +238,11 @@ describe('draft-provider model discovery', () => {
   })
 
   it('reports a reply that is not a model listing', async () => {
-    const server = await listingServer({ body: '{"models":[]}' })
+    const server = await listingServer({ body: '{"unexpected":[]}' })
     const ctx = await harness()
 
     await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url }))
-      .rejects.toThrow(/no "data" array; enter this provider's models by hand/)
+      .rejects.toThrow(/has no model array; enter this provider's models by hand/)
 
     const broken = await listingServer({ body: 'not json at all' })
     await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: broken.url }))

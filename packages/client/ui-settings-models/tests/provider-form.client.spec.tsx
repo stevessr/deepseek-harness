@@ -568,6 +568,35 @@ describe('endpoint interrogation', () => {
     expandModel(1)
     expect(screen.queryByLabelText(`${en.modelContextWindow} 1`)).toBeNull()
   })
+  it('searches candidates and changes only the visible selection set', async () => {
+    const discover = vi.fn(() => Promise.resolve(ok({
+      models: [{ id: 'alpha' }, { id: 'beta' }, { id: 'gamma' }],
+    })))
+    const { mutate } = await mountSection({ discover })
+    openEditor('openai')
+
+    fireEvent.click(screen.getByText(en.fetchModels))
+    const dialog = await screen.findByRole('dialog')
+    const checkboxes = (): HTMLInputElement[] =>
+      [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+    expect(checkboxes().map(box => box.checked)).toEqual([true, true, true])
+
+    fireEvent.change(screen.getByLabelText(en.fetchSearch), { target: { value: 'alpha' } })
+    fireEvent.click(screen.getByText(en.fetchSelectNone))
+    expect(checkboxes().map(box => box.checked)).toEqual([false])
+
+    fireEvent.change(screen.getByLabelText(en.fetchSearch), { target: { value: '' } })
+    fireEvent.click(screen.getByText(en.fetchInvert))
+    expect(checkboxes().map(box => box.checked)).toEqual([true, false, false])
+
+    fireEvent.change(screen.getByLabelText(en.fetchSearch), { target: { value: 'beta' } })
+    fireEvent.click(screen.getByText(en.fetchSelectAll))
+    fireEvent.click(screen.getByText(en.fetchAdopt))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops[0]?.value).toEqual([{ id: 'alpha' }, { id: 'beta' }])
+  })
+
 
   it('closes the picker without adopting anything on cancel', async () => {
     const discover = vi.fn(() => Promise.resolve(ok({ models: [{ id: 'fresh' }] })))
