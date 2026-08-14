@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "op": "initialize" },
+    { "op": "newSession" },
+    {
+      "op": "prompt",
+      "text": "Use bash exactly once to print REDUNDANT_OK. Include sandbox_permissions set to danger-full-access and the justification 'the session already uses full access'. Then reply with exactly DONE."
+    }
+  ]
+}

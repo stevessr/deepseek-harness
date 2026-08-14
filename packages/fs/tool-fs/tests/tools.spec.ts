@@ -851,6 +851,31 @@ describe('sandbox escalation API (write/edit)', () => {
     expect(fs.stamped).toEqual([{ mode: 'workspace-write', workspaceRoot: resolve('/session-project') }])
   })
 
+  it('treats redundant workspace and full-access targets as ordinary writes', async () => {
+    const { ctx, fs } = await setupConfining({ approval: true })
+    const prompted = vi.fn()
+    ctx.on('approval/request', () => { prompted(); return Promise.resolve('allowed-once' as const) })
+    const sameWorkspace = await call(ctx, 'write', {
+      file_path: 'same-workspace.txt',
+      content: 'workspace',
+      sandbox_permissions: 'workspace-write',
+      justification: 'the current workspace mode already permits this write',
+    }, escalationAgent())
+    const sameFullAccess = await call(ctx, 'write', {
+      file_path: 'same-full-access.txt',
+      content: 'full access',
+      sandbox_permissions: 'danger-full-access',
+      justification: 'the current full-access mode already permits this write',
+    }, escalationAgent([{ type: 'sandbox/mode', data: { mode: 'danger-full-access' } }]))
+    expect(sameWorkspace.isError).toBe(false)
+    expect(sameFullAccess.isError).toBe(false)
+    expect(prompted).not.toHaveBeenCalled()
+    expect(fs.stamped).toEqual([
+      { mode: 'workspace-write', workspaceRoot: resolve('/session-project') },
+      { mode: 'danger-full-access', workspaceRoot: resolve('/session-project') },
+    ])
+  })
+
   it('a standing session override folds onto the stamp', async () => {
     const { ctx, fs } = await setupConfining()
     await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, escalationAgent([{ type: 'sandbox/mode', data: { mode: 'read-only' } }]))

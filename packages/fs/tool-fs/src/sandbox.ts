@@ -52,8 +52,8 @@ export class FsSandboxController {
   /**
    * The escalation schema fields for a mutating tool's `parameters`. Call it
    * only under a confining backend (guard on {@link escalationModes}); the
-   * enum pins the closed target vocabulary, the strict-wider check happens per
-   * call at execution.
+   * enum pins the closed target vocabulary, while redundant-target handling
+   * and the strict-wider check happen per call at execution.
    * @returns the two escalation parameter specs.
    */
   schemaFields(): EscalationSchemaFields {
@@ -61,8 +61,7 @@ export class FsSandboxController {
       sandbox_permissions: {
         type: 'string',
         enum: [...this.escalationModes],
-        description: 'The wider sandbox mode this file operation needs. Only valid as a one-shot retry '
-          + 'of an operation the sandbox just denied; requires justification and user approval.',
+        description: 'The wider sandbox mode this file operation needs. Only valid as a one-shot retry of an operation the sandbox just denied; requires justification and user approval.',
       },
       justification: {
         type: 'string',
@@ -73,11 +72,10 @@ export class FsSandboxController {
   }
 
   /**
-   * The policy to stamp onto this mutation: an approved escalation grant (a
-   * strictly wider retry resolved through `ctx.approval` before anything
-   * executes), else the session's standing mode. The calling session's cwd is
-   * always carried as the workspace root. Validates the escalation argument
-   * pairing first.
+   * The policy to stamp onto this mutation: an approved strictly wider retry
+   * resolved through `ctx.approval`, a redundant current-mode target, or the
+   * session's standing mode. The calling session's cwd is always carried as
+   * the workspace root. Validates the escalation argument pairing first.
    * @param toolName - the mutating tool's name, for the approval audit trail.
    * @param args - the call's escalation arguments.
    * @param exec - the tool-execution context (agent, callId, signal).

@@ -585,6 +585,14 @@ const SCENARIOS: Scenario[] = [
     env: { DSH_PERMISSION_MODE: 'workspace-write' },
   },
   {
+    name: 'escalation-redundant',
+    hasModelTurn: true,
+    recorded: false,
+    overridden: true,
+    headerClass: 'sandbox',
+    env: { DSH_PERMISSION_MODE: 'danger-full-access' },
+  },
+  {
     name: 'fs-escalation-approved',
     hasModelTurn: true,
     recorded: true,

@@ -1,0 +1,37 @@
+[
+  {
+    "kind": "chunks",
+    "chunks": [
+      { "type": "block-start", "index": 0, "blockType": "tool-call" },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "call_redundant",
+        "name": "bash",
+        "argumentsDelta": "{\"command\":\"printf 'REDUNDANT_OK\\\\n'\",\"description\":\"Print the redundant-mode marker\",\"sandbox_permissions\":\"danger-full-access\",\"justification\":\"the session already uses full access\"}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "call_redundant",
+          "name": "bash",
+          "arguments": "{\"command\":\"printf 'REDUNDANT_OK\\\\n'\",\"description\":\"Print the redundant-mode marker\",\"sandbox_permissions\":\"danger-full-access\",\"justification\":\"the session already uses full access\"}"
+        }
+      },
+      { "type": "usage", "usage": { "inputTokens": 10, "outputTokens": 8 } },
+      { "type": "finish", "reason": { "kind": "tool-calls" } }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      { "type": "block-start", "index": 0, "blockType": "text" },
+      { "type": "text-delta", "index": 0, "text": "DONE" },
+      { "type": "block-end", "index": 0, "block": { "type": "text", "text": "DONE" } },
+      { "type": "usage", "usage": { "inputTokens": 10, "outputTokens": 2 } },
+      { "type": "finish", "reason": { "kind": "stop" } }
+    ]
+  }
+]

@@ -134,29 +134,37 @@ export interface EscalationRequest {
   requestedMode: string
   /** The model's one-sentence reason, shown verbatim to the user inside the audit reason. */
   justification: string
-  /** The call's effective mode (session override ?? composition default) the request must strictly widen. */
+  /** The call's effective mode (session override ?? composition default); the request must widen it unless it repeats this mode. */
   effectiveMode: SandboxMode
   /** The family's noun for the escalated action in user-facing texts (`command` for bash, `operation` for fs). */
   subject: string
 }
 
 /**
- * Resolve a sandbox-escalation request BEFORE anything executes: check strict
- * widening against the call's effective mode, then resolve the approval
- * channel, then map every outcome — the ordered fail-closed sequence both
- * enforcing families share. Returns the granted mode to stamp onto exactly
- * this call; throws the distinct verbatim text for every other path (a
- * non-widening request, a missing approval service, an agent-less execution,
- * a rejection, a cancellation, an unanswerable ask) — the tool registry turns
- * the throw into the call's isError result, and nothing has run. A
- * non-widening request never prompts a human.
+ * Resolve a sandbox-escalation request BEFORE anything executes. A target that
+ * already equals the call's effective mode is idempotent and returns that mode
+ * without approval; this handles the registry-global schema exposing a target
+ * that a session already uses. Otherwise check strict widening, then resolve the
+ * approval channel, then map every outcome — the ordered fail-closed sequence
+ * both enforcing families share. Returns the granted mode to stamp onto exactly
+ * this call; throws the distinct verbatim text for every other path (a narrower
+ * or unknown target, a missing approval service, an agent-less execution, a
+ * rejection, a cancellation, an unanswerable ask) — the tool registry turns the
+ * throw into the call's isError result, and nothing has run. A non-widening
+ * request never prompts a human.
  * @param request - the escalation to judge (see {@link EscalationRequest}).
  * @param approval - the approval ingredients the tool holds (see {@link EscalationApproval}).
- * @returns the granted mode, consumed by the one call that asked.
+ * @returns the granted or already-effective mode, consumed by the one call that asked.
  */
 export async function approveEscalation<A, C>(request: EscalationRequest, approval: EscalationApproval<A, C>): Promise<SandboxMode> {
   const { requestedMode: mode, effectiveMode, justification, subject } = request
-  // Strict widening is an EXECUTION check against the call's effective mode —
+  // Schemas are registry-global, so a session may already use an advertised
+  // target. Reusing that mode changes no authority and must not prompt.
+  if (mode === effectiveMode
+    && (mode === 'read-only' || mode === 'workspace-write' || mode === 'danger-full-access')) {
+    return effectiveMode
+  }
+  // Strict widening remains an EXECUTION check for every non-redundant target —
   // deliberately not a schema constraint (the enum is the closed target
   // vocabulary; the effective mode is per-call truth).
   if (!(WIDER_MODES[effectiveMode] ?? []).includes(mode as SandboxMode)) {
