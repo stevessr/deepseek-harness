@@ -11,7 +11,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import type { Config } from './index.ts'
-
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 /**
  * The subprocess seam's scrubbed parent env (credential-shaped and stale
  * `DSH_*` names dropped), plus the spec's explicit env. The MCP SDK owns the
@@ -26,9 +26,10 @@ function buildChildEnv(extra: Record<string, string>): Record<string, string> {
  * Create an MCP transport from the resolved plugin config.
  *
  * @param config - Resolved plugin config discriminated on `transport`.
+ * @param oauthProvider - optional SDK OAuth provider for Streamable HTTP authorization.
  * @returns A connected-ready MCP Transport (stdio or Streamable HTTP).
  */
-export function createTransport(config: Config): Transport {
+export function createTransport(config: Config, oauthProvider?: OAuthClientProvider): Transport {
   switch (config.transport) {
     case 'stdio':
       return new StdioClientTransport({
@@ -38,13 +39,14 @@ export function createTransport(config: Config): Transport {
         cwd: config.cwd,
       })
     case 'streamable-http':
-      // The MCP SDK's StreamableHTTPClientTransport has optional callback
-      // properties typed without `| undefined` (exactOptionalPropertyTypes
-      // mismatch with the Transport interface); the SDK constructed the
-      // object, so the cast records only that widening.
+      // Static headers remain attached to every request. OAuth adds its own
+      // Authorization header through the SDK without persisting a token.
       return new StreamableHTTPClientTransport(
         new URL(config.url),
-        { requestInit: { headers: config.headers } },
+        {
+          ...oauthProvider === undefined ? {} : { authProvider: oauthProvider },
+          requestInit: { headers: config.headers },
+        },
       ) as Transport
   }
 }

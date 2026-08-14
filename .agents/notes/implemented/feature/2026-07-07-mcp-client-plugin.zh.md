@@ -48,6 +48,13 @@ interface StreamableHttpConfig {
   serverName: string          // required namespace, ^[A-Za-z0-9_-]{1,32}$
   url: string
   headers?: Record<string, string>
+  oauth?: {
+    redirectUrl: string
+    clientName?: string
+    clientId?: string
+    clientSecretEnv?: string
+    scopes?: string[]
+  }
   toolCallTimeoutMs?: number  // default 60_000
 }
 
@@ -81,9 +88,13 @@ type Config = StdioConfig | StreamableHttpConfig
 
 模型看到的是 `mcp__github__create_issue`、`mcp__github__search_code`、`mcp__web__search`。
 
+Streamable HTTP 可使用 MCP SDK 的 OAuth 2.0 客户端支持。启用 OAuth 时必须配置 `redirectUrl`；客户端可以动态注册，也可以使用配置的 `clientId`。`clientSecretEnv` 是凭据引用，要求同时配置 `clientId`，并通过 `ctx.credentials` 解析，因此 secret 不会进入设置或浏览器 API。客户端注册信息、PKCE verifier、OAuth state 与 token 都只保留在当前进程中。OAuth 条目必须使用 `failOnStartupError: false`：等待授权时插件需要先在无工具状态下激活，才能让管理控件保持可访问。
+
+根注册表通过特权 Host 方法和 Web 设置页公开经过清理的 OAuth 状态：已配置的服务器名、授权状态、待访问的授权 URL 与固定失败消息。`/mcp/oauth/callback` 接受授权 code 与匹配的 state，完成指定服务器或唯一待处理流程，返回固定的 no-store 文本，并在交换完成后唤醒连接监督器。Web 卡片可以打开待访问的授权 URL，并提交返回的 code 与 state。浏览器永远不会收到 token、code、PKCE verifier 或客户端 secret。
+
 ### 生命周期
 
-启动时从 `cordis.yml` 加载。HMR（热模块替换）（`@cordisjs/plugin-hmr`）提供热替换：编辑 yml 条目触发旧实例的 dispose（资源释放）（断开连接、注销工具），并创建新实例（连接、发现、注册）。目前不提供运行时动态 API。公开名称是 `(serverName, rawName)` 的纯函数，因此保持 `serverName` 不变的 HMR 替换会重建完全相同的模型可见名称——会话历史和权限规则保持有效——而添加或移除不相关的服务器永远不会重命名已有工具。
+启动时从 `cordis.yml` 加载。HMR（热模块替换）（`@cordisjs/plugin-hmr`）提供热替换：编辑 yml 条目触发旧实例的 dispose（资源释放）（断开连接、注销工具并丢弃 OAuth 状态），并创建新实例（连接、发现、注册）。目前不提供运行时动态 API。公开名称是 `(serverName, rawName)` 的纯函数，因此保持 `serverName` 不变的 HMR 替换会重建完全相同的模型可见名称——会话历史和权限规则保持有效——而添加或移除不相关的服务器永远不会重命名已有工具。
 
 ### 工具发现与注册
 
@@ -189,11 +200,16 @@ v1 否决。它能防止跨服务器冲突，但无法将 MCP 注册与原生 ha
 
 否决。DeepSeek 序列化器中的 `flattenText()` 在将 `ContentBlock[]` 扁平化为协议格式（wire format）时使用 `join('')`（无分隔符）。多个 text 块会静默丢失块间边界——这是正确性缺陷。所有现有工具返回单个 TextBlock；MCP 桥接遵循同一做法。
 
+### 在设置或浏览器存储中持久化 OAuth token
+
+否决。设置与 Web 存储会让 bearer 和 refresh token 暴露给更广泛的读取方，并要求加密与轮换规则。进程内状态将凭据限制在 MCP 客户端生命周期中；Host 重启后需要重新授权是有意行为。
+
 ## 测试
 
 覆盖范围按层级列出；每项行为都放在能够表达它的最低成本层级。
 
-- **单元测试**（`tests/mcp-client.spec.ts`、`tests/apply.spec.ts`，mock MCP SDK）：`publicToolName` 算法（干净名称、规范化、截断加 hash、确定性、不同标识的分离）、raw 与 public 的协议纪律、跨服务器与原生工具共存、重复 `serverName` 加载失败与预留释放、无效工具列表拒绝、注册代切换/回滚、重新同步失败时保留上一代注册、结果映射、取消、配置 schema 校验。100% 逐文件覆盖率门禁约束该包。
+- **单元测试**（`tests/mcp-client.spec.ts`、`tests/apply.spec.ts`，mock MCP SDK）：`publicToolName` 算法（干净名称、规范化、截断加 hash、确定性、不同标识的分离）、raw 与 public 的协议纪律、跨服务器与原生工具共存、重复 `serverName` 加载失败与预留释放、无效工具列表拒绝、注册代切换/回滚、重新同步失败时保留上一代注册、结果映射、取消、OAuth 配置校验、state 检查、code 交换、清理后的状态与凭据查找。100% 逐文件覆盖率门禁约束该包。
+- **Web/API**：Host 测试固定特权 `mcp.oauth` 与 `mcp.oauthComplete` 方法及固定 callback 响应；组件测试固定缺席、待授权、已授权和失败状态，且不会公开 secret。
 - **E2E**（`tests/mcp-client.e2e.ts`，无需密钥）：使用真实 MCP 协议对接仓库内的 fixture（测试前置数据）服务器、`@modelcontextprotocol/server-everything` 和 `@modelcontextprotocol/server-filesystem`（stdio 传输），以及进程内 `StreamableHTTPServerTransport` 服务器（Streamable HTTP 传输）——命名空间下的发现、带点号名称的端到端规范化、执行往返、重复 `serverName` 拒绝、dispose。
 - **快照**：刻意不做。MCP 工具不引入新的展示形态——它们以原始 `ToolDefinition` 注册，UI 消费方使用各自展示测试套件已固定的通用卡片兜底。将 MCP 服务器添加到某个可运行的快照组合会改变其已固定的系统提示词 fixture，且使每次回放依赖于 spawn 外部 MCP 服务器进程，而新增行为为零。如果后续变更为 MCP 工具引入专属渲染意图，该变更届时自行声明快照覆盖。
 
@@ -206,3 +222,4 @@ v1 否决。它能防止跨服务器冲突，但无法将 MCP 注册与原生 ha
 - **工具 schema 质量**：MCP 服务器可能暴露描述不佳的工具（模糊的描述、不完整的 JSON Schema）。harness 原样透传——垃圾进垃圾出；这是服务器作者的责任，不是桥接的。
 - **Stdio 进程管理**：行为异常的 MCP 服务器如果忽略信号，可能卡住 dispose。Cordis fiber 的 dispose 具有有界的完全停稳过程；卡住的传输层最终会在框架层面超时。
 - 崩溃恢复在[重连预算](2026-08-06-mcp-client-auto-reconnect.md)内自动进行；耗尽后或配置 `reconnect.enabled: false` 时回退为手动重新加载。
+- 启用 OAuth 的 HTTP 服务器可从 Web 设置页完成授权，然后进入普通的重连与发现生命周期。按设计，授权不会跨进程重启保留。

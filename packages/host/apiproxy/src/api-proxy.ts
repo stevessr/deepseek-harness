@@ -15,6 +15,7 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { contentHasImage, createUserMessage, freezeMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { errorChain } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-mcp-client'
 import { isAppendSurfaceEvent, isJsonValue } from '@deepseek-ai/dsh-session'
 import type { JsonValue, Session, SessionEvent, SessionEventMap, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
@@ -1925,6 +1926,11 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return { code: 'internal', message: 'credentials service is absent: this deployment does not mount a credential provider (e.g. @deepseek-ai/dsh-credentials-local) in its composition', details: {} }
   }
 
+  /** Missing-service report for an optional MCP OAuth deployment. */
+  function mcpOAuthAbsent(): RpcError {
+    return { code: 'internal', message: 'MCP OAuth is unavailable: this deployment has no OAuth-enabled MCP HTTP client', details: {} }
+  }
+
   /** Map one redacted settings descriptor to its wire view. */
   function namespaceView(descriptor: SettingsDescriptor): SettingsNamespaceView {
     return {
@@ -3361,6 +3367,34 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             code: 'credential-rejected',
             message: error instanceof Error ? error.message : String(error),
             details: { ref },
+          })
+        }
+        return ok(request, {})
+      },
+    },
+    mcp: {
+      oauth(request) {
+        const registry = ctx.get('mcpOAuth')
+        if (registry === undefined) return Promise.resolve(ok(request, { servers: [] }))
+        return Promise.resolve(ok(request, {
+          servers: registry.list().map(entry => ({
+            serverName: entry.serverName,
+            authorized: entry.status.authorized,
+            ...entry.status.authorizationUrl === undefined ? {} : { authorizationUrl: entry.status.authorizationUrl },
+            ...entry.status.error === undefined ? {} : { error: entry.status.error },
+          })),
+        }))
+      },
+      async oauthComplete(request) {
+        const registry = ctx.get('mcpOAuth')
+        if (registry === undefined) return err(request, mcpOAuthAbsent())
+        try {
+          await registry.complete(request.payload.serverName, request.payload.code, request.payload.state)
+        } catch {
+          return err(request, {
+            code: 'internal',
+            message: 'MCP OAuth authorization failed',
+            details: { serverName: request.payload.serverName },
           })
         }
         return ok(request, {})

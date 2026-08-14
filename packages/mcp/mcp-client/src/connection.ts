@@ -17,13 +17,15 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { createTransport } from './transport.ts'
 import { syncTools } from './tools.ts'
 import type { ToolBridgeOptions, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
-
+import { ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from './oauth.ts'
+import type { McpOAuthControl } from './oauth.ts'
 /** Automatic reconnect policy for one MCP server connection. */
 export interface ReconnectConfig {
   /** Reconnect automatically after a lost connection (default true). */
@@ -48,6 +50,7 @@ export const RECONNECT_DEFAULTS: Required<ReconnectConfig> = Object.freeze({
 // Keep one additional second for the process-close event that proves the old
 // generation is gone; timing out fails closed instead of overlapping children.
 const GENERATION_CLOSE_TIMEOUT_MS = 5_000
+type OAuthTransport = Transport & { finishAuth?: (code: string) => Promise<void> }
 
 /** Fully resolved reconnect policy captured at plugin load. */
 export type ResolvedReconnectPolicy = Readonly<Required<ReconnectConfig>>
@@ -97,17 +100,11 @@ export interface ConnectionOutcome {
 
 /** Handle for one plugin instance's supervised connection. */
 export interface ConnectionHandle {
-  /**
-   * Settles when the first connection attempt completes (success or failure).
-   * The supervisor enters its reconnect loop regardless; the caller decides
-   * whether a failed startup is fatal via `failOnStartupError`.
-   */
+  /** Settles when the first connection attempt completes (success or failure). */
   ready: Promise<ConnectionOutcome>
-  /**
-   * Stop reconnection, close the live client, wait for the in-flight attempt
-   * and queued tool syncs to quiesce, then unregister every tool this server
-   * still owns.
-   */
+  /** OAuth control when this instance is an OAuth-enabled HTTP server. */
+  oauth?: McpOAuthControl
+  /** Stop reconnection, close the live client, and unregister every owned tool. */
   dispose(): Promise<void>
 }
 
@@ -118,9 +115,15 @@ export interface ConnectionHandle {
  * @param ctx - Cordis context providing the `tools` registry and logger.
  * @param config - Resolved plugin config selecting the transport and server identity.
  * @param policy - Resolved reconnect policy from {@link resolveReconnectPolicy}.
+ * @param oauthClientSecret - credential-provider value for a pre-registered confidential client.
  * @returns Handle with a `ready` promise for startup-await and a `dispose` for teardown.
  */
-export function startConnection(ctx: Context, config: Config, policy: ResolvedReconnectPolicy): ConnectionHandle {
+export function startConnection(
+  ctx: Context,
+  config: Config,
+  policy: ResolvedReconnectPolicy,
+  oauthClientSecret?: string,
+): ConnectionHandle {
   const label = `mcp-client(${config.serverName})`
   const opts: ToolBridgeOptions = {
     registrationFailure: 'contain',
@@ -133,6 +136,12 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
   const startupOpts: ToolBridgeOptions = config.failOnStartupError
     ? { ...opts, registrationFailure: 'throw' }
     : opts
+  const oauth = config.transport === 'streamable-http' && config.oauth !== undefined
+    ? new MemoryMcpOAuthProvider(config.oauth, () => { wakeReconnect() }, oauthClientSecret)
+    : undefined
+  const unregisterOAuth = oauth === undefined
+    ? undefined
+    : ensureMcpOAuthRegistry(ctx).register(config.serverName, oauth)
 
   let disposed = false
   /** Current generation: the connecting or connected client; undefined during backoff waits and after final failure. */
@@ -223,6 +232,15 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     // An armed reconnect timer must never hold the process open on its own.
     reconnectTimer.unref()
   }
+  function wakeReconnect(): void {
+    if (disposed || client !== undefined) return
+    if (reconnectTimer !== undefined) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = undefined
+    }
+    failedAttempts = 0
+    settling = connectGeneration(false)
+  }
 
   /**
    * One connection attempt: fresh transport + client (the MCP SDK binds a
@@ -268,8 +286,11 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
         }
       },
     )
+    let transport: OAuthTransport | undefined
     try {
-      await generation.connect(createTransport(config))
+      transport = createTransport(config, oauth)
+      oauth?.bindFinishAuth(transport.finishAuth?.bind(transport))
+      await generation.connect(transport)
       if (hasClosed()) {
         attemptSettled = true
         generationDown(generation)
@@ -281,6 +302,9 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       // Disposal clears current ownership before it closes the generation, so
       // only a live supervisor reports an attempt failure.
       if (isCurrent(generation)) ctx.logger.warn(`${label}: connection attempt failed: ${String(error)}`)
+      if (oauth === undefined || oauth.getStatus().authorizationUrl === undefined) {
+        oauth?.bindFinishAuth(undefined)
+      }
       try { await generation.close() } catch { /* transport already gone */ }
       const quiesced = hasClosed() || await waitForClose(closed.promise)
       attemptSettled = true
@@ -321,10 +345,11 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     /* v8 ignore next -- defensive: firstAttemptError is always set when connect/sync fails */
     return { error: firstAttemptError ?? new Error(`${label}: initial connection failed`) }
   })
-
   return {
     ready,
+    ...oauth === undefined ? {} : { oauth },
     async dispose(): Promise<void> {
+      unregisterOAuth?.()
       disposed = true
       if (reconnectTimer !== undefined) {
         clearTimeout(reconnectTimer)
@@ -334,6 +359,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       const currentClosed = clientClosed
       client = undefined
       clientClosed = undefined
+      oauth?.bindFinishAuth(undefined)
       if (current !== undefined) {
         try { await current.close() } catch { /* transport already gone */ }
         if (currentClosed !== undefined && !await waitForClose(currentClosed)) {

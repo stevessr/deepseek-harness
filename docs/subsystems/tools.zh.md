@@ -475,6 +475,46 @@ type ObjectJsonSchema = JsonSchemaNode & { type: 'object' }
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — this section is byte-identical in both language sides of the page. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxmcpoauth--mcpoauthregistry"></a>
+
+### `ctx.mcpOAuth` — `McpOAuthRegistry`
+
+Host-side registry consumed by the API proxy and WebUI.
+
+```ts cordis-catalog
+/**
+ * List all OAuth-enabled MCP server instances.
+ * @returns detached, secret-free statuses ordered by server name.
+ */
+list(): readonly McpOAuthEntry[]
+
+/**
+ * Complete one server's pending authorization-code flow.
+ * @param serverName - configured MCP server namespace.
+ * @param code - one-time authorization code.
+ * @param state - callback state bound to the pending flow.
+ */
+complete(serverName: string, code: string, state: string): Promise<void>
+
+/**
+ * Complete a callback when the redirect omitted serverName and exactly one flow is pending.
+ * @param serverName - optional configured server namespace from the callback.
+ * @param code - one-time authorization code.
+ * @param state - callback state bound to the pending flow.
+ */
+completePending(serverName: string | undefined, code: string, state: string): Promise<void>
+
+/**
+ * Register a live server control.
+ * @param serverName - configured MCP server namespace.
+ * @param control - process-local authorization control.
+ * @returns disposer releasing the server namespace.
+ */
+register(serverName: string, control: McpOAuthControl): () => void
+```
+
+Source: [`packages/mcp/mcp-client/src/oauth.ts:46`](../../packages/mcp/mcp-client/src/oauth.ts)
+
 <a id="ctxtools--toolruntime"></a>
 
 ### `ctx.tools` — `ToolRuntime`

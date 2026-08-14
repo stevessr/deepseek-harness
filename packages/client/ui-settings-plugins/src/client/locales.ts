@@ -12,6 +12,9 @@ export type PluginsSettingsLocaleKey =
   | 'retryMaxRetries' | 'retryMaxRetriesHint' | 'retryableCodes' | 'retryableCodesHint'
   | 'retryInitialDelay' | 'retryInitialDelayHint' | 'retryMaxDelay' | 'retryMaxDelayHint'
   | 'retryJitter' | 'retryJitterHint'
+  | 'mcpOAuthTitle' | 'mcpOAuthDescription' | 'mcpOAuthRefresh' | 'mcpOAuthAuthorize'
+  | 'mcpOAuthCode' | 'mcpOAuthComplete' | 'mcpOAuthAuthorized' | 'mcpOAuthPending'
+  | 'mcpOAuthUnavailable' | 'mcpOAuthFailed' | 'mcpOAuthNoServers'
   | 'webSearchTitle' | 'webSearchDescription'
   | 'webSearchApiKey' | 'webSearchApiKeyHint' | 'webSearchApiKeySet' | 'webSearchApiKeyUnset'
   | 'webSearchBaseUrl' | 'webSearchBaseUrlHint' | 'webSearchMaxUses' | 'webSearchMaxUsesHint'
@@ -65,8 +68,19 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   retryMaxDelayHint: 'Upper bound for one backoff delay.',
   retryJitter: 'Jitter ratio',
   retryJitterHint: 'Randomized delay range from 0 to 1; 0 disables jitter.',
+  mcpOAuthTitle: 'MCP OAuth',
+  mcpOAuthDescription: 'Authorize Streamable HTTP MCP servers without storing OAuth secrets.',
+  mcpOAuthRefresh: 'Refresh status',
+  mcpOAuthAuthorize: 'Open authorization',
+  mcpOAuthCode: 'Authorization code',
+  mcpOAuthComplete: 'Complete authorization',
+  mcpOAuthAuthorized: 'Authorized',
+  mcpOAuthPending: 'Authorization is required.',
+  mcpOAuthUnavailable: 'OAuth status is unavailable.',
   webSearchMaxUses: 'Max searches per request',
   webSearchMaxUsesHint: 'How many times one request may search before it must answer.',
+  mcpOAuthFailed: 'Authorization failed. Start a new authorization attempt.',
+  mcpOAuthNoServers: 'No OAuth-enabled MCP server is configured.',
   webSearchBaseUrlHint: 'Leave blank to use the provider default.',
 }
 
@@ -113,6 +127,17 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   retryMaxDelayHint: '单次退避延迟的上限。',
   retryJitter: '抖动比例',
   retryJitterHint: '0 到 1 的随机延迟范围；0 表示不使用抖动。',
+  mcpOAuthTitle: 'MCP OAuth',
+  mcpOAuthDescription: '为 Streamable HTTP MCP 提供方授权；OAuth 密钥不会被保存。',
+  mcpOAuthRefresh: '刷新状态',
+  mcpOAuthAuthorize: '打开授权页面',
+  mcpOAuthCode: '授权码',
+  mcpOAuthComplete: '完成授权',
+  mcpOAuthAuthorized: '已授权',
+  mcpOAuthPending: '需要完成授权。',
+  mcpOAuthUnavailable: '无法读取 OAuth 状态。',
+  mcpOAuthFailed: '授权失败，请重新发起授权。',
+  mcpOAuthNoServers: '没有配置启用 OAuth 的 MCP 提供方。',
   webSearchDescription: 'DeepSeek 搜索提供方。',
   webSearchApiKey: 'API Key',
   webSearchApiKeyHint: '不写入设置文件。留空表示保持当前密钥。',

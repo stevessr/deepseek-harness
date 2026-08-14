@@ -76,6 +76,12 @@ Every MCP tool has two names: the raw MCP name (sent on the wire in `tools/call`
 |---|---|
 | `ctx.tools` | Register/unregister MCP tools |
 
+## OAuth 2.0 for Streamable HTTP
+
+Streamable HTTP entries may opt into OAuth with an `oauth` config containing a redirect URL, optional client name or client ID, a credential reference for an optional client secret, and scopes. A secret reference requires a client ID and resolves through `ctx.credentials`; client registration, PKCE, and token state remain process-local. The sanitized status API exposes only authorization state, an authorization URL, and a safe error. Static `headers` remain supported and are sent alongside OAuth requests. OAuth entries require `failOnStartupError: false` so the plugin and its Web UI remain available while the first authorization is pending.
+
+The effect-scoped callback is `/mcp/oauth/callback`. It requires the authorization code and matching OAuth state, accepts an optional server name, completes exactly one pending flow when the name is omitted, then wakes the connection supervisor to reconnect. The Web UI opens the pending authorization URL and can submit the returned code with the same state. Callback responses are fixed text with `no-store` caching and never echo codes, tokens, verifiers, or client secrets. The optional Host bridge and settings card disappear cleanly when no OAuth-enabled HTTP client is composed.
+
 ## Model Experience
 
 ### Discovered MCP tools

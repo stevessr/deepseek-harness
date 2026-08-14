@@ -19,9 +19,12 @@ import { PluginsSettingsSection } from '../src/client/PluginsSettingsSection.tsx
 import type { PluginsSettingsSectionProps, PluginsSettingsTabEntry } from '../src/client/PluginsSettingsSection.tsx'
 import { WebSearchCard } from '../src/client/WebSearchCard.tsx'
 import type { WebSearchCardProps } from '../src/client/WebSearchCard.tsx'
+import { McpOAuthCard } from '../src/client/McpOAuthCard.tsx'
+import type { McpOAuthCardProps } from '../src/client/McpOAuthCard.tsx'
 import type { AgentLoopCardState } from '../src/client/agent-loop-card-controller.ts'
 import type { BashCardState } from '../src/client/bash-card-controller.ts'
 import type { CardFieldState, CardShell } from '../src/client/card-form.ts'
+import type { McpOAuthCardState } from '../src/client/mcp-oauth-card-controller.ts'
 import type { WebSearchCardState } from '../src/client/web-search-card-controller.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -285,6 +288,45 @@ describe('BashCard', () => {
     fireEvent.click(screen.getByText(en.bashTitle))
 
     expect(screen.queryByLabelText(en.bashTimeoutMs)).toBeNull()
+  })
+})
+
+describe('McpOAuthCard', () => {
+  it('hides itself when the host exposes no OAuth-enabled servers', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({ loading: false, unavailable: false, servers: [] })
+    const props = {
+      t,
+      useMcpOAuthCard: bindSnapshotSelector(store),
+      refresh: vi.fn(),
+      complete: vi.fn(),
+    } as unknown as McpOAuthCardProps
+    render(<McpOAuthCard {...props} />)
+    expect(screen.queryByText(en.mcpOAuthTitle)).toBeNull()
+  })
+
+  it('opens authorization and clears the callback code before sending it', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({
+      loading: false,
+      unavailable: false,
+      servers: [{ serverName: 'remote', authorized: false, authorizationUrl: 'https://auth.example/start?state=callback-state' }],
+    })
+    const complete = vi.fn()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const props = {
+      t,
+      useMcpOAuthCard: bindSnapshotSelector(store),
+      refresh: vi.fn(),
+      complete,
+    } as unknown as McpOAuthCardProps
+    render(<McpOAuthCard {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthAuthorize }))
+    expect(open).toHaveBeenCalledWith('https://auth.example/start?state=callback-state', '_blank', 'noopener,noreferrer')
+    const input = screen.getByLabelText(en.mcpOAuthCode)
+    fireEvent.change(input, { target: { value: 'one-time-code' } })
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthComplete }))
+    expect(complete).toHaveBeenCalledWith('remote', 'one-time-code', 'callback-state')
+    expect(input).toHaveProperty('value', '')
+    open.mockRestore()
   })
 })
 

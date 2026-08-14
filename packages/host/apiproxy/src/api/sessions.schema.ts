@@ -173,11 +173,18 @@ export const modelCatalogModelSchema = z.object({
   reasoning: modelReasoningSchema.optional(),
 }) satisfies z.ZodType<Wire<ModelCatalogModel>>
 
+const modelProviderTiersSchema = z.object({
+  fast: z.string().min(1).optional(),
+  ultrafast: z.string().min(1).optional(),
+})
+
 /** One successfully loaded provider group. */
 export const modelProviderGroupSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   models: z.array(modelCatalogModelSchema),
+  /** Optional model aliases for latency-sensitive selection. */
+  tiers: modelProviderTiersSchema.optional(),
 }) satisfies z.ZodType<Wire<ModelProviderGroup>>
 
 /** One provider-local catalog failure. */

@@ -128,6 +128,12 @@ export interface ModelCatalogModel {
   reasoning?: ModelReasoning
 }
 
+/** Optional speed-tier aliases published with a provider's model directory. */
+export interface ModelProviderTiers {
+  fast?: string
+  ultrafast?: string
+}
+
 /** One provider and the models it advertised successfully. */
 export interface ModelProviderGroup {
   /** Provider route id used for requests. */
@@ -136,6 +142,8 @@ export interface ModelProviderGroup {
   name: string
   /** Models in provider-preferred order. */
   models: ModelCatalogModel[]
+  /** Optional model aliases for latency-sensitive selection. */
+  tiers?: ModelProviderTiers
 }
 
 /** A provider whose asynchronous catalog lookup failed. */

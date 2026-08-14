@@ -48,6 +48,13 @@ interface StreamableHttpConfig {
   serverName: string          // required namespace, ^[A-Za-z0-9_-]{1,32}$
   url: string
   headers?: Record<string, string>
+  oauth?: {
+    redirectUrl: string
+    clientName?: string
+    clientId?: string
+    clientSecretEnv?: string
+    scopes?: string[]
+  }
   toolCallTimeoutMs?: number  // default 60_000
 }
 
@@ -81,9 +88,13 @@ Example `cordis.yml` usage:
 
 The model sees `mcp__github__create_issue`, `mcp__github__search_code`, `mcp__web__search`.
 
+Streamable HTTP may use the MCP SDK's OAuth 2.0 client support. `redirectUrl` is required when OAuth is enabled; the client may use dynamic registration or a configured `clientId`. `clientSecretEnv` is a credential reference, requires `clientId`, and resolves through `ctx.credentials` so the secret never enters settings or the browser API. Client registration, PKCE verifier, OAuth state, and tokens remain process-local. OAuth entries require `failOnStartupError: false`: the plugin must activate without tools while authorization is pending so its management controls remain reachable.
+
+The root registry publishes sanitized OAuth status to privileged Host methods and the Web settings page: configured server name, authorized state, pending authorization URL, and a fixed failure message. `/mcp/oauth/callback` accepts an authorization code and matching state, completes either the named server or the sole pending flow, returns fixed no-store text, and wakes the connection supervisor after the exchange. The Web card can open the pending authorization URL and submit the returned code and state. Tokens, codes, PKCE verifiers, and client secrets are never returned to the browser.
+
 ### Lifecycle
 
-Boot-time from `cordis.yml`. HMR (`@cordisjs/plugin-hmr`) provides hot-swap: editing the yml entry triggers dispose of the old instance (disconnects, unregisters tools) and creation of a new one (connects, discovers, registers). No runtime-dynamic API for now. Public names are pure functions of `(serverName, rawName)`, so an HMR swap that keeps `serverName` recreates identical model-facing names — session history and permission rules stay valid — and adding or removing an unrelated server never renames an existing tool.
+Boot-time from `cordis.yml`. HMR (`@cordisjs/plugin-hmr`) provides hot-swap: editing the yml entry triggers dispose of the old instance (disconnects, unregisters tools, and discards OAuth state) and creation of a new one (connects, discovers, registers). No runtime-dynamic API for now. Public names are pure functions of `(serverName, rawName)`, so an HMR swap that keeps `serverName` recreates identical model-facing names — session history and permission rules stay valid — and adding or removing an unrelated server never renames an existing tool.
 
 ### Tool discovery and registration
 
@@ -189,11 +200,16 @@ Rejected. The remote name is untrusted, non-unique across deployments, and chang
 
 Rejected. `flattenText()` in the DeepSeek serializer uses `join('')` (no separator) when flattening `ContentBlock[]` to wire format. Multiple text blocks would silently lose inter-block boundaries — a correctness bug. All existing tools return a single TextBlock; the MCP bridge follows suit.
 
+### Persist OAuth tokens in settings or browser storage
+
+Rejected. Settings and Web storage would expose bearer and refresh tokens to broader readers and require encryption and rotation rules. Process-local state keeps credentials within the MCP client lifecycle; a Host restart deliberately requires authorization again.
+
 ## Testing
 
 Coverage is named per tier; each behavior lives at the cheapest tier that can express it.
 
-- **Unit** (`tests/mcp-client.spec.ts`, `tests/apply.spec.ts`, mocked MCP SDK): the `publicToolName` algorithm (clean, normalize, truncate-and-hash, determinism, distinct-identity separation), raw-vs-public wire discipline, cross-server and native-tool coexistence, duplicate-`serverName` load failure and reservation release, invalid-tool-list rejection, generation swap/rollback, failed-re-sync retention, result mapping, cancellation, config schema validation. 100% per-file coverage gates the package.
+- **Unit** (`tests/mcp-client.spec.ts`, `tests/apply.spec.ts`, mocked MCP SDK): the `publicToolName` algorithm (clean, normalize, truncate-and-hash, determinism, distinct-identity separation), raw-vs-public wire discipline, cross-server and native-tool coexistence, duplicate-`serverName` load failure and reservation release, invalid-tool-list rejection, generation swap/rollback, failed-re-sync retention, result mapping, cancellation, OAuth configuration validation, state checks, code exchange, sanitized status, and credential lookup. 100% per-file coverage gates the package.
+- **Web/API**: Host tests pin privileged `mcp.oauth` and `mcp.oauthComplete` methods plus the fixed callback response; component tests pin absent, pending, authorized, and failure states without exposing secrets.
 - **E2E** (`tests/mcp-client.e2e.ts`, keyless): the real MCP protocol against the in-repo fixture server, `@modelcontextprotocol/server-everything`, and `@modelcontextprotocol/server-filesystem` over stdio, and against an in-process `StreamableHTTPServerTransport` server over Streamable HTTP — discovery under the namespace, dotted-name normalization end to end, execution round-trips, duplicate-`serverName` rejection, disposal.
 - **Snapshot**: deliberately none. MCP tools introduce no new presentation shape — they register as raw `ToolDefinition`s and UI consumers use the generic-card fallback already pinned by their presentation suites. Adding an MCP server to a runnable snapshot composition would mutate its pinned system-prompt fixture and make every replay depend on spawning an external MCP server process for no new behavior. If a later change gives MCP tools their own render intent, that change names its snapshot coverage then.
 
@@ -206,3 +222,4 @@ Coverage is named per tier; each behavior lives at the cheapest tier that can ex
 - **Tool schema quality**: MCP servers may expose poorly-described tools (vague descriptions, incomplete JSON schemas). The harness passes them through as-is — garbage-in-garbage-out; that is the server author's responsibility, not the bridge's.
 - **Stdio process management**: a misbehaving MCP server that ignores signals could wedge dispose. The Cordis fiber disposal has bounded quiescence; a stuck transport eventually times out at the framework level.
 - Crash recovery is automatic within the [reconnect budget](2026-08-06-mcp-client-auto-reconnect.md); manual reload remains the path after exhaustion or with `reconnect.enabled: false`.
+- OAuth-enabled HTTP servers can complete authorization from the Web settings page and then enter the ordinary reconnect and discovery lifecycle. Authorization does not survive process restart by design.

@@ -1,4 +1,6 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import type { WebRoute, WebServer } from '@deepseek-ai/dsh-host-webserver'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Context } from '@deepseek-ai/cordis'
@@ -6,9 +8,10 @@ import { CallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type JsonValue } from '@deepseek-ai/dsh-tools'
 import { publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
+import { ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from '@deepseek-ai/dsh-mcp-client/src/oauth.ts'
 import { createTransport } from '@deepseek-ai/dsh-mcp-client/src/transport.ts'
+import { apply as applyMcpClient } from '@deepseek-ai/dsh-mcp-client'
 import type { Config } from '@deepseek-ai/dsh-mcp-client'
-
 const testToolSignal = new AbortController().signal
 
 // ---- Mock MCP Client ----
@@ -704,6 +707,34 @@ describe('tool execution edge cases', () => {
 })
 
 describe('createTransport', () => {
+  it('rejects OAuth configurations that cannot remain available for authorization', async () => {
+    await expect(applyMcpClient(new Context(), {
+      transport: 'streamable-http',
+      serverName: 'oauth-srv',
+      url: 'https://mcp.example/rpc',
+      headers: {},
+      oauth: { redirectUrl: 'https://client.example/mcp/oauth/callback' },
+      toolCallTimeoutMs: 60_000,
+      failOnStartupError: true,
+    })).rejects.toThrow(/requires failOnStartupError=false/)
+  })
+
+  it('requires the credential service for a confidential-client secret reference', async () => {
+    await expect(applyMcpClient(new Context(), {
+      transport: 'streamable-http',
+      serverName: 'oauth-srv',
+      url: 'https://mcp.example/rpc',
+      headers: {},
+      oauth: {
+        redirectUrl: 'https://client.example/mcp/oauth/callback',
+        clientId: 'client-id',
+        clientSecretEnv: 'MCP_CLIENT_SECRET',
+      },
+      toolCallTimeoutMs: 60_000,
+      failOnStartupError: false,
+    })).rejects.toThrow(/requires the credentials service/)
+  })
+
   it('creates StdioClientTransport for stdio config', () => {
     const config: Config = {
       transport: 'stdio',
@@ -750,7 +781,116 @@ describe('createTransport', () => {
     expect(transport).toHaveProperty('start')
     expect(transport).toHaveProperty('close')
   })
+  it('passes an OAuth provider while preserving static HTTP headers', () => {
+    const provider = new MemoryMcpOAuthProvider({ redirectUrl: 'http://127.0.0.1/callback', scopes: ['tools'] }, () => {})
+    const config: Config = {
+      transport: 'streamable-http',
+      serverName: 'oauth-srv',
+      url: 'http://localhost:3000/mcp',
+      headers: { 'X-Static': 'kept' },
+      oauth: { redirectUrl: 'http://127.0.0.1/callback', scopes: ['tools'] },
+      toolCallTimeoutMs: 60_000,
+      failOnStartupError: false,
+    }
+    const transport = createTransport(config, provider)
+    expect(transport).toHaveProperty('start')
+  })
 
+  it('lists sanitized OAuth status and completes one pending callback', async () => {
+    const ctx = new Context()
+    const registry = ensureMcpOAuthRegistry(ctx)
+    const provider = new MemoryMcpOAuthProvider({ redirectUrl: 'http://127.0.0.1/callback' }, () => {})
+    const completed: string[] = []
+    const state = provider.state()
+    provider.redirectToAuthorization(new URL(`https://auth.example/authorize?state=${state}`))
+    provider.bindFinishAuth(async (code) => {
+      completed.push(code)
+      provider.saveTokens({ access_token: 'secret', token_type: 'Bearer' })
+    })
+    const unregister = registry.register('remote', provider)
+    expect(registry.list()).toEqual([{
+      serverName: 'remote',
+      status: { configured: true, authorized: false, authorizationUrl: `https://auth.example/authorize?state=${state}` },
+    }])
+    await registry.completePending(undefined, 'one-time-code', state)
+    expect(completed).toEqual(['one-time-code'])
+    expect(JSON.stringify(registry.list())).not.toContain('secret')
+    unregister()
+    expect(registry.list()).toEqual([])
+  })
+
+  it('keeps OAuth tokens and authorization URLs out of the exposed status', async () => {
+    const completed: string[] = []
+    const provider = new MemoryMcpOAuthProvider(
+      { redirectUrl: 'http://127.0.0.1/callback', scopes: [] },
+      () => { completed.push('authorized') },
+    )
+    const state = provider.state()
+    provider.redirectToAuthorization(new URL(`https://auth.example/authorize?state=${state}`))
+    expect(provider.getStatus()).toMatchObject({ configured: true, authorized: false, authorizationUrl: `https://auth.example/authorize?state=${state}` })
+    provider.bindFinishAuth(async (code) => {
+      expect(code).toBe('one-time-code')
+      provider.saveTokens({ access_token: 'secret-access-token', token_type: 'Bearer' })
+    })
+    await provider.completeAuthorization('one-time-code', state)
+    expect(provider.getStatus()).toEqual({ configured: true, authorized: true })
+    expect(JSON.stringify(provider.getStatus())).not.toContain('secret-access-token')
+    expect(completed).toEqual(['authorized'])
+  })
+
+  it('rejects an authorization code paired with a different OAuth state', async () => {
+    const provider = new MemoryMcpOAuthProvider(
+      { redirectUrl: 'http://127.0.0.1/callback' },
+      () => {},
+    )
+    const state = provider.state()
+    provider.redirectToAuthorization(new URL(`https://auth.example/authorize?state=${state}`))
+    const finishAuth = vi.fn(async () => {})
+    provider.bindFinishAuth(finishAuth)
+
+    await expect(provider.completeAuthorization('one-time-code', 'different-state'))
+      .rejects.toThrow(/state does not match/)
+    expect(finishAuth).not.toHaveBeenCalled()
+  })
+
+  it('completes the effect-scoped callback route without echoing OAuth secrets', async () => {
+    const routes: WebRoute[] = []
+    const ctx = new Context()
+    const webServer = {
+      port: 3080,
+      register: (route: WebRoute) => {
+        routes.push(route)
+        return () => { routes.splice(routes.indexOf(route), 1) }
+      },
+      tapIndex: () => () => {},
+    } as unknown as WebServer
+    ctx.provide('webServer', webServer)
+    const registry = ensureMcpOAuthRegistry(ctx)
+    const provider = new MemoryMcpOAuthProvider({ redirectUrl: 'http://127.0.0.1/mcp/oauth/callback' }, () => {})
+    const state = provider.state()
+    provider.redirectToAuthorization(new URL(`https://auth.example/authorize?state=${state}`))
+    provider.bindFinishAuth(async (code) => {
+      expect(code).toBe('one-time-code')
+      provider.saveTokens({ access_token: 'access-secret', token_type: 'Bearer' })
+    })
+    registry.register('remote', provider)
+    expect(routes).toHaveLength(1)
+    expect(routes[0]?.path).toBe('/mcp/oauth/callback')
+
+    const writeHead = vi.fn()
+    const end = vi.fn()
+    const response = { writeHead, end } as unknown as ServerResponse
+    void routes[0]!.handler(
+      { url: `/mcp/oauth/callback?serverName=remote&code=one-time-code&state=${state}` } as IncomingMessage,
+      response,
+    )
+    await vi.waitFor(() => { expect(end).toHaveBeenCalledOnce() })
+    expect(writeHead).toHaveBeenCalledWith(200, expect.objectContaining({ 'cache-control': 'no-store' }))
+    expect(String(end.mock.calls[0]?.[0])).not.toContain('one-time-code')
+    expect(String(end.mock.calls[0]?.[0])).not.toContain('access-secret')
+    await ctx.fiber.dispose()
+    expect(routes).toHaveLength(0)
+  })
   it('scrubs sensitive env vars and forwards the rest', () => {
     const original = { ...process.env }
     try {

@@ -27,6 +27,7 @@ function scriptedApi(overrides: {
   goals?: Partial<ApiProxy['goals']>
   settings?: Partial<ApiProxy['settings']>
   credentials?: Partial<ApiProxy['credentials']>
+  mcp?: Partial<ApiProxy['mcp']>
   llm?: Partial<ApiProxy['llm']>
   respond?: ApiProxy['respond']
 } = {}): ApiProxy {
@@ -116,11 +117,17 @@ function scriptedApi(overrides: {
       mutate: err,
       ...overrides.settings,
     },
+    events: { mux: () => empty<MuxFrame>(), host: () => empty<HostFrame>(), ...overrides.events },
     credentials: {
       describe: r => ok(r, { credentials: {} }),
       set: err,
       unset: err,
       ...overrides.credentials,
+    },
+    mcp: {
+      oauth: r => ok(r, { servers: [] }),
+      oauthComplete: r => ok(r, {}),
+      ...overrides.mcp,
     },
     llm: {
       providers: r => ok(r, { providers: [] }),
@@ -128,7 +135,6 @@ function scriptedApi(overrides: {
       discoverModels: err,
       ...overrides.llm,
     },
-    events: { mux: () => empty<MuxFrame>(), host: () => empty<HostFrame>(), ...overrides.events },
     respond: overrides.respond ?? (() => Promise.resolve({ accepted: false as const, reason: 'not-pending' as const })),
     downloads: { sessionLog: async () => new Response('stub', { status: 404 }) },
   }

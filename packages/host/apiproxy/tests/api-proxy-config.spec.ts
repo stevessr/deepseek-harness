@@ -19,6 +19,7 @@ import { SettingsProvider, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { CredentialInfo, CredentialRef, ResolvedCredential } from '@deepseek-ai/dsh-credentials'
+import type { McpOAuthRegistry } from '@deepseek-ai/dsh-mcp-client'
 import type { HostFrame } from '../src/api/index.ts'
 import type { RpcRequest, RpcResponse } from '../src/api/rpc.ts'
 import { RpcId } from '../src/api/rpc.ts'
@@ -626,6 +627,25 @@ describe('credentials domain', () => {
   })
 })
 
+describe('MCP domain', () => {
+  it('exposes sanitized MCP OAuth status and never forwards callback secrets', async () => {
+    const ctx = await harness()
+    const seen: string[] = []
+    const registry: McpOAuthRegistry = {
+      list: () => [{ serverName: 'remote', status: { configured: true, authorized: false, authorizationUrl: 'https://auth.example/start' } }],
+      complete: async (serverName, code, state) => { seen.push(`${serverName}:${code}:${state}`) },
+      completePending: async () => {},
+      register: () => () => {},
+    }
+    ctx.reflect.provide('mcpOAuth', registry)
+    const api = createApiProxy(ctx, DEFAULTS)
+    const status = expectOk(await api.mcp.oauth(request({})))
+    expect(status).toEqual({ servers: [{ serverName: 'remote', authorized: false, authorizationUrl: 'https://auth.example/start' }] })
+    const completion = expectOk(await api.mcp.oauthComplete(request({ serverName: 'remote', code: 'one-time-code', state: 'callback-state' })))
+    expect(completion).toEqual({})
+    expect(seen).toEqual(['remote:one-time-code:callback-state'])
+  })
+})
 describe('llm domain', () => {
   it('merges the configurable directory with live routes and appends undeclared ones', async () => {
     const ctx = await harness({ configurableProviders: false })

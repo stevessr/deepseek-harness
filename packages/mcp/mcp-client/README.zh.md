@@ -76,6 +76,12 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 |---|---|
 | `ctx.tools` | 注册／注销 MCP 工具 |
 
+## Streamable HTTP 的 OAuth 2.0
+
+Streamable HTTP 条目可以通过 `oauth` 配置启用 OAuth，其中包含重定向 URL、可选的 client 名称或 client ID、可选 client secret 的 credential reference，以及 scopes。secret reference 必须同时配置 client ID，并通过 `ctx.credentials` 解析；client 注册信息、PKCE 与 token 状态只保留在进程内。经过清理的状态 API 只公开授权状态、授权 URL 和安全错误。静态 `headers` 仍受支持，并会与 OAuth 请求一起发送。OAuth 条目必须设置 `failOnStartupError: false`，使首次授权待完成时插件及其 Web UI 仍然可用。
+
+按 effect 作用域注册的回调地址是 `/mcp/oauth/callback`。它要求授权 code 与匹配的 OAuth state，并接受可选的 server 名称；省略名称时必须恰好完成一个待处理流程，然后唤醒连接 supervisor 重连。Web UI 会打开待处理的授权 URL，也可以把返回的 code 连同同一 state 提交。回调响应是固定文本，使用 `no-store` 缓存，并且绝不会回显 code、token、verifier 或 client secret。未组合任何启用 OAuth 的 HTTP client 时，可选 Host bridge 与设置卡片会干净地隐藏。
+
 ## 模型体验
 
 ### 已发现的 MCP 工具

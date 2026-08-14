@@ -1,0 +1,334 @@
+/** In-memory OAuth 2.0 state for one Streamable HTTP MCP server. */
+
+import { randomUUID } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-host-webserver'
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import type {
+  OAuthClientInformationMixed,
+  OAuthClientMetadata,
+  OAuthTokens,
+} from '@modelcontextprotocol/sdk/shared/auth.js'
+import type { OAuthConfig } from './index.ts'
+
+/** OAuth status safe to expose to a management surface. */
+export interface McpOAuthStatus {
+  /** Whether OAuth is configured for this server. */
+  configured: true
+  /** Whether an access or refresh token is held in memory. */
+  authorized: boolean
+  /** Authorization URL awaiting user completion, when one was requested. */
+  authorizationUrl?: string
+  /** Last OAuth failure, without token or authorization-code contents. */
+  error?: string
+}
+
+/** Browser-safe control face for one live MCP OAuth flow. */
+export interface McpOAuthControl {
+  /** Read current authorization state without exposing secrets. */
+  getStatus(): McpOAuthStatus
+  /** Observe authorization URL, token, and error transitions. */
+  subscribe(listener: () => void): () => void
+  /** Complete the pending authorization-code exchange. */
+  completeAuthorization(code: string, state: string): Promise<void>
+}
+
+/** One server's OAuth status in the host management API. */
+export interface McpOAuthEntry {
+  /** Stable MCP server namespace. */
+  serverName: string
+  /** Public status without OAuth secrets. */
+  status: McpOAuthStatus
+}
+
+/** Host-side registry consumed by the API proxy and WebUI. */
+export interface McpOAuthRegistry {
+  /**
+   * List all OAuth-enabled MCP server instances.
+   * @returns detached, secret-free statuses ordered by server name.
+   */
+  list(): readonly McpOAuthEntry[]
+  /**
+   * Complete one server's pending authorization-code flow.
+   * @param serverName - configured MCP server namespace.
+   * @param code - one-time authorization code.
+   * @param state - callback state bound to the pending flow.
+   */
+  complete(serverName: string, code: string, state: string): Promise<void>
+  /**
+   * Complete a callback when the redirect omitted serverName and exactly one flow is pending.
+   * @param serverName - optional configured server namespace from the callback.
+   * @param code - one-time authorization code.
+   * @param state - callback state bound to the pending flow.
+   */
+  completePending(serverName: string | undefined, code: string, state: string): Promise<void>
+  /**
+   * Register a live server control.
+   * @param serverName - configured MCP server namespace.
+   * @param control - process-local authorization control.
+   * @returns disposer releasing the server namespace.
+   */
+  register(serverName: string, control: McpOAuthControl): () => void
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** OAuth controls for live MCP HTTP clients. */
+    mcpOAuth: McpOAuthRegistry
+  }
+}
+
+/** Callback used by the connection supervisor to wake a failed generation. */
+export type OAuthAuthorizationCallback = () => void
+
+/**
+ * OAuth provider whose client registration, PKCE verifier, and tokens live only
+ * for the current process. Secrets therefore never enter Cordis config,
+ * settings, session logs, or the Web API.
+ */
+export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
+  private readonly metadata: OAuthClientMetadata
+  private readonly staticClientId: string | undefined
+  private readonly staticClientSecret: string | undefined
+  private readonly config: OAuthConfig
+  private clientInfo: OAuthClientInformationMixed | undefined
+  private tokenSet: OAuthTokens | undefined
+  private verifier: string | undefined
+  private pendingState: string | undefined
+  private authorizationUrl: string | undefined
+  private lastError: string | undefined
+  private finishAuth: ((code: string) => Promise<void>) | undefined
+  private readonly listeners = new Set<() => void>()
+
+  /**
+   * @param config - resolved OAuth settings.
+   * @param onAuthorization - wakes the supervisor after the code exchange completes.
+   * @param clientSecret - resolved confidential-client secret, held only by this process.
+   */
+  constructor(
+    config: OAuthConfig,
+    private readonly onAuthorization: OAuthAuthorizationCallback,
+    clientSecret?: string,
+  ) {
+    this.config = config
+    const scopes = config.scopes ?? []
+    const redirectUrl = new URL(config.redirectUrl)
+    this.metadata = {
+      redirect_uris: [redirectUrl.toString()],
+      client_name: config.clientName ?? 'DeepSeek Harness MCP client',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: config.clientSecretEnv === undefined ? 'none' : 'client_secret_post',
+      ...scopes.length === 0 ? {} : { scope: scopes.join(' ') },
+    }
+    this.staticClientId = config.clientId
+    this.staticClientSecret = clientSecret
+    if (this.staticClientId !== undefined) {
+      this.clientInfo = {
+        client_id: this.staticClientId,
+        ...this.staticClientSecret === undefined ? {} : { client_secret: this.staticClientSecret },
+      }
+    }
+  }
+
+  /** @returns the redirect URI configured for this OAuth client. */
+  get redirectUrl(): string {
+    return this.config.redirectUrl
+  }
+
+  /** @returns metadata used for dynamic client registration. */
+  get clientMetadata(): OAuthClientMetadata {
+    return this.metadata
+  }
+
+  /** @returns a state value for this in-memory authorization attempt. */
+  state(): string {
+    const state = randomUUID()
+    this.pendingState = state
+    return state
+  }
+
+  /** @returns the statically configured or dynamically registered client. */
+  clientInformation(): OAuthClientInformationMixed | undefined {
+    return this.clientInfo
+  }
+
+  /** @param clientInformation - registration response held for this process only. */
+  saveClientInformation(clientInformation: OAuthClientInformationMixed): void {
+    this.clientInfo = clientInformation
+  }
+
+  /** @returns the current in-memory token set. */
+  tokens(): OAuthTokens | undefined {
+    return this.tokenSet
+  }
+
+  /** @param tokens - token set held for reconnects until process disposal. */
+  saveTokens(tokens: OAuthTokens): void {
+    this.tokenSet = tokens
+    this.authorizationUrl = undefined
+    this.lastError = undefined
+    this.publish()
+  }
+
+  /** @param authorizationUrl - URL the WebUI should open for the user. */
+  redirectToAuthorization(authorizationUrl: URL): void {
+    const state = authorizationUrl.searchParams.get('state')
+    if (state === null || state.length === 0 || state !== this.pendingState) {
+      throw new Error('MCP OAuth authorization URL has no matching state')
+    }
+    this.authorizationUrl = authorizationUrl.toString()
+    this.lastError = undefined
+    this.publish()
+  }
+
+  /** @param codeVerifier - PKCE verifier held until the code exchange. */
+  saveCodeVerifier(codeVerifier: string): void {
+    this.verifier = codeVerifier
+  }
+
+  /** @returns the pending PKCE verifier. */
+  codeVerifier(): string {
+    if (this.verifier === undefined) throw new Error('MCP OAuth authorization has no pending PKCE verifier')
+    return this.verifier
+  }
+
+  /**
+   * Bind the transport-owned code exchange for the current generation.
+   * @param finishAuth - transport-owned code exchange for the current generation.
+   */
+  bindFinishAuth(finishAuth: ((code: string) => Promise<void>) | undefined): void {
+    this.finishAuth = finishAuth
+  }
+
+  /** @returns status excluding all OAuth secrets and codes. */
+  getStatus(): McpOAuthStatus {
+    return {
+      configured: true,
+      authorized: this.tokenSet !== undefined,
+      ...this.authorizationUrl === undefined ? {} : { authorizationUrl: this.authorizationUrl },
+      ...this.lastError === undefined ? {} : { error: this.lastError },
+    }
+  }
+
+  /** @param listener - called after a status transition. @returns disposer. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /**
+   * @param code - one-time authorization code returned to the configured redirect URI.
+   * @param state - callback state bound to the pending authorization attempt.
+   */
+  async completeAuthorization(code: string, state: string): Promise<void> {
+    if (code.length === 0) throw new Error('MCP OAuth authorization code must be non-empty')
+    if (state.length === 0 || state !== this.pendingState) throw new Error('MCP OAuth authorization state does not match')
+    const finishAuth = this.finishAuth
+    if (finishAuth === undefined) throw new Error('MCP OAuth has no pending authorization exchange')
+    try {
+      await finishAuth(code)
+      this.verifier = undefined
+      this.pendingState = undefined
+      this.authorizationUrl = undefined
+      this.lastError = undefined
+      this.publish()
+      this.onAuthorization()
+    } catch (error) {
+      this.lastError = 'MCP OAuth authorization failed'
+      this.publish()
+      throw error
+    }
+  }
+
+  private publish(): void {
+    for (const listener of this.listeners) listener()
+  }
+}
+
+const oauthRegistries = new WeakMap<Context, McpOAuthRegistry>()
+
+/**
+ * Create the root registry and expose it through Cordis reflection.
+ * @param ctx - context whose root owns the process-local registry.
+ * @returns the existing or newly installed registry.
+ */
+export function ensureMcpOAuthRegistry(ctx: Context): McpOAuthRegistry {
+  const root = ctx.root
+  const existing = oauthRegistries.get(root) ?? root.get('mcpOAuth')
+  if (existing !== undefined) return existing
+  const records = new Map<string, McpOAuthControl>()
+  const registry: McpOAuthRegistry = {
+    list: () => [...records.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([serverName, control]) => ({ serverName, status: control.getStatus() })),
+    complete: async (serverName, code, state) => {
+      const control = records.get(serverName)
+      if (control === undefined) throw new Error(`MCP OAuth server "${serverName}" is not configured`)
+      await control.completeAuthorization(code, state)
+    },
+    completePending: async (serverName, code, state) => {
+      if (serverName !== undefined) {
+        await registry.complete(serverName, code, state)
+        return
+      }
+      const pending = [...records.entries()].filter(([, control]) => control.getStatus().authorizationUrl !== undefined)
+      if (pending.length !== 1) throw new Error('MCP OAuth callback does not identify one pending server')
+      const candidate = pending[0]
+      if (candidate === undefined) throw new Error('MCP OAuth callback does not identify one pending server')
+      await candidate[1].completeAuthorization(code, state)
+    },
+    register: (serverName, control) => {
+      if (records.has(serverName)) throw new Error(`MCP OAuth server "${serverName}" is already registered`)
+      records.set(serverName, control)
+      return () => { records.delete(serverName) }
+    },
+  }
+  oauthRegistries.set(root, registry)
+  root.reflect.provide('mcpOAuth', registry)
+  registerMcpOAuthCallbackRoute(root, registry)
+  return registry
+}
+
+/**
+ * Register the one process-local browser callback route for the OAuth registry.
+ * The route accepts a server name, authorization code, and matching state;
+ * completes the exchange in memory; and returns fixed text so neither the URL nor the response contains
+ * OAuth credentials.
+ * @param ctx - root context containing the optional WebServer service.
+ * @param registry - registry receiving the callback completion.
+ */
+export function registerMcpOAuthCallbackRoute(ctx: Context, registry: McpOAuthRegistry): void {
+  const webServer = ctx.get('webServer')
+  if (webServer === undefined) return
+  ctx.effect(() => webServer.register({
+    kind: 'exact',
+    path: '/mcp/oauth/callback',
+    handler: (request, response) => { void handleOAuthCallback(request, response, registry) },
+  }), 'mcp-client.oauth-callback')
+}
+
+async function handleOAuthCallback(
+  request: IncomingMessage,
+  response: ServerResponse,
+  registry: McpOAuthRegistry,
+): Promise<void> {
+  const requestUrl = new URL(request.url ?? '/', 'http://dsh.internal')
+  const serverName = requestUrl.searchParams.get('serverName') ?? undefined
+  const code = requestUrl.searchParams.get('code')
+  const state = requestUrl.searchParams.get('state')
+  if (code === null || code.length === 0 || state === null || state.length === 0) {
+    response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+    response.end('MCP OAuth callback is missing the authorization code or state')
+    return
+  }
+  try {
+    await registry.completePending(serverName, code, state)
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+    response.end('<!doctype html><title>Authorization complete</title><p>Authorization complete. You may close this window.</p>')
+  } catch {
+    response.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+    response.end('MCP OAuth authorization failed')
+  }
+}

@@ -61,6 +61,7 @@ import {
   credentialsDescribeValueSchema, credentialsSetValueSchema, credentialsUnsetValueSchema,
 } from '../api/credentials.schema.ts'
 import { llmDiscoverModelsValueSchema, llmModelsValueSchema, llmProvidersValueSchema } from '../api/llm.schema.ts'
+import { mcpOauthCompleteValueSchema, mcpOauthValueSchema } from '../api/mcp.schema.ts'
 import {
   subagentHistoryValueSchema,
   subagentInterruptValueSchema,
@@ -156,6 +157,10 @@ export interface IApiClient {
     set(payload: RequestPayload<'credentials.set'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'credentials.set'>>>
     unset(payload: RequestPayload<'credentials.unset'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'credentials.unset'>>>
   }
+  mcp: {
+    oauth(payload: RequestPayload<'mcp.oauth'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.oauth'>>>
+    oauthComplete(payload: RequestPayload<'mcp.oauthComplete'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.oauthComplete'>>>
+  }
   llm: {
     providers(payload: RequestPayload<'llm.providers'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'llm.providers'>>>
     models(payload: RequestPayload<'llm.models'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'llm.models'>>>
@@ -222,6 +227,8 @@ const UNARY_VALUE_SCHEMAS: { [K in keyof RpcMethodMap]: z.ZodType<Wire<ResponseV
   'llm.providers': llmProvidersValueSchema,
   'llm.models': llmModelsValueSchema,
   'llm.discoverModels': llmDiscoverModelsValueSchema,
+  'mcp.oauth': mcpOauthValueSchema,
+  'mcp.oauthComplete': mcpOauthCompleteValueSchema,
 }
 
 /** Default timeout for bounded unary calls (rpc-compare 2026-07-19: a hung host must not leave callers pending forever). */
@@ -492,6 +499,10 @@ export abstract class AbstractApiClient implements IApiClient {
     describe: (payload, signal) => this.callUnary('credentials.describe', payload, signal),
     set: (payload, signal) => this.callUnary('credentials.set', payload, signal),
     unset: (payload, signal) => this.callUnary('credentials.unset', payload, signal),
+  }
+  readonly mcp: IApiClient['mcp'] = {
+    oauth: (payload, signal) => this.callUnary('mcp.oauth', payload, signal),
+    oauthComplete: (payload, signal) => this.callUnary('mcp.oauthComplete', payload, signal),
   }
 
   readonly llm: IApiClient['llm'] = {

@@ -15,15 +15,16 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
 import type { ReconnectConfig } from './connection.ts'
 // Side-effect type import: declaration-merges `ctx.tools` onto Context.
 import type {} from '@deepseek-ai/dsh-tools'
 
-export type { McpResult } from './tools.ts'
+export type { McpOAuthControl, McpOAuthEntry, McpOAuthRegistry, McpOAuthStatus } from './oauth.ts'
+export { MemoryMcpOAuthProvider } from './oauth.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
-
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'mcp-client'
 
@@ -72,20 +73,32 @@ export interface StdioConfig {
   reconnect?: ReconnectConfig
 }
 
+/** Configuration for optional OAuth 2.0 authorization on one HTTP server. */
+export interface OAuthConfig {
+  /** Browser redirect URI registered with the authorization server. */
+  redirectUrl: string
+  /** Dynamic-registration display name. */
+  clientName?: string
+  /** Pre-registered public client id; omission uses dynamic registration. */
+  clientId?: string
+  /** Credential reference for a pre-registered client secret; requires {@link clientId}. */
+  clientSecretEnv?: string
+  /** OAuth scopes requested during authorization. */
+  scopes?: string[]
+}
+
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
 export interface StreamableHttpConfig {
   /** Selects Streamable HTTP transport. */
   transport: 'streamable-http'
-  /**
-   * Stable local namespace for this server's model-facing tool names
-   * (`mcp__<serverName>__<rawName>`). Must match `[A-Za-z0-9_-]{1,32}` and be
-   * unique across live mcp-client instances.
-   */
+  /** Stable local namespace for this server's model-facing tool names. */
   serverName: string
   /** MCP endpoint URL. */
   url: string
-  /** Additional headers attached to MCP requests. */
+  /** Additional static headers attached to MCP requests. */
   headers: Record<string, string>
+  /** Optional OAuth 2.0 flow; access tokens remain in process memory. */
+  oauth?: OAuthConfig
   /** Per-tool-call timeout in milliseconds. */
   toolCallTimeoutMs: number
   /** Fail plugin activation when the initial connection or tool synchronization fails. */
@@ -102,6 +115,14 @@ const Reconnect: z<ReconnectConfig> = z.object({
   initialDelayMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(RECONNECT_DEFAULTS.initialDelayMs),
   maxDelayMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(RECONNECT_DEFAULTS.maxDelayMs),
   maxAttempts: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(RECONNECT_DEFAULTS.maxAttempts),
+})
+
+const OAuth: z<OAuthConfig> = z.object({
+  redirectUrl: z.string().required(),
+  clientName: z.string(),
+  clientId: z.string(),
+  clientSecretEnv: z.string().pattern(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  scopes: z.array(String).default([]),
 })
 
 export const Config = z.union([
@@ -121,11 +142,37 @@ export const Config = z.union([
     serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
     url: z.string().required(),
     headers: z.dict(String).default({}),
+    oauth: OAuth,
     toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
     failOnStartupError: z.boolean().default(false),
     reconnect: Reconnect,
   }),
 ]) as unknown as z<Config>
+
+function assertHttpUrl(value: string, path: string): void {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error(`${path} must be an absolute HTTP(S) URL`)
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`${path} must be an absolute HTTP(S) URL`)
+  }
+}
+
+function validateConfig(config: Config): void {
+  if (config.transport !== 'streamable-http') return
+  assertHttpUrl(config.url, `mcp-client(${config.serverName}): url`)
+  if (config.oauth === undefined) return
+  assertHttpUrl(config.oauth.redirectUrl, `mcp-client(${config.serverName}): oauth.redirectUrl`)
+  if (config.oauth.clientSecretEnv !== undefined && config.oauth.clientId === undefined) {
+    throw new Error(`mcp-client(${config.serverName}): oauth.clientSecretEnv requires oauth.clientId`)
+  }
+  if (config.failOnStartupError) {
+    throw new Error(`mcp-client(${config.serverName}): OAuth requires failOnStartupError=false so authorization can complete after activation`)
+  }
+}
 
 // ---- Plugin apply ----
 
@@ -142,6 +189,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // construction that bypassed Schemastery) rejects THIS instance before any
   // effect registers.
   const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`)
+  validateConfig(config)
+  let oauthClientSecret: string | undefined
+  if (config.transport === 'streamable-http' && config.oauth?.clientSecretEnv !== undefined) {
+    const credentials = ctx.get('credentials')
+    if (credentials === undefined) {
+      throw new Error(`mcp-client(${config.serverName}): oauth.clientSecretEnv requires the credentials service`)
+    }
+    oauthClientSecret = (await credentials.resolve(credentialRef(config.oauth.clientSecretEnv)))?.value
+    if (oauthClientSecret === undefined) {
+      throw new Error(`mcp-client(${config.serverName}): OAuth client secret ${config.oauth.clientSecretEnv} is not configured`)
+    }
+  }
 
   // Reserve the namespace next: a duplicate `serverName` fails THIS instance
   // at load with an actionable error and leaves the earlier instance intact.
@@ -163,7 +222,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // The supervisor owns the client/transport generations, the reconnect
   // loop, and the live tool registrations; disposal stops reconnection,
   // quiesces in-flight work, and unregisters the current generation.
-  const connection = startConnection(ctx, config, reconnect)
+  const connection = startConnection(ctx, config, reconnect, oauthClientSecret)
 
   ctx.effect(() => {
     return () => connection.dispose()
