@@ -58,6 +58,7 @@ export type {
   PiAiModelOverride,
   PiAiModelProfile,
   PiAiReasoningEfforts,
+  PiAiReasoningEffortsMode,
   PiAiThinkingFormat,
 } from './catalog.ts'
 
@@ -218,6 +219,7 @@ const modelFields = {
   // `{}`, and absent must stay distinguishable — it means "inherit the
   // installed catalog's capability", while `false` disables reasoning.
   reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
+  reasoningEffortsMode: z.union(['append', 'override']),
   compat: compatProfile,
 }
 

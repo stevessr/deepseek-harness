@@ -647,6 +647,49 @@ describe('per-model reasoning efforts', () => {
     expect(model.name).toBe(catalogModel.name)
     expect(model.contextWindow).toBe(catalogModel.contextWindow)
   })
+  it('appends custom wire values to the installed model map when requested', () => {
+    const [catalogModel] = getBuiltinModels('deepseek')
+    if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
+    const model = modelOf({
+      deepseek: {
+        models: [{
+          id: catalogModel.id,
+          reasoningEfforts: { high: 'gateway-high' },
+          reasoningEffortsMode: 'append',
+        }],
+      },
+    }, 'deepseek')
+    expect(model.thinkingLevelMap).toMatchObject({
+      high: 'gateway-high',
+      max: 'max',
+    })
+    expect(getSupportedThinkingLevels(model)).toContain('max')
+  })
+
+  it('overrides the installed model map and pins undeclared levels unsupported', () => {
+    const [catalogModel] = getBuiltinModels('deepseek')
+    if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
+    const model = modelOf({
+      deepseek: {
+        models: [{
+          id: catalogModel.id,
+          reasoningEfforts: { high: 'gateway-high' },
+          reasoningEffortsMode: 'override',
+        }],
+      },
+    }, 'deepseek')
+    expect(model.thinkingLevelMap).toEqual({
+      off: null,
+      minimal: null,
+      low: null,
+      medium: null,
+      high: 'gateway-high',
+      xhigh: null,
+      max: null,
+    })
+    expect(getSupportedThinkingLevels(model)).toEqual(['high'])
+  })
+
 
   it('strips reasoning from a catalog model with false', () => {
     const [catalogModel] = getBuiltinModels('deepseek')

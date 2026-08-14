@@ -181,6 +181,8 @@ export function catalogModels(provider: string): Map<string, Model<Api>> {
  * from the dict is not offered.
  */
 export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | null>>
+/** How a custom reasoning map relates to the installed model map. */
+export type PiAiReasoningEffortsMode = 'append' | 'override'
 
 /**
  * Reasoning-dispatch compatibility switches, set on the route (its models'
@@ -233,6 +235,8 @@ export interface PiAiModelProfile {
    * declares the offered levels and their wire spellings.
    */
   reasoningEfforts?: false | PiAiReasoningEfforts
+  /** Whether {@link reasoningEfforts} appends to or replaces inherited level mappings; defaults to `override`. */
+  reasoningEffortsMode?: PiAiReasoningEffortsMode
   /** Reasoning-dispatch switches for this model, winning over the route's. */
   compat?: PiAiCompatProfile
 }
@@ -318,54 +322,65 @@ function resolveModelReasoning(
   base: Model<Api> | undefined,
 ): ModelReasoning {
   const efforts = entry.reasoningEfforts
+  const mode = entry.reasoningEffortsMode ?? 'override'
   if (efforts === undefined) {
+    if (entry.reasoningEffortsMode !== undefined) {
+      invalid(provider, `model "${entry.id}" sets reasoningEffortsMode without reasoningEfforts`)
+    }
     // Reasoning rides the installed entry or is absent: a bare capability flag
     // would make pi-ai advertise effort levels with no `thinkingLevelMap` to
-    // spell them, and no listing endpoint reports a model's reasoning
-    // protocol. The entry's map (when any) arrives through the `...base`
-    // spread in the model literal.
+    // spell them, and no listing endpoint reports a model's reasoning protocol.
     return { reasoning: base?.reasoning ?? false }
   }
-  // The installed entry's map may ride along through `...base`; pi-ai never
-  // reads it on a non-reasoning model, so stripping it is not worth a field
-  // enumeration here.
-  if (efforts === false) return { reasoning: false }
+  if (efforts === false) {
+    if (entry.reasoningEffortsMode !== undefined) {
+      invalid(provider, `model "${entry.id}" cannot append or override a disabled reasoningEfforts map`)
+    }
+    return { reasoning: false }
+  }
   // A YAML `reasoningEfforts:` left valueless arrives as null through the
   // schema union — outside the field's declared type, hence the widening —
-  // while an explicit `{}` arrives as an empty dict. Both declare nothing,
-  // and neither is a spelling of "inherit" or "disable".
+  // while an explicit `{}` arrives as an empty dict. Both declare nothing.
   if ((efforts as unknown) === null || Object.keys(efforts).length === 0) {
     invalid(provider, `model "${entry.id}" has an empty reasoningEfforts; declare the offered levels, set`
       + ' false for a non-reasoning model, or omit the field to keep the installed catalog\'s capability')
   }
   const declared = THINKING_LEVELS.flatMap((level) => {
-    const wire = efforts[level]
-    return wire === undefined ? [] : [[level, wire] as const]
+    if (!Object.prototype.hasOwnProperty.call(efforts, level)) return []
+    return [[level, efforts[level]] as const]
   })
   for (const [level, wire] of declared) {
+    if (wire === undefined) {
+      invalid(provider, `model "${entry.id}" reasoningEfforts.${level} must name a wire value`)
+    }
     if (wire === null) {
       if (level !== 'off') {
-        invalid(provider, `model "${entry.id}" reasoningEfforts.${level} needs the wire value dispatch`
-          + ' should send; only "off" may leave it empty')
+        invalid(provider, `model "${entry.id}" reasoningEfforts.${level} must name a wire value; only "off" may leave it empty`)
       }
     } else if (wire.length === 0) {
       invalid(provider, `model "${entry.id}" reasoningEfforts.${level} must not be an empty string`)
     }
   }
-  if (!declared.some(([level]) => level !== 'off')) {
+  const map = new Map<ModelThinkingLevel, string | null>(
+    Object.entries(mode === 'append' ? { ...base?.thinkingLevelMap } : {}) as [ModelThinkingLevel, string | null][],
+  )
+  for (const level of THINKING_LEVELS) {
+    if (!Object.prototype.hasOwnProperty.call(efforts, level)) {
+      if (mode === 'override') map.set(level, null)
+      continue
+    }
+    const wire = efforts[level]
+    if (wire === undefined) {
+      invalid(provider, `model "${entry.id}" reasoningEfforts.${level} must name a wire value`)
+    }
+    if (wire === null) map.delete(level)
+    else map.set(level, wire)
+  }
+  if (![...map].some(([level, wire]) => level !== 'off' && wire !== null)) {
     invalid(provider, `model "${entry.id}" reasoningEfforts offers no level beyond "off"; declare a thinking`
       + ' level, or set reasoningEfforts to false for a non-reasoning model')
   }
-  const map: ThinkingLevelMap = {}
-  for (const level of THINKING_LEVELS) {
-    const wire = efforts[level]
-    if (wire === undefined) {
-      map[level] = null
-    } else if (wire !== null) {
-      map[level] = wire
-    }
-  }
-  return { reasoning: true, thinkingLevelMap: map }
+  return { reasoning: true, thinkingLevelMap: Object.fromEntries(map) }
 }
 
 /**

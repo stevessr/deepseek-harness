@@ -43,6 +43,26 @@ function numberOf(model: ModelDraft, key: string): number | undefined {
   const value = model[key]
   return typeof value === 'number' ? value : undefined
 }
+/** Canonical pi-ai thinking levels, kept in adapter order for the editor. */
+const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+type ThinkingLevel = typeof THINKING_LEVELS[number]
+type ThinkingMode = 'inherit' | 'disabled' | 'custom'
+
+function thinkingMapOf(model: ModelDraft): Record<string, string | null> | undefined {
+  const value = model['reasoningEfforts']
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const map: Record<string, string | null> = {}
+  for (const [level, wireValue] of Object.entries(value as Record<string, unknown>)) {
+    if (wireValue !== null && typeof wireValue !== 'string') return undefined
+    map[level] = wireValue
+  }
+  return map
+}
+
+function thinkingModeOf(model: ModelDraft): ThinkingMode {
+  if (model['reasoningEfforts'] === false) return 'disabled'
+  return thinkingMapOf(model) === undefined ? 'inherit' : 'custom'
+}
 
 /** What an interrogation needs, taken from the live form. */
 export interface ProbeTarget {
@@ -225,7 +245,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     })
   }
 
-  const patch = (index: number, next: Record<string, string | number | undefined>): void => {
+  const patch = (index: number, next: Record<string, unknown>): void => {
     onChange(models.map((model, at) => {
       if (at !== index) return model
       // Rebuilt rather than spread over: an emptied optional field has to leave
@@ -240,6 +260,60 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         Object.entries({ ...model, ...next }).filter(([key]) => !cleared.has(key)),
       )
     }))
+  }
+  const setThinkingMode = (index: number, mode: ThinkingMode): void => {
+    if (mode === 'inherit') {
+      patch(index, { reasoningEfforts: undefined, reasoningEffortsMode: undefined })
+      return
+    }
+    if (mode === 'disabled') {
+      patch(index, { reasoningEfforts: false, reasoningEffortsMode: undefined })
+      return
+    }
+    const model = models[index]
+    const existing = model === undefined ? undefined : thinkingMapOf(model)
+    patch(index, {
+      reasoningEfforts: existing ?? { off: null, high: 'high' },
+      reasoningEffortsMode: model?.['reasoningEffortsMode'] === 'append' ? 'append' : 'override',
+    })
+  }
+
+  const setThinkingMapMode = (index: number, mode: 'append' | 'override'): void => {
+    const model = models[index]
+    patch(index, {
+      reasoningEfforts: model === undefined ? {} : thinkingMapOf(model) ?? {},
+      reasoningEffortsMode: mode,
+    })
+  }
+
+  const setThinkingLevel = (index: number, level: ThinkingLevel, value: string): void => {
+    const model = models[index]
+    if (model === undefined) return
+    const map = new Map(Object.entries(thinkingMapOf(model) ?? {}))
+    const trimmed = value.trim()
+    if (trimmed.length === 0) {
+      if (level === 'off') map.set(level, null)
+      else map.delete(level)
+    } else {
+      map.set(level, trimmed)
+    }
+    patch(index, { reasoningEfforts: Object.fromEntries(map) })
+  }
+
+  const setThinkingLevelEnabled = (index: number, level: ThinkingLevel, enabled: boolean): void => {
+    const model = models[index]
+    if (model === undefined) return
+    const map = new Map(Object.entries(thinkingMapOf(model) ?? {}))
+    if (enabled) map.set(level, level === 'off' ? null : level)
+    else map.delete(level)
+    if (map.size === 0) {
+      patch(index, { reasoningEfforts: false, reasoningEffortsMode: undefined })
+      return
+    }
+    patch(index, {
+      reasoningEfforts: Object.fromEntries(map),
+      reasoningEffortsMode: model['reasoningEffortsMode'] === 'append' ? 'append' : 'override',
+    })
   }
 
   const fetchModels = async (): Promise<void> => {
@@ -457,6 +531,81 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
                     onChange={(event) => { editCapacity(index, 'maxTokens', event.target.value) }}
                   />
                 </label>
+                <div className={styles['reasoningAdvanced']}>
+                  <label className={styles['modelField']}>
+                    <span className={styles['modelFieldLabel']}>
+                      <input
+                        type="checkbox"
+                        checked={thinkingModeOf(model) !== 'disabled'}
+                        aria-label={`${t('thinking')} ${index + 1}`}
+                        disabled={disabled}
+                        onChange={(event) => { setThinkingMode(index, event.target.checked ? 'custom' : 'disabled') }}
+                      />
+                      {' '}{t('thinking')}
+                    </span>
+                  </label>
+                  {thinkingModeOf(model) === 'disabled' ? null : <label className={styles['modelField']}>
+                    <span className={styles['modelFieldLabel']}>{t('thinkingConfiguration')}</span>
+                    <select
+                      className={`${styles['input']} ${styles['selectInput']}`}
+                      value={thinkingModeOf(model)}
+                      aria-label={`${t('thinkingConfiguration')} ${index + 1}`}
+                      disabled={disabled}
+                      onChange={(event) => { setThinkingMode(index, event.target.value as ThinkingMode) }}
+                    >
+                      <option value="inherit">{t('thinkingInherit')}</option>
+                      <option value="custom">{t('thinkingCustom')}</option>
+                    </select>
+                  </label>}
+                  {thinkingModeOf(model) !== 'custom' ? null : (
+                    <>
+                      <label className={styles['modelField']}>
+                        <span className={styles['modelFieldLabel']}>{t('thinkingMapMode')}</span>
+                        <select
+                          className={`${styles['input']} ${styles['selectInput']}`}
+                          value={model['reasoningEffortsMode'] === 'append' ? 'append' : 'override'}
+                          aria-label={`${t('thinkingMapMode')} ${index + 1}`}
+                          disabled={disabled}
+                          onChange={(event) => { setThinkingMapMode(index, event.target.value as 'append' | 'override') }}
+                        >
+                          <option value="append">{t('thinkingAppend')}</option>
+                          <option value="override">{t('thinkingOverride')}</option>
+                        </select>
+                      </label>
+                      <div className={styles['reasoningLevels']}>
+                        {THINKING_LEVELS.map((level) => {
+                          const map = thinkingMapOf(model)
+                          const selected = map !== undefined && Object.hasOwn(map, level)
+                          const wireValue = map?.[level]
+                          const value = typeof wireValue === 'string' ? wireValue : ''
+                          return (
+                            <div key={level} className={styles['modelField']}>
+                              <label className={styles['modelFieldLabel']}>
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  aria-label={`${t('thinkingLevel')} ${level} ${index + 1}`}
+                                  disabled={disabled}
+                                  onChange={(event) => { setThinkingLevelEnabled(index, level, event.target.checked) }}
+                                />
+                                {' '}{`${t('thinkingLevel')} ${level}`}
+                              </label>
+                              <input
+                                className={styles['input']}
+                                type="text"
+                                value={value}
+                                placeholder={t('thinkingWirePlaceholder')}
+                                aria-label={`${t('thinkingWireValue')} ${level} ${index + 1}`}
+                                disabled={disabled || !selected}
+                                onChange={(event) => { setThinkingLevel(index, level, event.target.value) }}
+                              />
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             )
             : null}

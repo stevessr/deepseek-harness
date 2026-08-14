@@ -31,6 +31,11 @@ const PiAiConfig = Schema.object({
       name: Schema.string(),
       contextWindow: Schema.number(),
       maxTokens: Schema.number(),
+      reasoningEfforts: Schema.union([
+        Schema.const(false),
+        Schema.dict(Schema.union([Schema.string(), Schema.const(null)])),
+      ]),
+      reasoningEffortsMode: Schema.union(['append', 'override']),
     })),
     reasoning: Schema.union(['off', 'high']),
   })),
@@ -211,6 +216,70 @@ describe('model list editing', () => {
       expectedRevision: 3,
       ops: [{ op: 'set', path: ['providers', 'openai', 'models'], value: [{ id: 'acme-large', contextWindow: 65_536 }] }],
     })
+  })
+
+  it('edits reasoning mode and wire values per model', async () => {
+    const { mutate } = await mountSection({
+      providers: {
+        openai: {
+          baseURL: 'https://proxy.example/v1',
+          models: [
+            { id: 'reasoning', reasoningEfforts: { off: null, high: 'high' }, reasoningEffortsMode: 'override' },
+            { id: 'plain' },
+          ],
+        },
+      },
+    })
+    openEditor('openai')
+    expandModel(1)
+
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.thinking} 1`).checked).toBe(true)
+    expect(screen.getByLabelText<HTMLSelectElement>(`${en.thinkingConfiguration} 1`).value).toBe('custom')
+    fireEvent.change(screen.getByLabelText(`${en.thinkingMapMode} 1`), { target: { value: 'append' } })
+    fireEvent.change(screen.getByLabelText(`${en.thinkingWireValue} high 1`), { target: { value: 'ultra' } })
+    fireEvent.click(screen.getByText(en.apply))
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops[0]?.value).toEqual([
+      { id: 'reasoning', reasoningEfforts: { off: null, high: 'ultra' }, reasoningEffortsMode: 'append' },
+      { id: 'plain' },
+    ])
+  })
+
+  it('uses checkboxes for thinking support and individual levels', async () => {
+    const { mutate } = await mountSection({
+      providers: {
+        openai: {
+          models: [{ id: 'reasoning', reasoningEfforts: { high: 'high', max: 'max' } }],
+        },
+      },
+    })
+    openEditor('openai')
+    expandModel(1)
+
+    fireEvent.click(screen.getByLabelText(`${en.thinkingLevel} max 1`))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops[0]?.value).toEqual([
+      { id: 'reasoning', reasoningEfforts: { high: 'high' }, reasoningEffortsMode: 'override' },
+    ])
+  })
+
+  it('disables thinking without leaving a stale custom map', async () => {
+    const { mutate } = await mountSection({
+      providers: {
+        openai: {
+          models: [{ id: 'reasoning', reasoningEfforts: { high: 'high' }, reasoningEffortsMode: 'append' }],
+        },
+      },
+    })
+    openEditor('openai')
+    expandModel(1)
+
+    fireEvent.click(screen.getByLabelText(`${en.thinking} 1`))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops[0]?.value).toEqual([{ id: 'reasoning', reasoningEfforts: false }])
   })
 
   it('names a duplicate model id in the edit flow too', async () => {
