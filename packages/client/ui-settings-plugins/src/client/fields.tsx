@@ -45,6 +45,16 @@ export interface SelectOption {
   label: string
 }
 
+/** A number field's browser and validation hints. */
+export interface NumberInputOptions {
+  /** Inclusive lower bound advertised to the browser. */
+  min?: number
+  /** Inclusive upper bound advertised to the browser. */
+  max?: number
+  /** Decimal increment accepted by the browser. */
+  step?: number
+}
+
 type FramedFieldProps = Pick<FieldProps,
   'id' | 'label' | 'hint' | 'overridden' | 'invalid' | 'overriddenLabel'
   | 'resetLabel' | 'invalidLabel' | 'disabled' | 'onReset'
@@ -89,23 +99,135 @@ function FieldFrame(props: FramedFieldProps) {
 export function ValueField(props: FieldProps & {
   /** Hints a numeric keypad without narrowing what the control accepts. */
   numeric?: boolean
+  /** Render a native number control with optional range hints. */
+  number?: NumberInputOptions
   /** Placeholder shown while the draft is empty. */
   placeholder?: string
 }) {
-  const { numeric, placeholder, onEdit, ...frame } = props
+  const { numeric, number, placeholder, onEdit, ...frame } = props
   return (
     <FieldFrame {...frame}>
       <input
         id={frame.id}
         className={frame.invalid ? css.inputInvalid : css.input}
-        type="text"
+        type={number === undefined ? 'text' : 'number'}
         {...numeric === true ? { inputMode: 'numeric' as const } : {}}
+        {...number?.min === undefined ? {} : { min: number.min }}
+        {...number?.max === undefined ? {} : { max: number.max }}
+        {...number?.step === undefined ? {} : { step: number.step }}
         {...frame.invalid ? { 'aria-invalid': true } : {}}
         value={frame.text}
         placeholder={placeholder ?? ''}
         disabled={frame.disabled}
         onChange={(event) => { onEdit(event.target.value) }}
       />
+    </FieldFrame>
+  )
+}
+
+/**
+ * A checkbox-backed multi-select that stages a comma-separated draft.
+ *
+ * The card form deliberately keeps drafts as text so every field can share
+ * the same staged-write protocol. This control owns only the presentation
+ * and turns the selected values back into that text representation; the
+ * controller remains responsible for parsing and validating the stored array.
+ * @param props - field chrome, selectable values, and staged edit callbacks.
+ * @returns the multi-select field.
+ */
+export function MultiSelectField(props: FieldProps & {
+  /** Values the field accepts. */
+  options: readonly SelectOption[]
+}) {
+  const { options, onEdit, ...frame } = props
+  const selected = new Set(frame.text.split(',').map(value => value.trim()).filter(Boolean))
+  const toggle = (value: string, checked: boolean): void => {
+    const next = new Set(selected)
+    if (checked) next.add(value)
+    else next.delete(value)
+    onEdit(options.filter(option => next.has(option.value)).map(option => option.value).join(', '))
+  }
+  return (
+    <FieldFrame {...frame}>
+      <div id={frame.id} className={css.multiSelect} role="group" aria-label={frame.label}>
+        {options.map(option => (
+          <label className={css.multiOption} key={option.value}>
+            <input
+              type="checkbox"
+              value={option.value}
+              checked={selected.has(option.value)}
+              disabled={frame.disabled}
+              onChange={(event) => { toggle(option.value, event.target.checked) }}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </FieldFrame>
+  )
+}
+
+/**
+ * An editable array field rendered as removable value chips plus one text
+ * input. The staged wire format is still comma-separated text, which lets an
+ * existing card controller keep its array parser and validation rules.
+ * @param props - field chrome and staged edit callbacks.
+ * @returns the editable array field.
+ */
+export function ArrayField(props: FieldProps & {
+  /** Placeholder for the next value. */
+  placeholder?: string
+  /** Accessible remove label for one value chip. */
+  removeLabel?: (value: string) => string
+}) {
+  const { onEdit, placeholder = '', removeLabel = value => `Remove ${value}`, ...frame } = props
+  const values = frame.text.split(',').map(value => value.trim()).filter(Boolean)
+  const update = (next: readonly string[]): void => { onEdit(next.join(', ')) }
+  return (
+    <FieldFrame {...frame}>
+      <div className={css.arrayField}>
+        <div className={css.arrayValues}>
+          {values.map((value, index) => (
+            <span className={css.arrayValue} key={`${value}-${index}`}>
+              <span>{value}</span>
+              <button
+                type="button"
+                className={css.arrayRemove}
+                aria-label={removeLabel(value)}
+                disabled={frame.disabled}
+                onClick={() => { update(values.filter((_, at) => at !== index)) }}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <input
+          id={frame.id}
+          className={frame.invalid ? css.inputInvalid : css.input}
+          type="text"
+          placeholder={placeholder}
+          disabled={frame.disabled}
+          {...frame.invalid ? { 'aria-invalid': true } : {}}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ',') return
+            event.preventDefault()
+            const input = event.currentTarget
+            const value = input.value.trim()
+            if (value === '') return
+            if (!values.includes(value)) update([...values, value])
+            input.value = ''
+          }}
+          onChange={(event) => {
+            if (!event.target.value.includes(',')) return
+            const additions = event.target.value.split(',').map(value => value.trim()).filter(Boolean)
+            const next = [...values]
+            for (const value of additions) if (!next.includes(value)) next.push(value)
+            update(next)
+            event.target.value = ''
+          }}
+        />
+      </div>
     </FieldFrame>
   )
 }

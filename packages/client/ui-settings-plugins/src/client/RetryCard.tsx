@@ -1,7 +1,7 @@
 /** Renderer for the llm-retry fallback-policy settings card. */
 
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { SelectField, ValueField } from './fields.tsx'
+import { ArrayField, SelectField, ValueField } from './fields.tsx'
 import { PluginCard } from './PluginCard.tsx'
 import type { RetryCardFace } from './retry-card-controller.ts'
 import type {} from './slot-contract.ts'
@@ -58,18 +58,21 @@ export function RetryCard(props: RetryCardProps) {
             resetLabel={t('reset')}
             invalidLabel={t('invalidNumber')}
             numeric
+            number={{ min: 0, max: Number.MAX_SAFE_INTEGER, step: 1 }}
             disabled={disabled}
             {...state.maxRetries}
             onEdit={(text) => { props.edit('maxRetries', text) }}
             onReset={() => { props.resetField('maxRetries') }}
           />
-          <ValueField
+          <ArrayField
             id="plugin-config-retryable-codes"
             label={t('retryableCodes')}
             hint={t('retryableCodesHint')}
             overriddenLabel={t('overridden')}
             resetLabel={t('reset')}
-            invalidLabel={t('invalidNumber')}
+            invalidLabel={t('retryableCodesInvalid')}
+            placeholder={t('arrayValuePlaceholder')}
+            removeLabel={value => `${t('removeArrayValue')} ${value}`}
             disabled={disabled}
             {...state.retryableCodes}
             onEdit={(text) => { props.edit('retryableCodes', text) }}
@@ -85,6 +88,7 @@ export function RetryCard(props: RetryCardProps) {
         resetLabel={t('reset')}
         invalidLabel={t('invalidNumber')}
         numeric
+        number={{ min: 1, max: 2_147_483_647, step: 1 }}
         disabled={disabled}
         {...state.initialDelayMs}
         onEdit={(text) => { props.edit('initialDelayMs', text) }}
@@ -98,6 +102,7 @@ export function RetryCard(props: RetryCardProps) {
         resetLabel={t('reset')}
         invalidLabel={t('invalidNumber')}
         numeric
+        number={{ min: 1, max: 2_147_483_647, step: 1 }}
         disabled={disabled}
         {...state.maxDelayMs}
         onEdit={(text) => { props.edit('maxDelayMs', text) }}
@@ -111,6 +116,7 @@ export function RetryCard(props: RetryCardProps) {
         resetLabel={t('reset')}
         invalidLabel={t('invalidNumber')}
         numeric
+        number={{ min: 0, max: 1, step: 0.01 }}
         disabled={disabled}
         {...state.jitterRatio}
         onEdit={(text) => { props.edit('jitterRatio', text) }}

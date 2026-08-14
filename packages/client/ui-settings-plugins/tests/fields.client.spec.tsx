@@ -6,7 +6,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SecretField, SelectField, ValueField } from '../src/client/fields.tsx'
+import { ArrayField, MultiSelectField, SecretField, SelectField, ValueField } from '../src/client/fields.tsx'
 
 afterEach(cleanup)
 
@@ -78,11 +78,71 @@ describe('ValueField', () => {
     expect(input).toHaveProperty('placeholder', 'https://api.deepseek.com')
   })
 
+  it('advertises a bounded native number control', () => {
+    render(
+      <ValueField
+        {...frame}
+        number={{ min: 1, max: 10, step: 0.5 }}
+        text="5"
+        onEdit={vi.fn()}
+        onReset={vi.fn()}
+      />,
+    )
+    const input = screen.getByLabelText('Command timeout')
+    expect(input).toHaveProperty('type', 'number')
+    expect(input).toHaveProperty('min', '1')
+    expect(input).toHaveProperty('max', '10')
+    expect(input).toHaveProperty('step', '0.5')
+  })
+
   it('disables the control and its reset while the document is read-only', () => {
     render(<ValueField {...frame} disabled overridden text="9000" onEdit={vi.fn()} onReset={vi.fn()} />)
 
     expect(screen.getByLabelText('Command timeout')).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: 'Reset to default' })).toHaveProperty('disabled', true)
+  })
+})
+
+describe('MultiSelectField', () => {
+  const options = [
+    { value: 'server', label: 'Server' },
+    { value: 'timeout', label: 'Timeout' },
+    { value: 'rate', label: 'Rate limit' },
+  ] as const
+
+  it('stages selected values in option order', () => {
+    const onEdit = vi.fn()
+    const { rerender } = render(<MultiSelectField {...frame} text="timeout" options={options} onEdit={onEdit} onReset={vi.fn()} />)
+
+    expect(screen.getByRole('checkbox', { name: 'Timeout' })).toHaveProperty('checked', true)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Server' }))
+    expect(onEdit).toHaveBeenCalledWith('server, timeout')
+    rerender(<MultiSelectField {...frame} text="server, timeout" options={options} onEdit={onEdit} onReset={vi.fn()} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Timeout' }))
+    expect(onEdit).toHaveBeenLastCalledWith('server')
+  })
+})
+
+describe('ArrayField', () => {
+  it('adds values from comma and removes individual chips', () => {
+    const onEdit = vi.fn()
+    render(
+      <ArrayField
+        {...frame}
+        id="codes"
+        label="Failure codes"
+        text="SERVER, TIMEOUT"
+        placeholder="Add code"
+        removeLabel={value => `Remove ${value}`}
+        onEdit={onEdit}
+        onReset={vi.fn()}
+      />,
+    )
+    const input = screen.getByLabelText('Failure codes')
+    fireEvent.change(input, { target: { value: 'RATE_LIMIT,' } })
+    expect(onEdit).toHaveBeenCalledWith('SERVER, TIMEOUT, RATE_LIMIT')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove SERVER' }))
+    expect(onEdit).toHaveBeenLastCalledWith('TIMEOUT')
   })
 })
 

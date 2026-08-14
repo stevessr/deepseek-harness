@@ -43,24 +43,20 @@
           - option "持续重试（always）"
         - paragraph: 选择有上限的重试，或持续重试直到取消。
         - text: 最大重试次数
-        - textbox "最大重试次数":
-          - /placeholder: ""
+        - spinbutton "最大重试次数"
         - paragraph: 仅用于 normal 模式；留空使用插件默认值。
         - text: 可重试失败代码
         - textbox "可重试失败代码":
-          - /placeholder: ""
+          - /placeholder: 添加值
         - paragraph: 用逗号分隔，例如 RATE_LIMIT、SERVER、TIMEOUT。
         - text: 初始延迟（毫秒）
-        - textbox "初始延迟（毫秒）":
-          - /placeholder: ""
+        - spinbutton "初始延迟（毫秒）"
         - paragraph: 指数退避的初始延迟。
         - text: 最大延迟（毫秒）
-        - textbox "最大延迟（毫秒）":
-          - /placeholder: ""
+        - spinbutton "最大延迟（毫秒）"
         - paragraph: 单次退避延迟的上限。
         - text: 抖动比例
-        - textbox "抖动比例":
-          - /placeholder: ""
+        - spinbutton "抖动比例"
         - paragraph: 0 到 1 的随机延迟范围；0 表示不使用抖动。
         - button "放弃修改" [disabled]
         - button "保存" [disabled]
