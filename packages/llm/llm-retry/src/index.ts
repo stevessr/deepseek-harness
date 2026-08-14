@@ -9,8 +9,10 @@ import { randomUUID } from 'node:crypto'
 import type { Context, Events } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, RequestErrorAction } from '@deepseek-ai/dsh-agent'
-import type { LlmFailure, ResolvedRetryPolicy } from '@deepseek-ai/dsh-llm'
+import { resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
+import type { LlmFailure, ResolvedRetryPolicy, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import { RetryId } from './brand.ts'
 import type { LlmRetryEventData } from './types.ts'
 
@@ -19,20 +21,25 @@ export { RetryId } from './brand.ts'
 
 export const name = 'llm-retry'
 export const inject = ['agents']
+/** User-settings namespace for the retry plugin's fallback policy. */
+export const RETRY_SETTINGS_NAMESPACE = settingsNamespace('llm-retry')
 
-/** This policy executor has no config; providers own `retryPolicy`. */
-export type Config = Readonly<Record<string, never>>
+/** Fallback retry configuration used only when no adapter policy reaches the loop. */
+export interface Config {
+  /** Fallback for failures that have no provider-owned policy; omission uses normal retry defaults. */
+  retryPolicy?: RetryPolicyConfig
+}
 
 /** Runtime schema for {@link Config}. */
-export const Config = z.object({}) as unknown as z<Config>
+export const Config: z<Config> = z.object({
+  retryPolicy: RetryPolicySchema,
+})
 
 function validateConfig(config: Config): void {
-  const [key] = Object.keys(config)
-  if (key === undefined) return
-  if (key === 'retryPolicy') {
-    throw new Error('llm-retry: retryPolicy belongs under each provider configuration')
+  for (const key of Object.keys(config)) {
+    if (key !== 'retryPolicy') throw new Error(`llm-retry: unknown key "${key}"`)
   }
-  throw new Error(`llm-retry: unknown key "${key}"`)
+  resolveRetryPolicy(config.retryPolicy, 'llm-retry: retryPolicy')
 }
 
 /** Non-serializable hooks used to make timing policy deterministic in tests. */
@@ -98,6 +105,9 @@ function cancellableDelay(delayMs: number, signal: AbortSignal): Promise<boolean
  */
 export function apply(ctx: Context, config: Config = {}, internals: RetryInternals = {}): void {
   validateConfig(config)
+  let current: () => Config = () => config
+  const fallbackPolicy = (): ResolvedRetryPolicy =>
+    resolveRetryPolicy(current().retryPolicy, 'llm-retry: retryPolicy')
   const random = internals.random ?? Math.random
   const lifetime = new AbortController()
   const active = new Set<Promise<RequestErrorAction>>()
@@ -152,12 +162,11 @@ export function apply(ctx: Context, config: Config = {}, internals: RetryInterna
     agent.session.append('llm/retry-started', { retryId, turn, step, retry })
     return { kind: 'retry' }
   }
-
   async function recover(
-    { agent, turn, step, provider, failure, retryPolicy: policy, signal }: Parameters<Events['agent/request-error']>[0],
+    { agent, turn, step, provider, failure, retryPolicy: providerPolicy, signal }: Parameters<Events['agent/request-error']>[0],
     next: () => Promise<RequestErrorAction>,
   ): Promise<RequestErrorAction> {
-    if (policy === undefined) return next()
+    const policy = providerPolicy ?? fallbackPolicy()
     if (policy.mode === 'always') {
       if (signal.aborted || lifetime.signal.aborted) return
       const fusedSignal = AbortSignal.any([signal, lifetime.signal])
@@ -217,6 +226,12 @@ export function apply(ctx: Context, config: Config = {}, internals: RetryInterna
     if (lifetime.signal.aborted) return Promise.resolve<RequestErrorAction>(undefined)
     return track(recover(payload, next))
   })
+  installSettingsSection(ctx, RETRY_SETTINGS_NAMESPACE, Config, config, {
+    validate: validateConfig,
+    setSource: (source) => { current = source },
+    onChange: () => { /* recover reads the source at the next failure */ },
+  })
+
 
   ctx.effect(() => async () => {
     disposeListener()

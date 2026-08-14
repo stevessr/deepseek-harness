@@ -21,7 +21,6 @@ import type {
   StreamChunk,
 } from './types.ts'
 import { freezeMessage, type Message } from './message.ts'
-import { resolveRetryPolicy } from './retry-policy.ts'
 import type { ResolvedRetryPolicy } from './retry-policy.ts'
 import type { ProviderRequestId } from './brand.ts'
 import { callConfigEquals, deepFreeze } from './call-config.ts'
@@ -155,9 +154,8 @@ export function assertUsableApiKey(raw: string, pkg: string, ref: string): strin
 export interface PreparedLlmCall {
   /** Detached, deep-frozen config with any adapter-owned default materialized. */
   readonly config: LlmCallConfig
-  /** Immutable retry policy captured with the adapter registration. */
-  readonly retryPolicy: ResolvedRetryPolicy
-  /** Detached context metadata resolved with the registration-bound call. */
+  /** Immutable retry policy captured with the adapter registration, when one exists. */
+  readonly retryPolicy: ResolvedRetryPolicy | undefined
   readonly context?: LlmModelContext
   /** Config fields materialized by the captured adapter rather than proposed by the caller. */
   readonly adapterDefaults: LlmCallConfigAdapterDefaults
@@ -190,7 +188,7 @@ export abstract class LlmAdapter {
   /**
    * Return the provider-owned retry policy captured with this route.
    * @param _provider - a route passed to `registerAdapter()` for this instance.
-   * @returns a resolved policy, or `undefined` to use the normal defaults.
+   * @returns a resolved policy, or `undefined` when this adapter delegates retry fallback selection.
    */
   providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
     return undefined
@@ -385,7 +383,6 @@ export class LlmRuntime extends Service {
       }
       unique.add(provider)
       const retryPolicy = adapter.providerRetryPolicy(provider)
-        ?? resolveRetryPolicy(undefined, `llm: provider "${provider}" retryPolicy`)
       registrations.push({
         adapter,
         provider: { id: info.id, name: info.name },
@@ -561,9 +558,9 @@ export class LlmRuntime extends Service {
   /**
    * Resolve the retry policy captured when one provider route was registered.
    * @param provider - registered provider route to inspect.
-   * @returns the provider-owned policy, with normal defaults already resolved.
+   * @returns the provider-owned policy, or undefined when the adapter omitted it.
    */
-  providerRetryPolicy(provider: string): ResolvedRetryPolicy {
+  providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined {
     return this.registration(provider).retryPolicy
   }
 
@@ -941,7 +938,7 @@ function adapterFailureChunk(error: unknown, signal?: AbortSignal): StreamChunk 
 interface AdapterRegistration {
   readonly adapter: LlmAdapter
   readonly provider: LlmProviderInfo
-  readonly retryPolicy: ResolvedRetryPolicy
+  readonly retryPolicy: ResolvedRetryPolicy | undefined
 }
 
 export default LlmRuntime

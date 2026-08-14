@@ -8,10 +8,13 @@ export type PluginsSettingsLocaleKey =
   | 'bashTitle' | 'bashDescription' | 'bashTimeoutMs' | 'bashTimeoutMsHint'
   | 'bashMaxOutputBytes' | 'bashMaxOutputBytesHint'
   | 'agentLoopTitle' | 'agentLoopDescription' | 'agentLoopMaxParallel' | 'agentLoopMaxParallelHint'
+  | 'retryTitle' | 'retryDescription' | 'retryMode' | 'retryModeHint'
+  | 'retryMaxRetries' | 'retryMaxRetriesHint' | 'retryableCodes' | 'retryableCodesHint'
+  | 'retryInitialDelay' | 'retryInitialDelayHint' | 'retryMaxDelay' | 'retryMaxDelayHint'
+  | 'retryJitter' | 'retryJitterHint'
   | 'webSearchTitle' | 'webSearchDescription'
   | 'webSearchApiKey' | 'webSearchApiKeyHint' | 'webSearchApiKeySet' | 'webSearchApiKeyUnset'
   | 'webSearchBaseUrl' | 'webSearchBaseUrlHint' | 'webSearchMaxUses' | 'webSearchMaxUsesHint'
-
 /** English copy. */
 export const en: Record<PluginsSettingsLocaleKey, string> = {
   nav: 'Plugins',
@@ -48,9 +51,23 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   webSearchApiKeySet: 'A key is configured.',
   webSearchApiKeyUnset: 'No key is configured; search is unavailable until one is.',
   webSearchBaseUrl: 'Endpoint',
-  webSearchBaseUrlHint: 'Leave blank to use the provider default.',
+  retryTitle: 'Retry fallback',
+  retryDescription: 'Fallback retries for transient model request failures when a Provider has no retry policy.',
+  retryMode: 'Policy mode',
+  retryModeHint: 'Use normal for bounded retries, or always to retry every failure until cancellation.',
+  retryMaxRetries: 'Maximum retries',
+  retryMaxRetriesHint: 'Normal mode only. Leave blank to use the plugin default.',
+  retryableCodes: 'Retryable failure codes',
+  retryableCodesHint: 'Comma-separated codes such as RATE_LIMIT, SERVER, and TIMEOUT.',
+  retryInitialDelay: 'Initial delay (ms)',
+  retryInitialDelayHint: 'Initial exponential-backoff delay.',
+  retryMaxDelay: 'Maximum delay (ms)',
+  retryMaxDelayHint: 'Upper bound for one backoff delay.',
+  retryJitter: 'Jitter ratio',
+  retryJitterHint: 'Randomized delay range from 0 to 1; 0 disables jitter.',
   webSearchMaxUses: 'Max searches per request',
   webSearchMaxUsesHint: 'How many times one request may search before it must answer.',
+  webSearchBaseUrlHint: 'Leave blank to use the provider default.',
 }
 
 /** Simplified Chinese copy. */
@@ -82,7 +99,20 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   agentLoopDescription: 'Agent 如何派发工具调用。',
   agentLoopMaxParallel: '并行工具调用数',
   agentLoopMaxParallelHint: '同一步内最多同时运行多少个可并行的调用。',
-  webSearchTitle: '网页搜索',
+  retryTitle: '重试回退',
+  retryDescription: 'Provider 未配置重试策略时，用于暂时性模型请求失败的回退重试。',
+  retryMode: '策略模式',
+  retryModeHint: 'normal 表示有上限的重试，always 表示直到取消前重试每次失败。',
+  retryMaxRetries: '最大重试次数',
+  retryMaxRetriesHint: '仅用于 normal 模式；留空使用插件默认值。',
+  retryableCodes: '可重试失败代码',
+  retryableCodesHint: '用逗号分隔，例如 RATE_LIMIT、SERVER、TIMEOUT。',
+  retryInitialDelay: '初始延迟（毫秒）',
+  retryInitialDelayHint: '指数退避的初始延迟。',
+  retryMaxDelay: '最大延迟（毫秒）',
+  retryMaxDelayHint: '单次退避延迟的上限。',
+  retryJitter: '抖动比例',
+  retryJitterHint: '0 到 1 的随机延迟范围；0 表示不使用抖动。',
   webSearchDescription: 'DeepSeek 搜索提供方。',
   webSearchApiKey: 'API Key',
   webSearchApiKeyHint: '不写入设置文件。留空表示保持当前密钥。',
@@ -92,4 +122,5 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   webSearchBaseUrlHint: '留空则使用提供方默认地址。',
   webSearchMaxUses: '单次请求最多搜索次数',
   webSearchMaxUsesHint: '一次请求在必须作答前最多可以搜索多少次。',
+  webSearchTitle: '网页搜索',
 }

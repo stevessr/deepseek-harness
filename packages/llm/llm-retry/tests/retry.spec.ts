@@ -103,6 +103,7 @@ async function harness(
   policies: Readonly<Record<string, RetryPolicyConfig | undefined>> = { mock: normalConfig() },
   beforeRetry?: (ctx: Context) => void,
   internals: retry.RetryInternals = {},
+  fallbackConfig: retry.Config = {},
 ): Promise<{ ctx: Context; retryFiber: Fiber; disposeAdapter: () => void }> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
@@ -113,7 +114,7 @@ async function harness(
   beforeRetry?.(ctx)
   adapter.configureRetryPolicies(policies)
   const retryFiber = await ctx.plugin(Object.assign((inner: Context) => {
-    retry.apply(inner, {}, internals)
+    retry.apply(inner, fallbackConfig, internals)
   }, { inject: retry.inject }))
   await ctx.plugin(AgentLoop, { agents: [] })
   const disposeAdapter = ctx.llm.registerAdapter(['mock', 'other'], adapter)
@@ -1022,12 +1023,74 @@ describe('provider-routed retry policy', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('rejects retry policy configured on the executor instead of a provider', () => {
+  it('uses the configured fallback when the serving provider has no policy', async () => {
+    vi.useFakeTimers()
+    const adapter = new ScriptedAdapter([
+      new LlmError('busy', 'RATE_LIMIT'),
+      textResponse('fallback recovered'),
+    ])
+    ;({ ctx: context } = await harness(
+      adapter,
+      { mock: undefined },
+      undefined,
+      { random: () => 0.5 },
+      { retryPolicy: normalConfig({ maxRetries: 1, retryableCodes: ['RATE_LIMIT'], backoff: { initialDelayMs: 2, maxDelayMs: 2, jitterRatio: 0 } }) },
+    ))
+    const agent = context.agentLoop.create(SessionId('retry-fallback'), { provider: 'mock', model: 'mock' })
+    const scheduled = waitForRetry(context, agent, 1)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    const event = await scheduled
+    expect(event.data.delayMs).toBe(2)
+    const idle = waitForIdle(context, agent)
+    await vi.advanceTimersByTimeAsync(2)
+    await idle
+    expect(adapter.requests).toHaveLength(2)
+    expect(agent.session.deriveMessages().at(-1)).toMatchObject({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'fallback recovered' }],
+    })
+  })
+
+  it('preserves normal retry defaults when neither the provider nor plugin config owns a policy', async () => {
+    vi.useFakeTimers()
+    const adapter = new ScriptedAdapter([
+      new LlmError('busy', 'SERVER'),
+      textResponse('default fallback recovered'),
+    ])
+    ;({ ctx: context } = await harness(
+      adapter,
+      { mock: undefined },
+      undefined,
+      { random: () => 0.5 },
+    ))
+    const agent = context.agentLoop.create(SessionId('retry-default-fallback'), { provider: 'mock', model: 'mock' })
+    const scheduled = waitForRetry(context, agent, 1)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    const event = await scheduled
+    expect(event.data.delayMs).toBe(500)
+    const idle = waitForIdle(context, agent)
+    await vi.advanceTimersByTimeAsync(500)
+    await idle
+    expect(adapter.requests).toHaveLength(2)
+  })
+
+  it('accepts a fallback policy in executor configuration', () => {
     expectTypeOf<{}>().toExtend<retry.Config>()
-    expectTypeOf<{ retryPolicy: { mode: 'always' } }>().not.toExtend<retry.Config>()
+    expectTypeOf<{ retryPolicy: { mode: 'always' } }>().toExtend<retry.Config>()
     expect(() => {
-      retry.apply(new Context(), { retryPolicy: { mode: 'always' } } as unknown as retry.Config)
-    }).toThrow(/retryPolicy belongs under each provider/)
+      retry.apply(new Context(), { retryPolicy: { mode: 'always' } })
+    }).not.toThrow()
+  })
+
+  it('rejects an invalid fallback policy before registering the listener', () => {
+    expect(() => {
+      retry.apply(new Context(), {
+        retryPolicy: {
+          mode: 'normal',
+          backoff: { initialDelayMs: 20, maxDelayMs: 10 },
+        },
+      })
+    }).toThrow(/initialDelayMs must be less than or equal to maxDelayMs/)
   })
 
   it('rejects unknown executor config', () => {

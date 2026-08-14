@@ -389,10 +389,7 @@ describe('provider profile lifecycle', () => {
       maxDelayMs: 100,
       jitterRatio: 0.2,
     })
-    expect(ctx.llm.providerRetryPolicy('anthropic')).toMatchObject({
-      mode: 'normal',
-      maxRetries: 2,
-    })
+    expect(ctx.llm.providerRetryPolicy('anthropic')).toBeUndefined()
     await fiber.dispose()
     expect(ctx.llm.listProviders()).toEqual([])
   })

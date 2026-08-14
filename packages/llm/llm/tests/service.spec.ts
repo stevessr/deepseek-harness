@@ -203,7 +203,7 @@ describe('LlmRuntime', () => {
     expect(adapter.lastOptions?.messages[0]).toBe(message)
   })
 
-  it('captures provider-owned retry policy at registration and defaults omission', async () => {
+  it('captures provider-owned retry policy at registration without inventing one', async () => {
     const configured = resolveRetryPolicy({ mode: 'always' }, 'test retryPolicy')
     const adapter = new class extends ScriptedAdapter {
       override providerRetryPolicy(provider: string) {
@@ -215,10 +215,7 @@ describe('LlmRuntime', () => {
     ctx.llm.registerAdapter(['configured', 'defaulted'], adapter)
 
     expect(ctx.llm.providerRetryPolicy('configured')).toBe(configured)
-    expect(ctx.llm.providerRetryPolicy('defaulted')).toMatchObject({
-      mode: 'normal',
-      maxRetries: 2,
-    })
+    expect(ctx.llm.providerRetryPolicy('defaulted')).toBeUndefined()
     expect(() => ctx.llm.providerRetryPolicy('missing')).toThrow(
       expect.objectContaining({ code: 'NO_ADAPTER' }),
     )

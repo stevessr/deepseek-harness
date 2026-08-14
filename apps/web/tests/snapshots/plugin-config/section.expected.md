@@ -33,6 +33,10 @@
           - text: Agent 循环 Agent 如何派发工具调用。
           - img
       - listitem:
+        - 'button "展开设置: 重试回退"':
+          - text: 重试回退 Provider 未配置重试策略时，用于暂时性模型请求失败的回退重试。
+          - img
+      - listitem:
         - 'button "展开设置: 网页搜索"':
           - text: 网页搜索 DeepSeek 搜索提供方。
           - img

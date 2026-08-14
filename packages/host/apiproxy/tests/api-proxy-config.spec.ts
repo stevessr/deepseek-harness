@@ -350,6 +350,9 @@ describe('settings domain', () => {
     ctx.settings.register(settingsNamespace('agent-loop'), z.object({
       maxParallelToolCalls: z.number().default(10),
     }))
+    ctx.settings.register(settingsNamespace('llm-retry'), z.object({
+      retryPolicy: z.object({ mode: z.union(['normal', 'always']) }),
+    }))
     ctx.settings.register(settingsNamespace('web-search-deepseek'), z.object({
       baseURL: z.string(),
     }))
@@ -358,7 +361,7 @@ describe('settings domain', () => {
     const value = expectOk(await api.settings.describe(request({})))
     expect(value.namespaces.map(view => view.ns)).toEqual([
       'llm-deepseek', 'permission', 'ui-theme', 'locale', 'ui-conversation',
-      'shell', 'agent-loop', 'web-search-deepseek',
+      'shell', 'agent-loop', 'llm-retry', 'web-search-deepseek',
     ])
     const permission = expectOk(await api.settings.mutate(request({
       ns: 'permission',
@@ -390,6 +393,11 @@ describe('settings domain', () => {
       ops: [{ op: 'set', path: ['maxParallelToolCalls'], value: 2 }],
     })))
     expect(agentLoop.value).toEqual({ maxParallelToolCalls: 2 })
+    const retry = expectOk(await api.settings.mutate(request({
+      ns: 'llm-retry',
+      ops: [{ op: 'set', path: ['retryPolicy'], value: { mode: 'always' } }],
+    })))
+    expect(retry.value).toEqual({ retryPolicy: { mode: 'always' } })
     const webSearch = expectOk(await api.settings.mutate(request({
       ns: 'web-search-deepseek',
       ops: [{ op: 'set', path: ['baseURL'], value: 'https://search.test/v1' }],

@@ -1,5 +1,5 @@
 /**
- * Provider-owned request-retry policy configuration and resolution.
+ * Shared request-retry policy configuration and resolution.
  *
  * Adapters expose one resolved policy per registered provider route; the
  * optional dsh-llm-retry plugin executes it on the agent's failed-step extension point.
@@ -53,7 +53,7 @@ export interface AlwaysRetryPolicyConfig {
   backoff?: BackoffConfig
 }
 
-/** Provider-owned model-request retry policy configuration. */
+/** Model-request retry policy accepted by Provider routes and retry fallbacks. */
 export type RetryPolicyConfig = NormalRetryPolicyConfig | AlwaysRetryPolicyConfig
 
 /** Fully resolved backoff shared by both retry modes. */
@@ -96,7 +96,7 @@ const alwaysPolicySchema: z<AlwaysRetryPolicyConfig> = z.object({
   backoff: backoffSchema,
 })
 
-/** Cordis schema embedded by each concrete provider configuration. */
+/** Cordis schema embedded by Provider and retry-plugin configuration. */
 export const RetryPolicySchema: z<RetryPolicyConfig> = z.union([
   normalPolicySchema,
   alwaysPolicySchema,
@@ -137,10 +137,10 @@ function resolveBackoff(config: BackoffConfig | undefined, path: string): Resolv
 }
 
 /**
- * Validate, default, and detach one provider-owned retry policy.
- * @param config - optional provider configuration; omission selects normal defaults.
- * @param path - diagnostic path naming the provider config that owns the value.
- * @returns an immutable policy safe to capture in provider registration state.
+ * Validate, default, and detach one retry policy.
+ * @param config - optional configuration; omission selects normal defaults.
+ * @param path - diagnostic path naming the owning configuration.
+ * @returns an immutable policy safe to capture in runtime state.
  */
 export function resolveRetryPolicy(
   config: RetryPolicyConfig | undefined,
