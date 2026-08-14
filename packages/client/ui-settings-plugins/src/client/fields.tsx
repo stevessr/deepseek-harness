@@ -6,6 +6,7 @@
  * card's save is the single point where a draft becomes a document mutation.
  */
 
+import type { ReactNode } from 'react'
 import css from './fields.module.css'
 
 /** What every field control needs regardless of its value type. */
@@ -36,19 +37,20 @@ export interface FieldProps {
   onReset: () => void
 }
 
-/**
- * A staged value field. `numeric` only hints the keypad: which drafts a field
- * accepts is decided by its spec, so the control never silently rewrites what
- * the user typed.
- * @param props - the field's copy, its staged text, and the edit actions.
- * @returns the labelled control.
- */
-export function ValueField(props: FieldProps & {
-  /** Hints a numeric keypad without narrowing what the control accepts. */
-  numeric?: boolean
-  /** Placeholder shown while the draft is empty. */
-  placeholder?: string
-}) {
+/** One value a choice field can stage. */
+export interface SelectOption {
+  /** Stored value submitted when this option is selected. */
+  value: string
+  /** Localized label shown in the menu. */
+  label: string
+}
+
+type FramedFieldProps = Pick<FieldProps,
+  'id' | 'label' | 'hint' | 'overridden' | 'invalid' | 'overriddenLabel'
+  | 'resetLabel' | 'invalidLabel' | 'disabled' | 'onReset'
+> & { children: ReactNode }
+
+function FieldFrame(props: FramedFieldProps) {
   return (
     <div className={css.field}>
       <div className={css.head}>
@@ -69,21 +71,72 @@ export function ValueField(props: FieldProps & {
           )
           : null}
       </div>
-      <input
-        id={props.id}
-        className={props.invalid ? css.inputInvalid : css.input}
-        type="text"
-        {...props.numeric === true ? { inputMode: 'numeric' as const } : {}}
-        {...props.invalid ? { 'aria-invalid': true } : {}}
-        value={props.text}
-        placeholder={props.placeholder ?? ''}
-        disabled={props.disabled}
-        onChange={(event) => { props.onEdit(event.target.value) }}
-      />
+      {props.children}
       <p className={props.invalid ? css.invalid : css.hint}>
         {props.invalid ? props.invalidLabel : props.hint}
       </p>
     </div>
+  )
+}
+
+/**
+ * A staged value field. `numeric` only hints the keypad: which drafts a field
+ * accepts is decided by its spec, so the control never silently rewrites what
+ * the user typed.
+ * @param props - the field's copy, its staged text, and the edit actions.
+ * @returns the labelled control.
+ */
+export function ValueField(props: FieldProps & {
+  /** Hints a numeric keypad without narrowing what the control accepts. */
+  numeric?: boolean
+  /** Placeholder shown while the draft is empty. */
+  placeholder?: string
+}) {
+  const { numeric, placeholder, onEdit, ...frame } = props
+  return (
+    <FieldFrame {...frame}>
+      <input
+        id={frame.id}
+        className={frame.invalid ? css.inputInvalid : css.input}
+        type="text"
+        {...numeric === true ? { inputMode: 'numeric' as const } : {}}
+        {...frame.invalid ? { 'aria-invalid': true } : {}}
+        value={frame.text}
+        placeholder={placeholder ?? ''}
+        disabled={frame.disabled}
+        onChange={(event) => { onEdit(event.target.value) }}
+      />
+    </FieldFrame>
+  )
+}
+
+/**
+ * A staged choice field. The empty option is useful for optional settings:
+ * selecting it keeps the existing clear-to-inherit behavior of a text field.
+ * @param props - the field's options, copy, staged value, and edit actions.
+ * @returns the labelled choice control.
+ */
+export function SelectField(props: FieldProps & {
+  /** Values the field accepts. */
+  options: readonly SelectOption[]
+  /** Label for the empty value; omit it when an empty draft is not allowed. */
+  emptyLabel?: string
+}) {
+  const { options, emptyLabel, onEdit, ...frame } = props
+  return (
+    <FieldFrame {...frame}>
+      <select
+        id={frame.id}
+        className={frame.invalid ? css.selectInvalid : css.select}
+        {...frame.invalid ? { 'aria-invalid': true } : {}}
+        value={frame.text}
+        disabled={frame.disabled}
+        onChange={(event) => { onEdit(event.target.value) }}
+      >
+        {emptyLabel === undefined ? null : <option value="">{emptyLabel}</option>}
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </FieldFrame>
   )
 }
 

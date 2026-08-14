@@ -30,7 +30,7 @@
 
 ## 回退设置与 WebUI
 
-插件在 settings 服务存在时注册 `llm-retry` namespace。可选的 `retryPolicy` 仅作回退：Provider 路由捕获的显式策略始终优先；未配置策略的路由会在下一次失败请求时读取当前 settings revision。设置卡片先在本地暂存编辑，保存时校验策略，支持重置／清除，并在 Host invalidation 后刷新；它不会修改 Provider 持有的策略。
+插件在 settings 服务存在时注册 `llm-retry` namespace。可选的 `retryPolicy` 仅作回退：Provider 路由捕获的显式策略始终优先；未配置策略的路由会在下一次失败请求时读取当前 settings revision。设置卡片先在本地暂存编辑，保存时校验策略，支持重置／清除，并在 Host invalidation 后刷新；模式编辑器是带明确继承值选项的本地化选择框，选择 `always` 后会隐藏 normal 专属字段；它不会修改 Provider 持有的策略。
 
 ## 模型体验
 

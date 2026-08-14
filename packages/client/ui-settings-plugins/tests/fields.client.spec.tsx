@@ -6,7 +6,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SecretField, ValueField } from '../src/client/fields.tsx'
+import { SecretField, SelectField, ValueField } from '../src/client/fields.tsx'
 
 afterEach(cleanup)
 
@@ -82,6 +82,51 @@ describe('ValueField', () => {
     render(<ValueField {...frame} disabled overridden text="9000" onEdit={vi.fn()} onReset={vi.fn()} />)
 
     expect(screen.getByLabelText('Command timeout')).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Reset to default' })).toHaveProperty('disabled', true)
+  })
+})
+
+describe('SelectField', () => {
+  const selectFrame = {
+    ...frame,
+    label: 'Policy mode',
+    hint: 'Choose a policy mode.',
+    invalidLabel: 'Choose a supported policy mode.',
+    options: [
+      { value: 'normal', label: 'Bounded (normal)' },
+      { value: 'always', label: 'Until cancellation (always)' },
+    ],
+    emptyLabel: 'Use plugin default',
+  } as const
+
+  it('stages a selected option and preserves the empty clear option', () => {
+    const onEdit = vi.fn()
+    render(<SelectField {...selectFrame} text="normal" onEdit={onEdit} onReset={vi.fn()} />)
+
+    const select = screen.getByLabelText('Policy mode')
+    expect(select).toHaveProperty('value', 'normal')
+    expect(screen.getAllByRole('option').map(option => option.getAttribute('value')))
+      .toEqual(['', 'normal', 'always'])
+
+    fireEvent.change(select, { target: { value: 'always' } })
+    expect(onEdit).toHaveBeenCalledWith('always')
+  })
+
+  it('renders override reset and invalid feedback like a value field', () => {
+    const onReset = vi.fn()
+    render(<SelectField {...selectFrame} overridden invalid text="normal" onEdit={vi.fn()} onReset={onReset} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+
+    expect(onReset).toHaveBeenCalledOnce()
+    expect(screen.getByText('Choose a supported policy mode.')).toBeTruthy()
+    expect(screen.getByLabelText('Policy mode').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('disables the menu and its reset while the document is read-only', () => {
+    render(<SelectField {...selectFrame} disabled overridden text="normal" onEdit={vi.fn()} onReset={vi.fn()} />)
+
+    expect(screen.getByLabelText('Policy mode')).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: 'Reset to default' })).toHaveProperty('disabled', true)
   })
 })

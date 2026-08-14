@@ -30,7 +30,7 @@ The executor's optional `retryPolicy` is the fallback for every serving route th
 
 ## Fallback settings and WebUI
 
-The plugin registers the `llm-retry` settings namespace when the settings service is present. Its optional `retryPolicy` is a fallback only: an explicit policy captured by a Provider route always wins, while a route that omits a policy reads the current settings revision on its next failed request. The settings card stages edits locally, validates the policy on save, supports reset/clear, and refreshes after Host invalidation; it never edits Provider-owned policies.
+The plugin registers the `llm-retry` settings namespace when the settings service is present. Its optional `retryPolicy` is a fallback only: an explicit policy captured by a Provider route always wins, while a route that omits a policy reads the current settings revision on its next failed request. The settings card stages edits locally, validates the policy on save, supports reset/clear, and refreshes after Host invalidation; its mode editor is a localized choice control with an explicit inherited-value option, and selecting `always` hides normal-only fields; it never edits Provider-owned policies.
 
 ## Model Experience
 

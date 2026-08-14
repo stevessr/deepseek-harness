@@ -15,6 +15,8 @@ import { BashCard } from '../src/client/BashCard.tsx'
 import type { BashCardProps } from '../src/client/BashCard.tsx'
 import { ConfigurablePluginsTab } from '../src/client/ConfigurablePluginsTab.tsx'
 import type { ConfigurablePluginsTabProps } from '../src/client/ConfigurablePluginsTab.tsx'
+import { RetryCard } from '../src/client/RetryCard.tsx'
+import type { RetryCardProps } from '../src/client/RetryCard.tsx'
 import { PluginsSettingsSection } from '../src/client/PluginsSettingsSection.tsx'
 import type { PluginsSettingsSectionProps, PluginsSettingsTabEntry } from '../src/client/PluginsSettingsSection.tsx'
 import { WebSearchCard } from '../src/client/WebSearchCard.tsx'
@@ -24,6 +26,7 @@ import type { McpOAuthCardProps } from '../src/client/McpOAuthCard.tsx'
 import type { AgentLoopCardState } from '../src/client/agent-loop-card-controller.ts'
 import type { BashCardState } from '../src/client/bash-card-controller.ts'
 import type { CardFieldState, CardShell } from '../src/client/card-form.ts'
+import type { RetryCardState } from '../src/client/retry-card-controller.ts'
 import type { McpOAuthCardState } from '../src/client/mcp-oauth-card-controller.ts'
 import type { WebSearchCardState } from '../src/client/web-search-card-controller.ts'
 import { en } from '../src/client/locales.ts'
@@ -82,6 +85,23 @@ function renderBash(state: Partial<BashCardState> = {}) {
   const props = { ...actions, t, useBashCard: bindSnapshotSelector(store) } as unknown as BashCardProps
   render(<BashCard {...props} />)
   return actions
+}
+
+function renderRetry(state: Partial<RetryCardState> = {}) {
+  const store = createSnapshotStore<RetryCardState>({
+    ...settled,
+    mode: field('normal'),
+    maxRetries: field('2'),
+    retryableCodes: field('SERVER, TIMEOUT'),
+    initialDelayMs: field('500'),
+    maxDelayMs: field('10000'),
+    jitterRatio: field('0.1'),
+    ...state,
+  })
+  const actions = cardActions()
+  const props = { ...actions, t, useRetryCard: bindSnapshotSelector(store) } as unknown as RetryCardProps
+  render(<RetryCard {...props} />)
+  return { actions, store }
 }
 
 describe('PluginsSettingsSection', () => {
@@ -167,6 +187,34 @@ describe('ConfigurablePluginsTab', () => {
 
     expect(screen.getByText('cards')).toBeTruthy()
     expect(screen.queryByText(en.empty)).toBeNull()
+  })
+})
+
+describe('RetryCard', () => {
+  it('renders policy mode as a choice and stages the selected variant', () => {
+    const { actions } = renderRetry()
+    fireEvent.click(screen.getByText(en.retryTitle))
+
+    const mode = screen.getByRole('combobox', { name: en.retryMode })
+    expect(mode).toHaveProperty('value', 'normal')
+    expect(screen.getByLabelText(en.retryMaxRetries)).toBeTruthy()
+    expect(screen.getByLabelText(en.retryableCodes)).toBeTruthy()
+
+    fireEvent.change(mode, { target: { value: 'always' } })
+
+    expect(actions.edit).toHaveBeenCalledWith('mode', 'always')
+  })
+
+  it('shows only the fields supported by the always variant', () => {
+    renderRetry({ mode: field('always') })
+    fireEvent.click(screen.getByText(en.retryTitle))
+
+    expect(screen.getByRole('combobox', { name: en.retryMode })).toHaveProperty('value', 'always')
+    expect(screen.queryByLabelText(en.retryMaxRetries)).toBeNull()
+    expect(screen.queryByLabelText(en.retryableCodes)).toBeNull()
+    expect(screen.getByLabelText(en.retryInitialDelay)).toBeTruthy()
+    expect(screen.getByLabelText(en.retryMaxDelay)).toBeTruthy()
+    expect(screen.getByLabelText(en.retryJitter)).toBeTruthy()
   })
 })
 

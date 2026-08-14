@@ -82,9 +82,32 @@ describe('web e2e: plugin configuration section', () => {
     expect(await dialog.getByText('网页搜索', { exact: true }).count()).toBe(1)
     // Collapsed: a card's fields appear only once it is expanded.
     expect(await dialog.getByLabel('命令超时（毫秒）').count()).toBe(0)
+    await dialog.getByText('重试回退', { exact: true }).click()
+    await dialog.getByLabel('策略模式').waitFor({ timeout: 10_000 })
 
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(SECTION_EXPECTED, snapshot, MODE)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('edits the retry policy through its mode choice and variant fields', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-retry-mode'))
+    const dialog = await openPlugins()
+    await dialog.getByText('重试回退', { exact: true }).click()
+
+    const mode = dialog.getByLabel('策略模式')
+    await mode.waitFor({ timeout: 10_000 })
+    expect(await mode.inputValue()).toBe('')
+    expect(await dialog.getByLabel('最大重试次数').count()).toBe(1)
+    expect(await dialog.getByLabel('可重试失败代码').count()).toBe(1)
+
+    await mode.selectOption('always')
+    await expect.poll(() => dialog.getByLabel('最大重试次数').count(), { timeout: 5_000 }).toBe(0)
+    await expect.poll(() => dialog.getByLabel('初始延迟（毫秒）').count(), { timeout: 5_000 }).toBe(1)
+
+    await mode.selectOption('normal')
+    await expect.poll(() => dialog.getByLabel('最大重试次数').count(), { timeout: 5_000 }).toBe(1)
+    await dialog.getByRole('button', { name: '放弃修改' }).click()
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

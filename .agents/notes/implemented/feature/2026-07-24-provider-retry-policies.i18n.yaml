@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-07-24-provider-retry-policies.md
-2026-07-24-provider-retry-policies.md: ed9ec868fb95388bf35cdbd02864d6f4b83c8945
-2026-07-24-provider-retry-policies.zh.md: 6d734c8f2600fc5acf53ac33f92d138033169f97
+2026-07-24-provider-retry-policies.md: 83aea10fc220c0183abfb626a793a30e41b450f0
+2026-07-24-provider-retry-policies.zh.md: 85e79f40e9f3b4bd51c635d8c86a3e844eb52f6d

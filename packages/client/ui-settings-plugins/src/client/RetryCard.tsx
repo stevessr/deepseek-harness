@@ -1,7 +1,7 @@
 /** Renderer for the llm-retry fallback-policy settings card. */
 
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { ValueField } from './fields.tsx'
+import { SelectField, ValueField } from './fields.tsx'
 import { PluginCard } from './PluginCard.tsx'
 import type { RetryCardFace } from './retry-card-controller.ts'
 import type {} from './slot-contract.ts'
@@ -21,6 +21,7 @@ export function RetryCard(props: RetryCardProps) {
   const { t } = props
   const state = props.useRetryCard(snapshot => snapshot)
   const disabled = !state.writable
+  const always = state.mode.text === 'always'
   return (
     <PluginCard
       t={t}
@@ -30,44 +31,52 @@ export function RetryCard(props: RetryCardProps) {
       onSave={props.save}
       onDiscard={props.discard}
     >
-      <ValueField
+      <SelectField
         id="plugin-config-retry-mode"
         label={t('retryMode')}
         hint={t('retryModeHint')}
-        placeholder="normal"
+        emptyLabel={t('retryModeUnset')}
+        options={[
+          { value: 'normal', label: t('retryModeNormal') },
+          { value: 'always', label: t('retryModeAlways') },
+        ]}
         overriddenLabel={t('overridden')}
         resetLabel={t('reset')}
-        invalidLabel={t('invalidNumber')}
+        invalidLabel={t('retryModeInvalid')}
         disabled={disabled}
         {...state.mode}
         onEdit={(text) => { props.edit('mode', text) }}
         onReset={() => { props.resetField('mode') }}
       />
-      <ValueField
-        id="plugin-config-retry-max-retries"
-        label={t('retryMaxRetries')}
-        hint={t('retryMaxRetriesHint')}
-        overriddenLabel={t('overridden')}
-        resetLabel={t('reset')}
-        invalidLabel={t('invalidNumber')}
-        numeric
-        disabled={disabled}
-        {...state.maxRetries}
-        onEdit={(text) => { props.edit('maxRetries', text) }}
-        onReset={() => { props.resetField('maxRetries') }}
-      />
-      <ValueField
-        id="plugin-config-retryable-codes"
-        label={t('retryableCodes')}
-        hint={t('retryableCodesHint')}
-        overriddenLabel={t('overridden')}
-        resetLabel={t('reset')}
-        invalidLabel={t('invalidNumber')}
-        disabled={disabled}
-        {...state.retryableCodes}
-        onEdit={(text) => { props.edit('retryableCodes', text) }}
-        onReset={() => { props.resetField('retryableCodes') }}
-      />
+      {always ? null : (
+        <>
+          <ValueField
+            id="plugin-config-retry-max-retries"
+            label={t('retryMaxRetries')}
+            hint={t('retryMaxRetriesHint')}
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('invalidNumber')}
+            numeric
+            disabled={disabled}
+            {...state.maxRetries}
+            onEdit={(text) => { props.edit('maxRetries', text) }}
+            onReset={() => { props.resetField('maxRetries') }}
+          />
+          <ValueField
+            id="plugin-config-retryable-codes"
+            label={t('retryableCodes')}
+            hint={t('retryableCodesHint')}
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('invalidNumber')}
+            disabled={disabled}
+            {...state.retryableCodes}
+            onEdit={(text) => { props.edit('retryableCodes', text) }}
+            onReset={() => { props.resetField('retryableCodes') }}
+          />
+        </>
+      )}
       <ValueField
         id="plugin-config-retry-initial-delay"
         label={t('retryInitialDelay')}

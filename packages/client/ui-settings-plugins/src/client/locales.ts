@@ -8,7 +8,8 @@ export type PluginsSettingsLocaleKey =
   | 'bashTitle' | 'bashDescription' | 'bashTimeoutMs' | 'bashTimeoutMsHint'
   | 'bashMaxOutputBytes' | 'bashMaxOutputBytesHint'
   | 'agentLoopTitle' | 'agentLoopDescription' | 'agentLoopMaxParallel' | 'agentLoopMaxParallelHint'
-  | 'retryTitle' | 'retryDescription' | 'retryMode' | 'retryModeHint'
+  | 'retryTitle' | 'retryDescription' | 'retryMode' | 'retryModeHint' | 'retryModeUnset'
+  | 'retryModeNormal' | 'retryModeAlways' | 'retryModeInvalid'
   | 'retryMaxRetries' | 'retryMaxRetriesHint' | 'retryableCodes' | 'retryableCodesHint'
   | 'retryInitialDelay' | 'retryInitialDelayHint' | 'retryMaxDelay' | 'retryMaxDelayHint'
   | 'retryJitter' | 'retryJitterHint'
@@ -57,7 +58,11 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   retryTitle: 'Retry fallback',
   retryDescription: 'Fallback retries for transient model request failures when a Provider has no retry policy.',
   retryMode: 'Policy mode',
-  retryModeHint: 'Use normal for bounded retries, or always to retry every failure until cancellation.',
+  retryModeHint: 'Choose bounded retries or retry every failure until cancellation.',
+  retryModeUnset: 'Use plugin default',
+  retryModeNormal: 'Bounded (normal)',
+  retryModeAlways: 'Until cancellation (always)',
+  retryModeInvalid: 'Choose a supported policy mode.',
   retryMaxRetries: 'Maximum retries',
   retryMaxRetriesHint: 'Normal mode only. Leave blank to use the plugin default.',
   retryableCodes: 'Retryable failure codes',
@@ -116,7 +121,11 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   retryTitle: '重试回退',
   retryDescription: 'Provider 未配置重试策略时，用于暂时性模型请求失败的回退重试。',
   retryMode: '策略模式',
-  retryModeHint: 'normal 表示有上限的重试，always 表示直到取消前重试每次失败。',
+  retryModeHint: '选择有上限的重试，或持续重试直到取消。',
+  retryModeUnset: '使用插件默认值',
+  retryModeNormal: '有上限（normal）',
+  retryModeAlways: '持续重试（always）',
+  retryModeInvalid: '请选择支持的策略模式。',
   retryMaxRetries: '最大重试次数',
   retryMaxRetriesHint: '仅用于 normal 模式；留空使用插件默认值。',
   retryableCodes: '可重试失败代码',
