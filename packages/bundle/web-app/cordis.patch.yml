@@ -99,6 +99,13 @@
     - id: api-gateway
       name: '@deepseek-ai/dsh-host-apiproxy'
 
+    # Settings-backed MCP manager. The manager is dormant until the WebUI
+    # writes one or more custom server entries under the `mcp` namespace.
+    - id: mcp-client-settings
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        servers: []
+
     - id: cordis-host-runner
       name: '@deepseek-ai/dsh-cordis-host-runner'
 

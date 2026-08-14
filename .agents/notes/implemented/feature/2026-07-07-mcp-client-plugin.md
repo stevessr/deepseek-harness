@@ -26,7 +26,7 @@ MCP Client only (no server side — ACP already covers the "expose harness as an
 
 ### Plugin shape
 
-Namespace plugin (named exports `name`/`inject`/`Config`/`apply`, no `export default`). `inject: ['tools']`. Each MCP server is one plugin instance in `cordis.yml` — the same package loaded N times with different configs, like `dsh-tool-subagent`.
+Namespace plugin (named exports `name`/`inject`/`Config`/`apply`, no `export default`). `inject: ['tools']`. Static mode connects one MCP server per `cordis.yml` entry, while manager mode accepts `servers` and reconciles the `mcp` settings namespace for a WebUI-managed server list.
 
 ### Configuration
 
@@ -88,13 +88,15 @@ Example `cordis.yml` usage:
 
 The model sees `mcp__github__create_issue`, `mcp__github__search_code`, `mcp__web__search`.
 
+The settings-backed manager uses the same transport entries as static mode. The WebUI writes the complete `servers` array; the manager validates unique names, reserves each live namespace, and disposes or starts connections as committed settings change. An empty list keeps the manager loaded without opening a connection.
+
 Streamable HTTP may use the MCP SDK's OAuth 2.0 client support. `redirectUrl` is required when OAuth is enabled; the client may use dynamic registration or a configured `clientId`. `clientSecretEnv` is a credential reference, requires `clientId`, and resolves through `ctx.credentials` so the secret never enters settings or the browser API. Client registration, PKCE verifier, OAuth state, and tokens remain process-local. OAuth entries require `failOnStartupError: false`: the plugin must activate without tools while authorization is pending so its management controls remain reachable.
 
 The root registry publishes sanitized OAuth status to privileged Host methods and the Web settings page: configured server name, authorized state, pending authorization URL, and a fixed failure message. `/mcp/oauth/callback` accepts an authorization code and matching state, completes either the named server or the sole pending flow, returns fixed no-store text, and wakes the connection supervisor after the exchange. The Web card can open the pending authorization URL and submit the returned code and state. Tokens, codes, PKCE verifiers, and client secrets are never returned to the browser.
 
 ### Lifecycle
 
-Boot-time from `cordis.yml`. HMR (`@cordisjs/plugin-hmr`) provides hot-swap: editing the yml entry triggers dispose of the old instance (disconnects, unregisters tools, and discards OAuth state) and creation of a new one (connects, discovers, registers). No runtime-dynamic API for now. Public names are pure functions of `(serverName, rawName)`, so an HMR swap that keeps `serverName` recreates identical model-facing names — session history and permission rules stay valid — and adding or removing an unrelated server never renames an existing tool.
+Static mode starts from `cordis.yml`. HMR (`@cordisjs/plugin-hmr`) provides hot-swap: editing the yml entry triggers dispose of the old instance (disconnects, unregisters tools, and discards OAuth state) and creation of a new one (connects, discovers, registers). Manager mode watches committed `mcp` settings and applies the same lifecycle per server without restarting the Host. Public names are pure functions of `(serverName, rawName)`, so an HMR swap or settings edit that keeps `serverName` recreates identical model-facing names — session history and permission rules stay valid — and adding or removing an unrelated server never renames an existing tool.
 
 ### Tool discovery and registration
 
@@ -209,7 +211,7 @@ Rejected. Settings and Web storage would expose bearer and refresh tokens to bro
 Coverage is named per tier; each behavior lives at the cheapest tier that can express it.
 
 - **Unit** (`tests/mcp-client.spec.ts`, `tests/apply.spec.ts`, mocked MCP SDK): the `publicToolName` algorithm (clean, normalize, truncate-and-hash, determinism, distinct-identity separation), raw-vs-public wire discipline, cross-server and native-tool coexistence, duplicate-`serverName` load failure and reservation release, invalid-tool-list rejection, generation swap/rollback, failed-re-sync retention, result mapping, cancellation, OAuth configuration validation, state checks, code exchange, sanitized status, and credential lookup. 100% per-file coverage gates the package.
-- **Web/API**: Host tests pin privileged `mcp.oauth` and `mcp.oauthComplete` methods plus the fixed callback response; component tests pin absent, pending, authorized, and failure states without exposing secrets.
+- **Web/API**: Host tests pin privileged `mcp.oauth` and `mcp.oauthComplete` methods plus the fixed callback response; component tests pin absent, pending, authorized, and failure states without exposing secrets; manager tests pin settings reconciliation and namespace release.
 - **E2E** (`tests/mcp-client.e2e.ts`, keyless): the real MCP protocol against the in-repo fixture server, `@modelcontextprotocol/server-everything`, and `@modelcontextprotocol/server-filesystem` over stdio, and against an in-process `StreamableHTTPServerTransport` server over Streamable HTTP — discovery under the namespace, dotted-name normalization end to end, execution round-trips, duplicate-`serverName` rejection, disposal.
 - **Snapshot**: deliberately none. MCP tools introduce no new presentation shape — they register as raw `ToolDefinition`s and UI consumers use the generic-card fallback already pinned by their presentation suites. Adding an MCP server to a runnable snapshot composition would mutate its pinned system-prompt fixture and make every replay depend on spawning an external MCP server process for no new behavior. If a later change gives MCP tools their own render intent, that change names its snapshot coverage then.
 
@@ -223,3 +225,4 @@ Coverage is named per tier; each behavior lives at the cheapest tier that can ex
 - **Stdio process management**: a misbehaving MCP server that ignores signals could wedge dispose. The Cordis fiber disposal has bounded quiescence; a stuck transport eventually times out at the framework level.
 - Crash recovery is automatic within the [reconnect budget](2026-08-06-mcp-client-auto-reconnect.md); manual reload remains the path after exhaustion or with `reconnect.enabled: false`.
 - OAuth-enabled HTTP servers can complete authorization from the Web settings page and then enter the ordinary reconnect and discovery lifecycle. Authorization does not survive process restart by design.
+- The WebUI's MCP page is a settings client, not a second transport implementation: it writes validated server entries, while the Host manager owns credentials, OAuth state, connections, and tool registration.

@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器，把它们的工具注册到 `ctx.tools`，使模型能够通过服务器限定名称（`mcp__<serverName>__<rawName>`）将其作为原生工具使用。
+MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器，把它们的工具注册到 `ctx.tools`，使模型能够通过服务器限定名称（`mcp__<serverName>__<rawName>`）将其作为原生工具使用。静态部署可以每个插件条目声明一个服务；Web bundle 还会组合一个设置驱动的管理器，用于配置**设置 → MCP**中的服务。
 
 ## 用法
 
@@ -31,6 +31,8 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 
 模型会看到 `mcp__github__create_issue`、`mcp__web__search` 等工具，这与 Claude Code 和 Codex 使用的服务器限定形状相同。HMR（热模块替换）支持热替换：编辑配置项会触发断开 + 重新连接，无需重启进程；`serverName` 不变时会生成完全相同的工具名称。
 
+设置驱动的管理器使用与静态组合相同的 `McpServerConfig` 条目。WebUI 保存列表后，会在不重启 Host 的情况下协调新增、修改和删除的连接。只有组合了 settings 服务时，管理器才会注册 `mcp` 设置 namespace；空列表仍会加载管理器，但不会打开连接。
+
 ## 配置
 
 | 字段 | 传输 | 必填 | 描述 |
@@ -49,6 +51,8 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 | `reconnect.initialDelayMs` | 两者 | 否 | 首次重连延迟（毫秒）；每次连续失败尝试翻倍（默认 500） |
 | `reconnect.maxDelayMs` | 两者 | 否 | 退避上限（毫秒）；同时也是重置尝试预算所需的正常运行时长（默认 30000） |
 | `reconnect.maxAttempts` | 两者 | 否 | 每次中断期间连续失败尝试次数上限，超出后彻底放弃（默认 10） |
+
+设置驱动的组合使用 `config: { servers: [] }`。WebUI 会写入完整的 `servers` 数组；每个条目使用上表的传输字段以及 OAuth 和重连选项。静态单服务条目与管理器形式在一个插件条目中互斥。
 
 ## 工具命名
 
@@ -78,7 +82,7 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 
 ## Streamable HTTP 的 OAuth 2.0
 
-Streamable HTTP 条目可以通过 `oauth` 配置启用 OAuth，其中包含重定向 URL、可选的 client 名称或 client ID、可选 client secret 的 credential reference，以及 scopes。secret reference 必须同时配置 client ID，并通过 `ctx.credentials` 解析；client 注册信息、PKCE 与 token 状态只保留在进程内。经过清理的状态 API 只公开授权状态、授权 URL 和安全错误。静态 `headers` 仍受支持，并会与 OAuth 请求一起发送。OAuth 条目必须设置 `failOnStartupError: false`，使首次授权待完成时插件及其 Web UI 仍然可用。
+Streamable HTTP 条目可以通过 `oauth` 配置启用 OAuth，其中包含重定向 URL、可选的 client 名称或 client ID、可选 client secret 的 credential reference，以及 scopes。secret reference 必须同时配置 client ID，并通过 `ctx.credentials` 解析；client 注册信息、PKCE 与 token 状态只保留在进程内。经过清理的状态 API 只公开授权状态、授权 URL 和安全错误。静态 `headers` 仍受支持，并会与 OAuth 请求一起发送。OAuth 条目必须设置 `failOnStartupError: false`，使首次授权待完成时插件及其 Web UI 仍然可用。自定义 MCP 设置页面暴露相同的 OAuth 字段和数组控件，但不会向浏览器返回密钥。
 
 按 effect 作用域注册的回调地址是 `/mcp/oauth/callback`。它要求授权 code 与匹配的 OAuth state，并接受可选的 server 名称；省略名称时必须恰好完成一个待处理流程，然后唤醒连接 supervisor 重连。Web UI 会打开待处理的授权 URL，也可以把返回的 code 连同同一 state 提交。回调响应是固定文本，使用 `no-store` 缓存，并且绝不会回显 code、token、verifier 或 client secret。未组合任何启用 OAuth 的 HTTP client 时，可选 Host bridge 与设置卡片会干净地隐藏。
 

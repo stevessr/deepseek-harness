@@ -1,0 +1,52 @@
+- dialog "设置":
+  - navigation:
+    - text: 设置
+    - button "通用设置":
+      - img
+      - text: 通用设置
+    - button "模型":
+      - img
+      - text: 模型
+    - button "插件":
+      - img
+      - text: 插件
+    - button "Agent 预设":
+      - img
+      - text: Agent 预设
+    - button "MCP":
+      - img
+      - text: MCP
+  - button "打开配置文件"
+  - button "关闭":
+    - img
+    - text: 关闭
+  - heading "自定义 MCP 服务" [level=2]
+  - paragraph: 添加 stdio 或 Streamable HTTP MCP 服务。密钥保存在凭据存储中，不会写入此页面。
+  - list:
+    - listitem:
+      - strong: demo
+      - button "删除"
+      - text: 服务名称
+      - textbox "服务名称":
+        - /placeholder: ""
+        - text: demo
+      - text: 传输方式
+      - combobox "传输方式":
+        - option "Stdio"
+        - option "Streamable HTTP" [selected]
+      - text: MCP 地址
+      - textbox "MCP 地址":
+        - /placeholder: ""
+        - text: https://mcp.example.test
+      - text: HTTP 请求头
+      - button "HTTP 请求头": 添加键值对
+      - checkbox "使用 OAuth 2.0"
+      - text: 使用 OAuth 2.0 工具调用超时（毫秒）
+      - spinbutton "工具调用超时（毫秒）": "60000"
+      - checkbox "首次连接失败时阻止启动"
+      - text: 首次连接失败时阻止启动
+      - group: 重连策略
+  - button "添加 stdio 服务"
+  - button "添加 HTTP 服务"
+  - button "放弃修改"
+  - button "保存"

@@ -10,6 +10,8 @@ A card renders only when its namespace is both registered by a live Host plugin 
 
 The first batch covers the shell executor (`bash`), the agent loop's tool-call parallelism (`agent-loop`), and the DeepSeek search provider (`web-search-deepseek`).
 
+The package also registers a top-level **MCP** settings page. The page edits the settings-backed `mcp` server list with the same staged-save behavior, supports stdio and Streamable HTTP transports, OAuth fields, arrays, key/value maps, bounded numeric controls, and reconnect policies. It is available in the web bundle because that composition includes the `mcp-client` manager and exposes its namespace through the API proxy.
+
 ## Extension point
 
 The section declares `settings.plugins.tab`, a root list slot whose labels become ordered tabs. It keeps a tab mounted after its first selection, so local drafts and read-only snapshots survive tab switches. The package registers its own `configurable` contribution, which declares the nested `settings.plugin.item` list slot. A plugin that ships a browser half registers its own card into that nested slot and owns its controls; this package neither enumerates namespaces nor renders a form it was not given. Both levels follow the contribution's `order`.

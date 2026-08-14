@@ -1234,8 +1234,17 @@ Source: [`packages/lsp/lsp-stdio/src/index.ts:83`](../packages/lsp/lsp-stdio/src
 Requires: `tools`
 
 ```ts config-catalog
-/** Configuration for one stdio or Streamable HTTP MCP server. */
-export type Config = StdioConfig | StreamableHttpConfig
+/** A static one-server config or a settings-backed manager config. */
+export type Config = McpServerConfig | ManagerConfig
+
+/** One server entry stored by the WebUI's custom MCP settings page. */
+export type McpServerConfig = StdioConfig | StreamableHttpConfig
+
+/** A manager-mode plugin config whose servers are sourced from settings. */
+export interface ManagerConfig {
+  /** Composition-provided server entries, overridden by the user settings layer. */
+  servers: McpServerConfig[]
+}
 
 /** Config for connecting to an MCP server via a spawned child process over stdio. */
 export interface StdioConfig {
@@ -1310,7 +1319,7 @@ export interface OAuthConfig {
 }
 ```
 
-Source: [`packages/mcp/mcp-client/src/index.ts:111`](../packages/mcp/mcp-client/src/index.ts)
+Source: [`packages/mcp/mcp-client/src/index.ts:148`](../packages/mcp/mcp-client/src/index.ts)
 
 <a id="deepseek-aidsh-message-feedback"></a>
 

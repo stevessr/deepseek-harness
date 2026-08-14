@@ -1,6 +1,7 @@
 /**
- * Plugins settings surface, browser half — one section whose feature-owned
- * tabs include configurable Host plugin cards and read-only inventory.
+ * Plugins settings surface, browser half — the Plugins section whose
+ * feature-owned tabs include configurable Host plugin cards, plus the
+ * settings-backed custom MCP section.
  *
  * The section declares `settings.plugins.tab`; its own `configurable` tab then
  * declares `settings.plugin.item` and renders whatever cards were registered
@@ -32,6 +33,9 @@ import { WebSearchCard } from './WebSearchCard.tsx'
 import { AGENT_LOOP_NS, AgentLoopCardController } from './agent-loop-card-controller.ts'
 import { McpOAuthCard } from './McpOAuthCard.tsx'
 import { McpOAuthCardController } from './mcp-oauth-card-controller.ts'
+import { McpSettingsSection } from './McpSettingsSection.tsx'
+import { McpSettingsController } from './mcp-settings-controller.ts'
+import type { McpSettingsDocument } from './mcp-settings-controller.ts'
 import { SHELL_NS, BashCardController } from './bash-card-controller.ts'
 import { WEB_SEARCH_NS, WebSearchCardController } from './web-search-card-controller.ts'
 import { en, zh } from './locales.ts'
@@ -40,7 +44,7 @@ export type { PluginsSettingsSectionInjected, PluginsSettingsSectionProps } from
 export type { ConfigurablePluginsTabInjected, ConfigurablePluginsTabProps } from './ConfigurablePluginsTab.tsx'
 export type { PluginCardProps } from './PluginCard.tsx'
 export type { SettingsPluginItemOwnerProps } from './slot-contract.ts'
-export type { FieldProps } from './fields.tsx'
+export type { FieldProps, NumberInputOptions, SelectOption } from './fields.tsx'
 export type {
   CardActions, CardFieldSpec, CardFieldState, CardSecretSpec, CardShell,
 } from './card-form.ts'
@@ -48,6 +52,8 @@ export type { AgentLoopCardFace, AgentLoopCardState } from './agent-loop-card-co
 export type { BashCardFace, BashCardState } from './bash-card-controller.ts'
 export type { WebSearchCardFace, WebSearchCardState } from './web-search-card-controller.ts'
 export type { McpOAuthCardFace, McpOAuthCardState, McpOAuthServerState } from './mcp-oauth-card-controller.ts'
+export type { McpOAuthDraft, McpServerDraft, McpSettingsDocument, McpSettingsFace, McpSettingsState } from './mcp-settings-controller.ts'
+export type { McpSettingsSectionProps } from './McpSettingsSection.tsx'
 
 /** Dictionary namespace owned by this plugin. */
 const NS = 'settings.plugins'
@@ -68,6 +74,7 @@ export function apply(ctx: ClientContext): void {
   const retry = new RetryCardController(ctx.settingsScope.bind({ namespace: RETRY_NS }))
   const webSearch = new WebSearchCardController(ctx.settingsScope.bind({ namespace: WEB_SEARCH_NS }), api)
   const mcpOAuth = new McpOAuthCardController(api)
+  const mcp = new McpSettingsController(ctx.settingsScope.bind<McpSettingsDocument>({ namespace: 'mcp' }))
   // The credential a card reports is not part of any settings section, so its
   // scope publishes nothing when one is written. This is the only signal that
   // a key written on another surface reached the Host.
@@ -122,6 +129,17 @@ export function apply(ctx: ClientContext): void {
     inject: sectionInjected,
     children: { 'settings.plugins.tab': { kind: 'list', scope: 'root' } },
   }, PluginsSettingsSection))
+
+  // The custom MCP page is a separate navigation entry because its server
+  // list is a durable settings document, not an installed-plugin inventory.
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'mcp',
+    order: 20,
+    label: () => t('mcpNav'),
+    locale: NS,
+    inject: () => mcp.inject(),
+  }, McpSettingsSection))
 
   // The existing configuration page is one ordinary tab. It keeps ownership
   // of the card slot and the three shipped card contributions below.

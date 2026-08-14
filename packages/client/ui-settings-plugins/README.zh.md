@@ -10,6 +10,8 @@
 
 第一批覆盖 shell 执行器（`bash`）、agent 循环的工具调用并行度（`agent-loop`）以及 DeepSeek 搜索提供方（`web-search-deepseek`）。
 
+此包还注册了顶层 **MCP** 设置页面。页面以相同的暂存保存行为编辑设置驱动的 `mcp` 服务列表，支持 stdio 和 Streamable HTTP 传输、OAuth 字段、数组、键值映射、有范围数字控件以及重连策略。Web bundle 组合了 `mcp-client` 管理器并通过 API proxy 暴露其 namespace，因此会显示此页面。
+
 ## 扩展点
 
 本分区声明根级列表 slot `settings.plugins.tab`，其标签会成为有序标签页。某个标签页首次被选择后会保持挂载，因此本地草稿与只读快照在切换标签页时不会丢失。本包注册自己的 `configurable` 贡献，由它声明嵌套的 `settings.plugin.item` 列表 slot。带浏览器半侧的插件把自己的卡片注册进这个嵌套 slot 并拥有其控件；本包既不枚举命名空间，也不渲染未被交给它的表单。两层排序都遵循贡献的 `order`。

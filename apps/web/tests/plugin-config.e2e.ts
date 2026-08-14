@@ -18,6 +18,7 @@ import { ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/plugin-config', import.meta.url))
 const SECTION_EXPECTED = join(SNAPSHOT_DIR, 'section.expected.md')
+const MCP_EXPECTED = join(SNAPSHOT_DIR, 'mcp.expected.md')
 const MODE = webSnapshotMode()
 
 describe('web e2e: plugin configuration section', () => {
@@ -195,8 +196,33 @@ describe('web e2e: plugin configuration section', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('opens the custom MCP page and saves a bounded HTTP server entry', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-mcp'))
+    const dialog = await openPlugins()
+    await dialog.getByRole('button', { name: 'MCP', exact: true }).click()
+    await dialog.getByRole('heading', { name: '自定义 MCP 服务', exact: true }).waitFor({ timeout: 10_000 })
+    expect(await dialog.getByText('尚未配置自定义 MCP 服务。', { exact: true }).count()).toBe(1)
+
+    await dialog.getByRole('button', { name: '添加 HTTP 服务', exact: true }).click()
+    // Keep a stable card locator: editing the name replaces the `mcp-1`
+    // heading, so a text-filtered locator would stop matching before the URL
+    // field is edited.
+    const card = dialog.locator('li').last()
+    await card.getByLabel('服务名称', { exact: true }).fill('demo')
+    await card.getByLabel('MCP 地址', { exact: true }).fill('https://mcp.example.test')
+    await expect.poll(() => dialog.getByRole('button', { name: '保存', exact: true }).isEnabled(), { timeout: 5_000 }).toBe(true)
+
+    const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
+    await compareOrRefreshGolden(MCP_EXPECTED, snapshot, MODE)
+
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect.poll(async () => (await settingsDocument()).includes('mcp:'), { timeout: 10_000 }).toBe(true)
+    await expect.poll(() => dialog.getByRole('button', { name: '保存', exact: true }).isDisabled(), { timeout: 10_000 }).toBe(true)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     expect(tripwire.warnings).toEqual([])
-    await assertFixtureInventory(SNAPSHOT_DIR, ['section.expected.md'])
+    await assertFixtureInventory(SNAPSHOT_DIR, ['mcp.expected.md', 'section.expected.md'])
   })
 })

@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-MCP client bridge plugin: connects to external [Model Context Protocol](https://modelcontextprotocol.io/) servers and registers their tools on `ctx.tools`, making them available to the model as native tools under server-qualified names (`mcp__<serverName>__<rawName>`).
+MCP client bridge plugin: connects to external [Model Context Protocol](https://modelcontextprotocol.io/) servers and registers their tools on `ctx.tools`, making them available to the model as native tools under server-qualified names (`mcp__<serverName>__<rawName>`). Static deployments can declare one server per plugin entry; the web bundle also composes a settings-backed manager for servers entered in **Settings → MCP**.
 
 ## Usage
 
@@ -31,6 +31,8 @@ One plugin instance per MCP server in `cordis.yml`:
 
 The model sees `mcp__github__create_issue`, `mcp__web__search`, … — the same server-qualified shape Claude Code and Codex use. HMR hot-swaps: editing the entry triggers disconnect + reconnect without process restart; an unchanged `serverName` reproduces identical tool names.
 
+The settings-backed manager uses the same `McpServerConfig` entries as static composition. Saving the WebUI list reconciles added, edited, and removed connections without restarting the Host. The manager registers the `mcp` settings namespace only when the settings service is composed; an empty list keeps the manager loaded without opening a connection.
+
 ## Config
 
 | Field | Transport | Required | Description |
@@ -49,6 +51,8 @@ The model sees `mcp__github__create_issue`, `mcp__web__search`, … — the same
 | `reconnect.initialDelayMs` | both | no | First reconnect delay in ms; doubles per consecutive failed attempt (default 500) |
 | `reconnect.maxDelayMs` | both | no | Backoff ceiling in ms; also the uptime after which the attempt budget resets (default 30000) |
 | `reconnect.maxAttempts` | both | no | Consecutive failed attempts per outage before giving up for good (default 10) |
+
+For settings-backed composition, use `config: { servers: [] }`. The WebUI writes the complete `servers` array; each entry uses the transport fields above plus OAuth and reconnect options. Static one-server entries and the manager form are mutually exclusive per plugin row.
 
 ## Tool naming
 
@@ -78,7 +82,7 @@ Every MCP tool has two names: the raw MCP name (sent on the wire in `tools/call`
 
 ## OAuth 2.0 for Streamable HTTP
 
-Streamable HTTP entries may opt into OAuth with an `oauth` config containing a redirect URL, optional client name or client ID, a credential reference for an optional client secret, and scopes. A secret reference requires a client ID and resolves through `ctx.credentials`; client registration, PKCE, and token state remain process-local. The sanitized status API exposes only authorization state, an authorization URL, and a safe error. Static `headers` remain supported and are sent alongside OAuth requests. OAuth entries require `failOnStartupError: false` so the plugin and its Web UI remain available while the first authorization is pending.
+Streamable HTTP entries may opt into OAuth with an `oauth` config containing a redirect URL, optional client name or client ID, a credential reference for an optional client secret, and scopes. A secret reference requires a client ID and resolves through `ctx.credentials`; client registration, PKCE, and token state remain process-local. The sanitized status API exposes only authorization state, an authorization URL, and a safe error. Static `headers` remain supported and are sent alongside OAuth requests. OAuth entries require `failOnStartupError: false` so the plugin and its Web UI remain available while the first authorization is pending. The custom MCP settings page exposes the same OAuth fields and array controls without returning secrets to the browser.
 
 The effect-scoped callback is `/mcp/oauth/callback`. It requires the authorization code and matching OAuth state, accepts an optional server name, completes exactly one pending flow when the name is omitted, then wakes the connection supervisor to reconnect. The Web UI opens the pending authorization URL and can submit the returned code with the same state. Callback responses are fixed text with `no-store` caching and never echo codes, tokens, verifiers, or client secrets. The optional Host bridge and settings card disappear cleanly when no OAuth-enabled HTTP client is composed.
 

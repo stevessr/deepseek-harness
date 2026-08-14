@@ -29,6 +29,9 @@ import type { CardFieldState, CardShell } from '../src/client/card-form.ts'
 import type { RetryCardState } from '../src/client/retry-card-controller.ts'
 import type { McpOAuthCardState } from '../src/client/mcp-oauth-card-controller.ts'
 import type { WebSearchCardState } from '../src/client/web-search-card-controller.ts'
+import { McpSettingsSection } from '../src/client/McpSettingsSection.tsx'
+import type { McpSettingsSectionProps } from '../src/client/McpSettingsSection.tsx'
+import type { McpSettingsState } from '../src/client/mcp-settings-controller.ts'
 import { en } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -215,6 +218,37 @@ describe('RetryCard', () => {
     expect(screen.getByLabelText(en.retryInitialDelay)).toBeTruthy()
     expect(screen.getByLabelText(en.retryMaxDelay)).toBeTruthy()
     expect(screen.getByLabelText(en.retryJitter)).toBeTruthy()
+  })
+})
+
+describe('McpSettingsSection', () => {
+  it('renders an empty custom MCP page and stages a transport choice', () => {
+    const state: McpSettingsState = {
+      available: true,
+      writable: true,
+      dirty: false,
+      invalid: false,
+      saving: false,
+      failed: false,
+      servers: [],
+    }
+    const store = createSnapshotStore(state)
+    const add = vi.fn()
+    const props = {
+      t,
+      useMcpSettings: bindSnapshotSelector(store),
+      add,
+      edit: vi.fn(),
+      remove: vi.fn(),
+      save: vi.fn(),
+      discard: vi.fn(),
+    } as unknown as McpSettingsSectionProps
+    render(<McpSettingsSection {...props} />)
+
+    expect(screen.getByRole('heading', { name: en.mcpTitle })).toBeTruthy()
+    expect(screen.getByText(en.mcpEmpty)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.mcpAddHttp }))
+    expect(add).toHaveBeenCalledWith('streamable-http')
   })
 })
 

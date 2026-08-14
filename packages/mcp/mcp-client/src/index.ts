@@ -1,8 +1,9 @@
 /**
  * MCP client bridge plugin: connects to an external MCP server and registers
  * its tools on `ctx.tools` under server-qualified public names
- * (`mcp__<serverName>__<rawName>`). Each plugin instance connects to one MCP
- * server; load multiple instances in `cordis.yml` for multiple servers.
+ * (`mcp__<serverName>__<rawName>`). A static plugin instance connects to one
+ * MCP server; a manager instance with `servers` reads the `mcp` settings
+ * namespace and reconciles all user-managed servers.
  *
  * Namespace plugin (named exports, no default export). Lifecycle is
  * effect-scoped: disposal disconnects from the server, unregisters all tools,
@@ -16,14 +17,17 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
-import type { ReconnectConfig } from './connection.ts'
+import type { ConnectionHandle, ReconnectConfig } from './connection.ts'
 // Side-effect type import: declaration-merges `ctx.tools` onto Context.
 import type {} from '@deepseek-ai/dsh-tools'
 
 export type { McpOAuthControl, McpOAuthEntry, McpOAuthRegistry, McpOAuthStatus } from './oauth.ts'
 export { MemoryMcpOAuthProvider } from './oauth.ts'
+export type { ConnectionHandle, ConnectionOutcome } from './connection.ts'
+export { resolveReconnectPolicy, startConnection } from './connection.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'mcp-client'
@@ -44,6 +48,21 @@ const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
  * shadowing.
  */
 const activeServerNames = new WeakMap<Context, Set<string>>()
+
+function reserveServerName(ctx: Context, serverName: string): () => void {
+  let names = activeServerNames.get(ctx.root)
+  if (names === undefined) {
+    names = new Set()
+    activeServerNames.set(ctx.root, names)
+  }
+  if (names.has(serverName)) {
+    throw new Error(
+      `mcp-client: serverName "${serverName}" is already in use by another mcp-client instance — pick a unique serverName in settings or cordis.yml`,
+    )
+  }
+  names.add(serverName)
+  return () => { names.delete(serverName) }
+}
 
 // ---- Config ----
 
@@ -107,8 +126,26 @@ export interface StreamableHttpConfig {
   reconnect?: ReconnectConfig
 }
 
-/** Configuration for one stdio or Streamable HTTP MCP server. */
-export type Config = StdioConfig | StreamableHttpConfig
+/** One server entry stored by the WebUI's custom MCP settings page. */
+export type McpServerConfig = StdioConfig | StreamableHttpConfig
+
+/** Settings namespace written by the custom MCP page. */
+export interface McpSettings {
+  /** User-managed MCP server entries. */
+  servers: McpServerConfig[]
+}
+
+/** Settings namespace used by the WebUI custom MCP page. */
+export const MCP_SETTINGS_NAMESPACE = settingsNamespace('mcp')
+
+/** A manager-mode plugin config whose servers are sourced from settings. */
+export interface ManagerConfig {
+  /** Composition-provided server entries, overridden by the user settings layer. */
+  servers: McpServerConfig[]
+}
+
+/** A static one-server config or a settings-backed manager config. */
+export type Config = McpServerConfig | ManagerConfig
 
 const Reconnect: z<ReconnectConfig> = z.object({
   enabled: z.boolean().default(RECONNECT_DEFAULTS.enabled),
@@ -125,28 +162,46 @@ const OAuth: z<OAuthConfig> = z.object({
   scopes: z.array(String).default([]),
 })
 
+const Stdio: z<StdioConfig> = z.object({
+  transport: z.const('stdio'),
+  serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+  command: z.string().required(),
+  args: z.array(String).default([]),
+  env: z.dict(String).default({}),
+  cwd: z.string().default(''),
+  toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
+  failOnStartupError: z.boolean().default(false),
+  reconnect: Reconnect,
+})
+
+const StreamableHttp: z<StreamableHttpConfig> = z.object({
+  transport: z.const('streamable-http'),
+  serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+  url: z.string().required(),
+  headers: z.dict(String).default({}),
+  // Schemastery object schemas carry `{}` as their implicit default, so an
+  // unqualified nested object would make OAuth mandatory. `never()` is the
+  // nullable branch that preserves an omitted optional object without
+  // accepting a second sentinel value in the stored settings.
+  oauth: z.union([OAuth, z.never()]),
+  toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
+  failOnStartupError: z.boolean().default(false),
+  reconnect: Reconnect,
+})
+
+/** Schema for one MCP server entry. */
+export const McpServerConfigSchema: z<McpServerConfig> = z.union([Stdio, StreamableHttp])
+
+/** Schema for the settings-backed server collection. */
+export const McpSettingsSchema: z<McpSettings> = z.object({
+  servers: z.array(McpServerConfigSchema).default([]),
+})
+
+/** Plugin config schema: one static server or a settings-backed collection. */
 export const Config = z.union([
-  z.object({
-    transport: z.const('stdio'),
-    serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
-    command: z.string().required(),
-    args: z.array(String).default([]),
-    env: z.dict(String).default({}),
-    cwd: z.string().default(''),
-    toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
-    failOnStartupError: z.boolean().default(false),
-    reconnect: Reconnect,
-  }),
-  z.object({
-    transport: z.const('streamable-http'),
-    serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
-    url: z.string().required(),
-    headers: z.dict(String).default({}),
-    oauth: OAuth,
-    toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
-    failOnStartupError: z.boolean().default(false),
-    reconnect: Reconnect,
-  }),
+  Stdio,
+  StreamableHttp,
+  z.object({ servers: z.array(McpServerConfigSchema).required() }),
 ]) as unknown as z<Config>
 
 function assertHttpUrl(value: string, path: string): void {
@@ -161,69 +216,190 @@ function assertHttpUrl(value: string, path: string): void {
   }
 }
 
-function validateConfig(config: Config): void {
-  if (config.transport !== 'streamable-http') return
-  assertHttpUrl(config.url, `mcp-client(${config.serverName}): url`)
+function isManagerConfig(config: Config): config is ManagerConfig {
+  return 'servers' in config
+}
+
+function validateServerConfig(config: McpServerConfig, path = `mcp-client(${config.serverName})`): void {
+  if (config.serverName.length === 0 || !SERVER_NAME_PATTERN.test(config.serverName)) {
+    throw new Error(`${path}: serverName must match ${String(SERVER_NAME_PATTERN)}`)
+  }
+  if (!Number.isFinite(config.toolCallTimeoutMs) || config.toolCallTimeoutMs < 1 || config.toolCallTimeoutMs > MAX_TIMER_DELAY_MS) {
+    throw new Error(`${path}: toolCallTimeoutMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`)
+  }
+  resolveReconnectPolicy(config.reconnect, `${path}: reconnect`)
+  if (config.transport === 'stdio') {
+    if (config.command.trim() === '') throw new Error(`${path}: command must not be empty`)
+    return
+  }
+  assertHttpUrl(config.url, `${path}: url`)
   if (config.oauth === undefined) return
-  assertHttpUrl(config.oauth.redirectUrl, `mcp-client(${config.serverName}): oauth.redirectUrl`)
+  assertHttpUrl(config.oauth.redirectUrl, `${path}: oauth.redirectUrl`)
   if (config.oauth.clientSecretEnv !== undefined && config.oauth.clientId === undefined) {
-    throw new Error(`mcp-client(${config.serverName}): oauth.clientSecretEnv requires oauth.clientId`)
+    throw new Error(`${path}: oauth.clientSecretEnv requires oauth.clientId`)
   }
   if (config.failOnStartupError) {
-    throw new Error(`mcp-client(${config.serverName}): OAuth requires failOnStartupError=false so authorization can complete after activation`)
+    throw new Error(`${path}: OAuth requires failOnStartupError=false so authorization can complete after activation`)
+  }
+}
+
+function validateSettings(value: McpSettings): void {
+  const seen = new Set<string>()
+  for (const [index, server] of value.servers.entries()) {
+    validateServerConfig(server, `mcp.servers[${String(index)}]`)
+    if (seen.has(server.serverName)) {
+      throw new Error(`mcp.servers contains duplicate serverName "${server.serverName}"`)
+    }
+    seen.add(server.serverName)
+  }
+}
+
+function validateConfig(config: Config): void {
+  if (isManagerConfig(config)) {
+    validateSettings({ servers: config.servers })
+    return
+  }
+  validateServerConfig(config)
+}
+
+async function resolveOAuthClientSecret(ctx: Context, config: StreamableHttpConfig): Promise<string | undefined> {
+  const reference = config.oauth?.clientSecretEnv
+  if (reference === undefined) return undefined
+  const credentials = ctx.get('credentials')
+  if (credentials === undefined) {
+    throw new Error(`mcp-client(${config.serverName}): oauth.clientSecretEnv requires the credentials service`)
+  }
+  const value = (await credentials.resolve(credentialRef(reference)))?.value
+  if (value === undefined) {
+    throw new Error(`mcp-client(${config.serverName}): OAuth client secret ${reference} is not configured`)
+  }
+  return value
+}
+
+async function startConfiguredConnection(ctx: Context, config: McpServerConfig): Promise<ConnectionHandle> {
+  const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`)
+  const oauthClientSecret = config.transport === 'streamable-http'
+    ? await resolveOAuthClientSecret(ctx, config)
+    : undefined
+  return startConnection(ctx, config, reconnect, oauthClientSecret)
+}
+
+/** Settings-backed supervisor for all servers edited from the WebUI. */
+class SettingsMcpManager {
+  private readonly connections = new Map<string, ConnectionHandle>()
+  private readonly configs = new Map<string, McpServerConfig>()
+  private readonly reservations = new Map<string, () => void>()
+  private tail: Promise<void> = Promise.resolve()
+
+  /** @param ctx - host context owning tools, credentials, and OAuth state. */
+  constructor(private readonly ctx: Context) {}
+
+  /**
+   * Reconcile the live server set with a committed settings value.
+   * @param servers - validated settings entries.
+   * @returns settlement after removed or replaced connections are closed and
+   * newly requested connections are started.
+   */
+  replace(servers: readonly McpServerConfig[]): Promise<void> {
+    this.tail = this.tail.then(async () => {
+      const desired = new Map(servers.map(server => [server.serverName, server]))
+      for (const [serverName, connection] of this.connections) {
+        const next = desired.get(serverName)
+        const previous = this.configs.get(serverName)
+        if (next !== undefined && previous !== undefined && JSON.stringify(next) === JSON.stringify(previous)) continue
+        await connection.dispose()
+        this.connections.delete(serverName)
+        this.configs.delete(serverName)
+        this.reservations.get(serverName)?.()
+        this.reservations.delete(serverName)
+      }
+      for (const server of servers) {
+        if (this.connections.has(server.serverName)) continue
+        let release: (() => void) | undefined
+        try {
+          release = reserveServerName(this.ctx, server.serverName)
+          const connection = await startConfiguredConnection(this.ctx, server)
+          const outcome = await connection.ready
+          if (outcome.error !== undefined && server.failOnStartupError) {
+            await connection.dispose()
+            throw new Error(`mcp-client(${server.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })
+          }
+          this.connections.set(server.serverName, connection)
+          this.configs.set(server.serverName, server)
+          this.reservations.set(server.serverName, release)
+        } catch (error) {
+          release?.()
+          this.ctx.logger.error(`mcp-client(${server.serverName}): failed to start settings server: %s`, String(error))
+        }
+      }
+    }).catch((error: unknown) => {
+      this.ctx.logger.error('mcp-client: settings reconciliation failed: %s', String(error))
+    })
+    return this.tail
+  }
+
+  /** Close all settings-owned connections before the plugin unloads. */
+  async dispose(): Promise<void> {
+    await this.tail
+    const connections = [...this.connections.values()]
+    this.connections.clear()
+    this.configs.clear()
+    for (const release of this.reservations.values()) release()
+    this.reservations.clear()
+    await Promise.all(connections.map(connection => connection.dispose()))
   }
 }
 
 // ---- Plugin apply ----
 
 /**
- * Connect one MCP server and publish its initial tool generation before activation.
- * This entry remains explicitly `async`: Cordis treats a prototype-bearing
+ * Mount a static MCP connection or settings-backed supervisor and publish its
+ * initial tool generation before activation. This entry remains explicitly
+ * `async`: Cordis treats a prototype-bearing
  * ordinary function as a constructor, whose returned Promise is not startup work.
  * @param ctx - plugin context carrying the tool registry.
  * @param config - resolved transport and server namespace configuration.
  * @returns startup readiness after connection and initial tool discovery settle.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  if (isManagerConfig(config)) {
+    validateConfig(config)
+    const manager = new SettingsMcpManager(ctx)
+    ctx.effect(() => async () => { await manager.dispose() }, 'mcp-client.settings-manager')
+    // Start composition-provided entries immediately. The settings service may
+    // activate after this plugin because it is not a hard dependency; the
+    // deferred injection below then replaces this initial set with the user's
+    // durable document when that service becomes available.
+    await manager.replace(config.servers)
+    ctx.inject(['settings'], (sctx) => {
+      const scope = sctx.settings.register(MCP_SETTINGS_NAMESPACE, McpSettingsSchema, {
+        base: { servers: config.servers },
+        validate: validateSettings,
+      })
+      void manager.replace(scope.get().servers)
+      sctx.effect(() => scope.watch((next) => { void manager.replace(next.servers) }), 'mcp-client.settings-watch')
+    })
+    return
+  }
   // Fail loud at load: reconnect misconfiguration (including programmatic
   // construction that bypassed Schemastery) rejects THIS instance before any
   // effect registers.
-  const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`)
   validateConfig(config)
-  let oauthClientSecret: string | undefined
-  if (config.transport === 'streamable-http' && config.oauth?.clientSecretEnv !== undefined) {
-    const credentials = ctx.get('credentials')
-    if (credentials === undefined) {
-      throw new Error(`mcp-client(${config.serverName}): oauth.clientSecretEnv requires the credentials service`)
-    }
-    oauthClientSecret = (await credentials.resolve(credentialRef(config.oauth.clientSecretEnv)))?.value
-    if (oauthClientSecret === undefined) {
-      throw new Error(`mcp-client(${config.serverName}): OAuth client secret ${config.oauth.clientSecretEnv} is not configured`)
-    }
+  // Reserve the namespace before opening a transport: a duplicate
+  // `serverName` fails THIS instance without leaking a started connection.
+  const releaseServerName = reserveServerName(ctx, config.serverName)
+  let connection: ConnectionHandle
+  try {
+    connection = await startConfiguredConnection(ctx, config)
+  } catch (error) {
+    releaseServerName()
+    throw error
   }
-
-  // Reserve the namespace next: a duplicate `serverName` fails THIS instance
-  // at load with an actionable error and leaves the earlier instance intact.
-  ctx.effect(() => {
-    let names = activeServerNames.get(ctx.root)
-    if (!names) {
-      names = new Set()
-      activeServerNames.set(ctx.root, names)
-    }
-    if (names.has(config.serverName)) {
-      throw new Error(
-        `mcp-client: serverName "${config.serverName}" is already in use by another mcp-client instance — pick a unique serverName in cordis.yml`,
-      )
-    }
-    names.add(config.serverName)
-    return () => void names.delete(config.serverName)
-  }, 'mcp-client.serverName')
+  ctx.effect(() => releaseServerName, 'mcp-client.serverName')
 
   // The supervisor owns the client/transport generations, the reconnect
   // loop, and the live tool registrations; disposal stops reconnection,
   // quiesces in-flight work, and unregisters the current generation.
-  const connection = startConnection(ctx, config, reconnect, oauthClientSecret)
-
   ctx.effect(() => {
     return () => connection.dispose()
   }, 'mcp-client.connection')

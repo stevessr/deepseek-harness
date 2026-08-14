@@ -6,7 +6,9 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import type { Config } from '@deepseek-ai/dsh-mcp-client'
+import type { Config, StdioConfig } from '@deepseek-ai/dsh-mcp-client'
+import { SettingsProvider, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 
 // ---- Mock MCP SDK ----
 
@@ -65,6 +67,19 @@ async function mountRegistry(): Promise<Context> {
   return ctx
 }
 
+class MemorySettingsProvider extends SettingsProvider {
+  override readonly writable = true
+  private store: Record<string, unknown> = {}
+
+  protected override async load(): Promise<Record<string, unknown>> {
+    return this.store
+  }
+
+  protected override async persist(ns: SettingsNamespace, section: Record<string, unknown>): Promise<void> {
+    this.store[String(ns)] = section
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   // Annotated binding (not withResolvers<void>()): the tests lint layer runs
   // no-invalid-void-type with default options, which rejects the explicit
@@ -74,7 +89,7 @@ function sleep(ms: number): Promise<void> {
   return gate.promise
 }
 
-const stdioConfig: Config = {
+const stdioConfig: StdioConfig = {
   transport: 'stdio',
   serverName: 'srv',
   command: 'echo',
@@ -122,7 +137,21 @@ describe('mcp-client plugin module exports', () => {
       serverName: 'github-prod_1',
       command: 'echo',
     } as never)
-    expect(resolved.serverName).toBe('github-prod_1')
+    expect((resolved as StdioConfig).serverName).toBe('github-prod_1')
+  })
+
+  it('Config schema accepts Streamable HTTP without OAuth', () => {
+    const resolved = ConfigSchema({
+      transport: 'streamable-http',
+      serverName: 'remote',
+      url: 'https://mcp.example.test',
+    } as never)
+    expect(resolved).toMatchObject({
+      transport: 'streamable-http',
+      serverName: 'remote',
+      url: 'https://mcp.example.test',
+    })
+    expect((resolved as { oauth?: unknown }).oauth).toBeUndefined()
   })
 
   it('Config schema materializes reconnect defaults and merges partial overrides', () => {
@@ -130,7 +159,7 @@ describe('mcp-client plugin module exports', () => {
       transport: 'stdio',
       serverName: 'srv',
       command: 'echo',
-    } as never)
+    } as never) as StdioConfig
     expect(omitted.reconnect).toEqual({ enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 })
 
     const partial = ConfigSchema({
@@ -138,7 +167,7 @@ describe('mcp-client plugin module exports', () => {
       serverName: 'srv',
       command: 'echo',
       reconnect: { initialDelayMs: 100 },
-    } as never)
+    } as never) as StdioConfig
     expect(partial.reconnect).toEqual({ enabled: true, initialDelayMs: 100, maxDelayMs: 30_000, maxAttempts: 10 })
   })
 
@@ -150,6 +179,12 @@ describe('mcp-client plugin module exports', () => {
       command: 'echo',
       reconnect: { maxAttempts: 0 },
     } as never)).toThrow()
+  })
+
+  it('Config schema accepts an explicit settings-backed server collection', () => {
+    const resolved = ConfigSchema({ servers: [] })
+    expect(resolved).toEqual({ servers: [] })
+    expect(() => ConfigSchema({} as never)).toThrow()
   })
 })
 
@@ -399,5 +434,36 @@ describe('apply (plugin lifecycle)', () => {
 
     expect(mockConnect).toHaveBeenCalled()
     expect(ctx.tools.get('mcp__web__remote')).toBeDefined()
+  })
+
+  it('loads the settings-backed manager without opening a connection for an empty collection', async () => {
+    await expect(apply(ctx, { servers: [] })).resolves.toBeUndefined()
+    expect(mockConnect).not.toHaveBeenCalled()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+  })
+
+  it('attaches the settings manager when the settings service activates later', async () => {
+    await apply(ctx, { servers: [] })
+    await ctx.plugin(MemorySettingsProvider)
+    const settings = ctx.get('settings')
+    if (settings === undefined) throw new Error('settings service is not mounted')
+    expect(settings.get(settingsNamespace('mcp'))).toEqual({ servers: [] })
+  })
+
+  it('reconciles settings writes and releases a removed server namespace', async () => {
+    await ctx.plugin(MemorySettingsProvider)
+    await apply(ctx, { servers: [] })
+    const settings = ctx.get('settings')
+    if (settings === undefined) throw new Error('settings service is not mounted')
+    const ns = settingsNamespace('mcp')
+    expect(settings.get(ns)).toEqual({ servers: [] })
+
+    await settings.replace(ns, { servers: [stdioConfig] })
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    expect(mockConnect).toHaveBeenCalled()
+
+    await settings.replace(ns, { servers: [] })
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined() })
+    expect(mockClose).toHaveBeenCalled()
   })
 })

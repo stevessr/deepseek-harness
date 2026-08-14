@@ -24,7 +24,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { CallId } from '@deepseek-ai/dsh-llm'
 import { apply } from '@deepseek-ai/dsh-mcp-client/src/index.ts'
 import { publicToolName } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
-import type { Config } from '@deepseek-ai/dsh-mcp-client'
+import type { Config, ReconnectConfig, StdioConfig } from '@deepseek-ai/dsh-mcp-client'
 
 const testToolSignal = new AbortController().signal
 
@@ -201,7 +201,7 @@ describe('fixture server — disposal', () => {
 })
 
 describe('fixture server — crash recovery', () => {
-  function crashConfig(serverName: string, reconnect: NonNullable<Config['reconnect']>): Config {
+  function crashConfig(serverName: string, reconnect: ReconnectConfig): StdioConfig {
     return {
       transport: 'stdio',
       serverName,

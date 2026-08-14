@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-07-07-mcp-client-plugin.md
-2026-07-07-mcp-client-plugin.md: 194413c8ae25e05bc2fc95ac94391a16030a29c8
-2026-07-07-mcp-client-plugin.zh.md: a732d96dcc2d632021c929abad17012c8163c479
+2026-07-07-mcp-client-plugin.md: 1433c0462b45e73ebac115f8cc05964662b09fc1
+2026-07-07-mcp-client-plugin.zh.md: c8c80e38834cb45d11dd967064070b205596f886

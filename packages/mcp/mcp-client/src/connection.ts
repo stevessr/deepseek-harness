@@ -23,7 +23,7 @@ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { createTransport } from './transport.ts'
 import { syncTools } from './tools.ts'
 import type { ToolBridgeOptions, ToolDisposers } from './tools.ts'
-import type { Config } from './index.ts'
+import type { McpServerConfig } from './index.ts'
 import { ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from './oauth.ts'
 import type { McpOAuthControl } from './oauth.ts'
 /** Automatic reconnect policy for one MCP server connection. */
@@ -120,7 +120,7 @@ export interface ConnectionHandle {
  */
 export function startConnection(
   ctx: Context,
-  config: Config,
+  config: McpServerConfig,
   policy: ResolvedReconnectPolicy,
   oauthClientSecret?: string,
 ): ConnectionHandle {
