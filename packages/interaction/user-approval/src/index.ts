@@ -87,19 +87,23 @@ const OUTCOMES: readonly ApprovalOutcome[] = ['allowed-once', 'rejected', 'cance
  *
  * - `'ask'` (the default) — delegate to the composed answerers; with none
  *   composed the chain falls through to the fail-closed `'unavailable'`.
+ * - `'always'` — automatically grant the requested action once without
+ *   prompting an answerer.
  * - `'never'` — never prompt anyone: every ask resolves `'rejected'`
- *   deterministically. The strict headless stance (CI, unattended runs) and
- *   the policy whose outcome is knowable without asking.
+ *   deterministically.
  */
-export type ApprovalPolicy = 'ask' | 'never'
+export type ApprovalPolicy = 'ask' | 'always' | 'never'
 
 /** Every {@link ApprovalPolicy}, for option advertisement and runtime validation of untrusted policy strings. */
-export const APPROVAL_POLICIES: readonly ApprovalPolicy[] = ['ask', 'never']
+export const APPROVAL_POLICIES: readonly ApprovalPolicy[] = ['ask', 'always', 'never']
 
+/** Model-facing statement for the deterministic `'always'` policy. */
+const ALWAYS_SENTENCE = 'Approval policy: always. Operations that require approval are granted automatically for the requested action; do not ask the user to approve them.'
 /** Model-facing statement for the deterministic `'never'` policy. */
 const NEVER_SENTENCE = 'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).'
 /** Model-facing statement for an interactive policy that may still fail closed. */
 const ASK_SENTENCE = 'Approval policy: ask. Operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.'
+
 
 /**
  * The session's approval-policy override: the last `approval/policy` event in
@@ -141,7 +145,7 @@ function hasOpenTurn(events: readonly SessionEvent[]): boolean {
  */
 export function setApprovalPolicy(session: Session, policy: ApprovalPolicy): void {
   if (!APPROVAL_POLICIES.includes(policy)) {
-    throw new TypeError('approval policy must be one of "ask" or "never"')
+    throw new TypeError('approval policy must be one of "ask", "always", or "never"')
   }
   session.append('approval/policy', { policy })
 }
@@ -177,9 +181,9 @@ export interface ApprovalRequest {
 export interface Config {
   /**
    * The deployment's default {@link ApprovalPolicy} for sessions without an
-   * `approval/policy` override — `'ask'` delegates to the composed answerers
-   * (fail-closed with none); `'never'` auto-rejects every ask without
-   * prompting (the deterministic CI/unattended stance).
+   * `approval/policy` override. `'ask'` delegates to composed answerers,
+   * `'always'` grants each requested action once without prompting, and
+   * `'never'` rejects every ask without prompting.
    */
   readonly policy?: ApprovalPolicy
 }
@@ -191,7 +195,7 @@ export interface Config {
  */
 export class ApprovalService extends Service {
   static Config: z<Config> = z.object({
-    policy: z.union(['ask', 'never'] as const).default('ask'),
+    policy: z.union(['ask', 'always', 'never'] as const).default('ask'),
   })
 
   constructor(ctx: Context, public config: Config) {
@@ -210,7 +214,7 @@ export class ApprovalService extends Service {
           // A bare assemble() (tests, diagnostics) has no session to state.
           if (agent === undefined) return ''
           const policy = effective(agent)
-          return policy === 'never' ? NEVER_SENTENCE : ASK_SENTENCE
+          return policy === 'always' ? ALWAYS_SENTENCE : policy === 'never' ? NEVER_SENTENCE : ASK_SENTENCE
         },
       })
     })
@@ -304,11 +308,9 @@ export class ApprovalService extends Service {
   private async decide(req: ApprovalRequest, session: Session): Promise<ApprovalOutcome> {
     const signal = req.signal
     if (signal?.aborted) return 'cancelled'
-    // The 'never' policy is decided HERE, before any dispatch: a listener
-    // registered with `prepend: true` after this service mounts would sit
-    // ahead of any gate LISTENER, so a listener-shaped gate cannot keep the
-    // documented promise that 'never' rejects deterministically regardless
-    // of registration order — only the service's own request path can.
+    // The deterministic policies are decided HERE, before any dispatch: a
+    // listener registered with `prepend: true` cannot bypass their guarantees.
+    if (this.effectivePolicy(session) === 'always') return 'allowed-once'
     if (this.effectivePolicy(session) === 'never') return 'rejected'
     // Enter the promise chain BEFORE dispatching: a listener that throws
     // SYNCHRONOUSLY (before its first await) must land in the same rejection

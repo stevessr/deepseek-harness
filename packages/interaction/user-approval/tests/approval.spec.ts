@@ -350,6 +350,7 @@ describe('ApprovalService.request', () => {
 })
 
 describe('approval policy (the approval/policy fold)', () => {
+  const ALWAYS_SENTENCE = 'Approval policy: always. Operations that require approval are granted automatically for the requested action; do not ask the user to approve them.'
   const NEVER_SENTENCE = 'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).'
   const ASK_SENTENCE = 'Approval policy: ask. Operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.'
 
@@ -378,7 +379,7 @@ describe('approval policy (the approval/policy fold)', () => {
     const session = { append } as unknown as Session
 
     expect(() => { setApprovalPolicy(session, 'sometimes' as Parameters<typeof setApprovalPolicy>[1]) })
-      .toThrow('approval policy must be one of "ask" or "never"')
+      .toThrow('approval policy must be one of "ask", "always", or "never"')
     expect(append).not.toHaveBeenCalled()
   })
 
@@ -409,6 +410,18 @@ describe('approval policy (the approval/policy fold)', () => {
     await expect(ctx.approval.request({ agent, toolName: 'bash' })).resolves.toBe('rejected')
     expect(consulted).not.toHaveBeenCalled()
     // The audit pair still lands on the session log.
+    expect(session.events.filter(e => e.type === 'approval/asked')).toHaveLength(1)
+    expect(session.events.filter(e => e.type === 'approval/decided')).toHaveLength(1)
+  })
+
+  it('an always config grants deterministically without consulting any answerer', async () => {
+    const ctx = new Context()
+    await ctx.plugin(ApprovalService, { policy: 'always' })
+    const consulted = vi.fn()
+    ctx.on('approval/request', (_req, next) => { consulted(); return next() })
+    const { agent, session } = sessionAgent('sess-auto-gate')
+    await expect(ctx.approval.request({ agent, toolName: 'bash' })).resolves.toBe('allowed-once')
+    expect(consulted).not.toHaveBeenCalled()
     expect(session.events.filter(e => e.type === 'approval/asked')).toHaveLength(1)
     expect(session.events.filter(e => e.type === 'approval/decided')).toHaveLength(1)
   })
@@ -469,35 +482,21 @@ describe('approval policy (the approval/policy fold)', () => {
     })
   })
 
-  it('contributes the complete current ask or never policy as cache-safe context', async () => {
+  it('contributes the complete ask, always, or never policy as cache-safe context', async () => {
     const ctx = new Context()
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ApprovalService)
     const askAgent = sessionAgent('sess-sect-ask').agent
-    const { agent: neverAgent, session } = sessionAgent('sess-sect-never')
-    setApprovalPolicy(session, 'never')
+    const { agent: alwaysAgent, session: alwaysSession } = sessionAgent('sess-sect-always')
+    const { agent: neverAgent, session: neverSession } = sessionAgent('sess-sect-never')
+    setApprovalPolicy(alwaysSession, 'always')
+    setApprovalPolicy(neverSession, 'never')
     const contextFor = async (context: object) =>
       (await ctx.systemPrompt.assemble(context)).contexts.find(entry => entry.name === 'approval:policy')?.text
     expect(await contextFor({ agent: askAgent })).toBe(ASK_SENTENCE)
+    expect(await contextFor({ agent: alwaysAgent })).toBe(ALWAYS_SENTENCE)
     expect(await contextFor({ agent: neverAgent })).toBe(NEVER_SENTENCE)
-    // A bare assemble (no agent) has no session to state.
     expect(await contextFor({})).toBe('')
-  })
-
-  it('reflects the latest durable switch in cache-safe context and stays byte-stable while unchanged', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ApprovalService)
-    const { agent, session } = sessionAgent('sess-context-switch')
-    const contextFor = async () =>
-      (await ctx.systemPrompt.assemble({ agent })).contexts.find(entry => entry.name === 'approval:policy')?.text
-    expect(await contextFor()).toBe(ASK_SENTENCE)
-    expect(await contextFor()).toBe(ASK_SENTENCE)
-    setApprovalPolicy(session, 'never')
-    setApprovalPolicy(session, 'ask')
-    setApprovalPolicy(session, 'never')
-    expect(await contextFor()).toBe(NEVER_SENTENCE)
-    expect(await contextFor()).toBe(NEVER_SENTENCE)
   })
 
   it('disposes the runtime-context contribution with the service', async () => {

@@ -167,7 +167,11 @@ export class PermissionPresetService extends Service {
     })).default({
       'workspace-write': {
         sandbox: 'workspace-write', approval: 'ask',
-        name: 'workspace-write', description: 'Write inside the workspace and permitted temporary directories; wider retries require approval.',
+        name: 'workspace-write', description: 'Write inside the workspace; wider retries require approval.',
+      },
+      'workspace-write-auto': {
+        sandbox: 'workspace-write', approval: 'always',
+        name: 'workspace-write (auto-approve)', description: 'Write inside the workspace and automatically approve wider retries.',
       },
       'danger-full-access': {
         sandbox: 'danger-full-access', approval: 'never',

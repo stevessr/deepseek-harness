@@ -80,7 +80,8 @@ describe('effectivePermissionPreset', () => {
 describe('PermissionPresetService', () => {
   it('advertises the preset table in declaration order and resolves bundles', async () => {
     const ctx = await mounted()
-    expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access'])
+    expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'workspace-write-auto', 'danger-full-access'])
+    expect(ctx.permissionPresets.resolve('workspace-write-auto')).toMatchObject({ sandbox: 'workspace-write', approval: 'always' })
     expect(ctx.permissionPresets.resolve('danger-full-access')).toMatchObject({ sandbox: 'danger-full-access', approval: 'never' })
     expect(() => ctx.permissionPresets.resolve('plan')).toThrow(/unknown preset "plan"/)
   })
@@ -134,6 +135,16 @@ describe('PermissionPresetService', () => {
       ['permission/preset', { preset: 'danger-full-access' }],
       ['sandbox/mode', { mode: 'danger-full-access' }],
       ['approval/policy', { policy: 'never' }],
+    ])
+  })
+
+  it('writes the automatic approval policy through the preset setters', async () => {
+    const ctx = await mounted()
+    const session = freshSession('sess-auto-approve')
+    ctx.permissionPresets.set(session, 'workspace-write-auto')
+    expect(session.events.map(e => [e.type, e.data])).toEqual([
+      ['permission/preset', { preset: 'workspace-write-auto' }],
+      ['approval/policy', { policy: 'always' }],
     ])
   })
 
