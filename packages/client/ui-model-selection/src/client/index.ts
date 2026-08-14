@@ -43,16 +43,33 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 function rowId(providerId: string, modelId: string): string {
   return `${providerId}/${modelId}`
 }
+/** One selectable speed-tier row's id. */
+function tierRowId(providerId: string, tier: string): string {
+  return `${providerId}/tier:${tier}`
+}
 
 /** Flatten the directory into popup rows; failure rows are listed for visibility but never selectable. */
 function optionsOf(directory: SessionModels, t: TranslateNS<'model'>): SelectOption[] {
   const rows: SelectOption[] = []
   for (const group of directory.groups) {
     for (const model of group.models) {
+      const label = group.tiers === undefined ? model.name : `${t('tier.standard')} · ${model.name}`
       rows.push({
         id: rowId(group.id, model.id),
-        label: model.name,
+        label,
         detail: model.description !== undefined ? `${group.name} · ${model.description}` : group.name,
+        ...(directory.current.provider === group.id && directory.current.model === model.id
+          ? { active: true } : {}),
+      })
+    }
+    for (const [tier, modelId] of Object.entries(group.tiers ?? {})) {
+      const model = group.models.find(candidate => candidate.id === modelId)
+      if (model === undefined) continue
+      const label = tier === 'ultrafast' ? t('tier.ultrafast') : t('tier.fast')
+      rows.push({
+        id: tierRowId(group.id, tier),
+        label: `${label} · ${model.name}`,
+        detail: `${group.name} · ${model.id}`,
         ...(directory.current.provider === group.id && directory.current.model === model.id
           ? { active: true } : {}),
       })
@@ -79,6 +96,22 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
   for (const group of state.groups) {
     for (const model of group.models) {
       if (rowId(group.id, model.id) !== id) continue
+      const sameRoute = state.current?.provider === group.id && state.current.model === model.id
+      const reasoningEffort = sameRoute
+        ? state.current?.reasoningEffort ?? model.reasoning?.defaultEffort
+        : model.reasoning?.defaultEffort
+      return {
+        provider: group.id,
+        model: model.id,
+        ...reasoningEffort === undefined ? {} : { reasoningEffort },
+      }
+    }
+  }
+  for (const group of state.groups) {
+    for (const [tier, modelId] of Object.entries(group.tiers ?? {})) {
+      if (tierRowId(group.id, tier) !== id) continue
+      const model = group.models.find(candidate => candidate.id === modelId)
+      if (model === undefined) return undefined
       const sameRoute = state.current?.provider === group.id && state.current.model === model.id
       const reasoningEffort = sameRoute
         ? state.current?.reasoningEffort ?? model.reasoning?.defaultEffort

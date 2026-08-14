@@ -385,7 +385,11 @@ export class LlmRuntime extends Service {
       const retryPolicy = adapter.providerRetryPolicy(provider)
       registrations.push({
         adapter,
-        provider: { id: info.id, name: info.name },
+        provider: {
+          id: info.id,
+          name: info.name,
+          ...info.tiers === undefined ? {} : { tiers: { ...info.tiers } },
+        },
         retryPolicy,
       })
     }

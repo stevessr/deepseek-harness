@@ -825,10 +825,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the advertised models, deduplicated in endpoint order.',
       },
       {
-        signature: 'providerRetryPolicy(provider: string): ResolvedRetryPolicy',
+        signature: 'providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined',
         description: 'Resolve the retry policy captured when one provider route was registered.',
         parameters: [{ name: 'provider', description: 'registered provider route to inspect.' }],
-        returns: 'the provider-owned policy, with normal defaults already resolved.',
+        returns: 'the provider-owned policy, or undefined when the adapter omitted it.',
       },
       {
         signature: 'async listModels(provider: string): Promise<LlmModelInfo[]>',
@@ -865,7 +865,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'lsp',
     summary: 'The LSP capability seam (`ctx.lsp`).',
-    description: 'The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution; exposes exactly the four operations and no protocol escape hatch.',
+    description: 'The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution; workspace-symbol requests fan out to capable providers, while navigation selects by extension.',
     methods: [
       {
         signature: 'registerProvider(provider: LspProvider): () => void',
@@ -875,9 +875,38 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult>',
-        description: 'Select a provider by the file\'s extension and run one query. Selection is per-query and order-independent; no match throws `LspError` `LSP_UNAVAILABLE`.',
-        parameters: [{ name: 'request', description: 'the normalized query.' }, { name: 'signal', description: 'optional cancellation forwarded to the selected provider.' }],
+        description: 'Select by file extension for navigation, or fan out to every capable provider for workspace-symbol search.',
+        parameters: [{ name: 'request', description: 'the normalized query.' }, { name: 'signal', description: 'optional cancellation forwarded to providers.' }],
         returns: 'the normalized, closed-union result.',
+      },
+    ],
+  },
+  {
+    key: 'mcpOAuth',
+    summary: 'Host-side registry consumed by the API proxy and WebUI.',
+    description: 'Host-side registry consumed by the API proxy and WebUI.',
+    methods: [
+      {
+        signature: 'list(): readonly McpOAuthEntry[]',
+        description: 'List all OAuth-enabled MCP server instances.',
+        parameters: [],
+        returns: 'detached, secret-free statuses ordered by server name.',
+      },
+      {
+        signature: 'complete(serverName: string, code: string, state: string): Promise<void>',
+        description: 'Complete one server\'s pending authorization-code flow.',
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'code', description: 'one-time authorization code.' }, { name: 'state', description: 'callback state bound to the pending flow.' }],
+      },
+      {
+        signature: 'completePending(serverName: string | undefined, code: string, state: string): Promise<void>',
+        description: 'Complete a callback when the redirect omitted serverName and exactly one flow is pending.',
+        parameters: [{ name: 'serverName', description: 'optional configured server namespace from the callback.' }, { name: 'code', description: 'one-time authorization code.' }, { name: 'state', description: 'callback state bound to the pending flow.' }],
+      },
+      {
+        signature: 'register(serverName: string, control: McpOAuthControl): () => void',
+        description: 'Register a live server control.',
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'control', description: 'process-local authorization control.' }],
+        returns: 'disposer releasing the server namespace.',
       },
     ],
   },
@@ -2655,7 +2684,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ApprovalPolicy',
-    declaration: 'export type ApprovalPolicy = \'ask\' | \'never\';',
+    declaration: 'export type ApprovalPolicy = \'ask\' | \'always\' | \'never\';',
   },
   {
     name: 'ApprovalRequest',
@@ -3303,7 +3332,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmProviderInfo',
-    declaration: 'export interface LlmProviderInfo {\n    id: string;\n    name: string;\n}',
+    declaration: 'export interface LlmProviderInfo {\n    id: string;\n    name: string;\n    tiers?: LlmProviderTiers;\n}',
+  },
+  {
+    name: 'LlmProviderTiers',
+    declaration: 'export interface LlmProviderTiers {\n    fast?: string;\n    ultrafast?: string;\n}',
   },
   {
     name: 'LlmReasoningEffortInfo',
@@ -3315,7 +3348,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRuntime',
-    declaration: 'export class LlmRuntime extends Service {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<LlmCallConfig>;\n    async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<PreparedLlmCall>;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export class LlmRuntime extends Service {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<LlmCallConfig>;\n    async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<PreparedLlmCall>;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'LspHover',
@@ -3326,16 +3359,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LspLocation {\n    readonly uri: string;\n    readonly range: LspRange;\n}',
   },
   {
-    name: 'LspOperation',
-    declaration: 'export type LspOperation = \'goToDefinition\' | \'findReferences\' | \'goToImplementation\' | \'hover\';',
-  },
-  {
     name: 'LspPosition',
     declaration: 'export interface LspPosition {\n    readonly line: number;\n    readonly character: number;\n}',
   },
   {
     name: 'LspProvider',
-    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n}',
+    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    readonly supportsWorkspaceSymbol?: boolean;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n}',
   },
   {
     name: 'LspProviderId',
@@ -3343,23 +3372,39 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LspProviderQuery',
-    declaration: 'export interface LspProviderQuery extends LspQueryRequest {\n    readonly languageId: string;\n}',
+    declaration: 'export type LspProviderQuery = (Extract<LspQueryRequest, {\n    readonly filePath: string;\n}> & {\n    readonly languageId: string;\n}) | Extract<LspQueryRequest, {\n    readonly operation: \'workspaceSymbol\';\n}>;',
   },
   {
     name: 'LspQueryRequest',
-    declaration: 'export interface LspQueryRequest {\n    readonly operation: LspOperation;\n    readonly filePath: string;\n    readonly position: LspPosition;\n    readonly workspaceRoot: string;\n}',
+    declaration: 'export type LspQueryRequest = {\n    readonly operation: \'goToDefinition\' | \'findReferences\' | \'goToImplementation\' | \'hover\';\n    readonly filePath: string;\n    readonly position: LspPosition;\n    readonly workspaceRoot: string;\n} | {\n    readonly operation: \'workspaceSymbol\';\n    readonly query: string;\n    readonly workspaceRoot: string;\n};',
   },
   {
     name: 'LspQueryResult',
-    declaration: 'export type LspQueryResult = {\n    readonly kind: \'locations\';\n    readonly locations: readonly LspLocation[];\n    readonly resolvedWorkspaceUri: string;\n} | {\n    readonly kind: \'hover\';\n    readonly hover: LspHover | null;\n};',
+    declaration: 'export type LspQueryResult = {\n    readonly kind: \'locations\';\n    readonly locations: readonly LspLocation[];\n    readonly resolvedWorkspaceUri: string;\n} | {\n    readonly kind: \'symbols\';\n    readonly symbols: readonly LspSymbol[];\n    readonly resolvedWorkspaceUri: string;\n} | {\n    readonly kind: \'hover\';\n    readonly hover: LspHover | null;\n};',
   },
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
   },
   {
+    name: 'LspSymbol',
+    declaration: 'export interface LspSymbol {\n    readonly name: string;\n    readonly kind: number;\n    readonly location: LspLocation;\n    readonly containerName?: string;\n}',
+  },
+  {
     name: 'ManualCompactAgentContext',
     declaration: 'export interface ManualCompactAgentContext extends CompactionAgentContext {\n    runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;\n}',
+  },
+  {
+    name: 'McpOAuthControl',
+    declaration: 'export interface McpOAuthControl {\n    getStatus(): McpOAuthStatus;\n    subscribe(listener: () => void): () => void;\n    completeAuthorization(code: string, state: string): Promise<void>;\n}',
+  },
+  {
+    name: 'McpOAuthEntry',
+    declaration: 'export interface McpOAuthEntry {\n    serverName: string;\n    status: McpOAuthStatus;\n}',
+  },
+  {
+    name: 'McpOAuthStatus',
+    declaration: 'export interface McpOAuthStatus {\n    configured: true;\n    authorized: boolean;\n    authorizationUrl?: string;\n    error?: string;\n}',
   },
   {
     name: 'Message',
@@ -3483,7 +3528,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PreparedLlmCall',
-    declaration: 'export interface PreparedLlmCall {\n    readonly config: LlmCallConfig;\n    readonly retryPolicy: ResolvedRetryPolicy;\n    readonly context?: LlmModelContext;\n    readonly adapterDefaults: LlmCallConfigAdapterDefaults;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export interface PreparedLlmCall {\n    readonly config: LlmCallConfig;\n    readonly retryPolicy: ResolvedRetryPolicy | undefined;\n    readonly context?: LlmModelContext;\n    readonly adapterDefaults: LlmCallConfigAdapterDefaults;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'PreparedReferencedMessage',

@@ -14,7 +14,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { assertUsableApiKey, LlmError, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
-import type { RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
+import type { AdapterRegistrationHandle, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { launchEnvironmentOf, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { deepEqualJson, installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
@@ -57,9 +57,16 @@ const DEFAULT_MODELS: DeepSeekCatalogModel[] = [
  * yml: a missing API key resolves through {@link Config.apiKeyEnv} at each
  * request (a request without any key fails with `MISSING_CREDENTIAL`, not at
  * plugin load), omitted thinking mode uses the provider default, and omitted
- * reasoning effort resolves to `high`.
+ * reasoning effort resolves to `high`. A disabled profile stays in the
+ * configurable-provider directory but registers no route.
  */
 export interface Config {
+  /** Whether the official route is registered; defaults to true. */
+  enabled?: boolean
+  /** Model id selected by the optional `fast` tier; false disables an inherited tier. */
+  fast?: string | false
+  /** Model id selected by the optional `ultrafast` tier; false disables an inherited tier. */
+  ultrafast?: string | false
   /** Credential reference (environment-variable name) resolved per request; defaults to `DEEPSEEK_API_KEY`. */
   apiKeyEnv?: string
   /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer, then the public API. */
@@ -89,6 +96,9 @@ const catalogModel: z<DeepSeekCatalogModel> = z.object({
 })
 
 export const Config: z<Config> = z.object({
+  enabled: z.boolean().default(true),
+  fast: z.union([z.string(), z.const(false)]),
+  ultrafast: z.union([z.string(), z.const(false)]),
   apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV),
   baseURL: z.string(),
   thinking: z.union(['enabled', 'disabled']),
@@ -180,7 +190,21 @@ export function resolveAdapterOptions(config: Config, environment?: LaunchEnviro
       `llm-deepseek: streamIdleTimeoutMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`,
     )
   }
+  const models = resolveModels(config.models)
+  const tierModel = (tier: 'fast' | 'ultrafast', model: string | false | undefined): string | undefined => {
+    if (model === undefined || model === false) return undefined
+    if (model.length === 0) throw new Error(`llm-deepseek: ${tier} tier must name a non-empty model id`)
+    if (!models.some(candidate => candidate.id === model)) {
+      throw new Error(`llm-deepseek: ${tier} tier names model "${model}", which this route does not serve`)
+    }
+    return model
+  }
+  const fast = tierModel('fast', config.fast)
+  const ultrafast = tierModel('ultrafast', config.ultrafast)
   return {
+    enabled: config.enabled !== false,
+    ...fast === undefined ? {} : { fast },
+    ...ultrafast === undefined ? {} : { ultrafast },
     apiKeyEnv: credentialRef(config.apiKeyEnv ?? DEFAULT_API_KEY_ENV),
     baseURL: config.baseURL
       ?? environment?.get(BASE_URL_ENV)?.value
@@ -191,7 +215,7 @@ export function resolveAdapterOptions(config: Config, environment?: LaunchEnviro
     },
     maxTokens: config.maxTokens ?? DEFAULT_MAX_TOKENS,
     defaultContextWindow: config.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    models: resolveModels(config.models),
+    models,
     streamIdleTimeoutMs,
     ...config.retryPolicy === undefined
       ? {}
@@ -253,20 +277,30 @@ export function apply(ctx: Context, config: Config): void {
   ctx.llm.registerConfigurableProviders([
     { provider: PROVIDER, displayName: 'DeepSeek', settingsNs: NS, settingsPath: [] },
   ])
-  // Route effects bind to this apply fiber via the stable `ctx` reference,
-  // even when a swap runs inside the scoped settings callback below.
-  const registration = ctx.llm.registerAdapter([PROVIDER], adapter)
+  let registration: AdapterRegistrationHandle | undefined = options().enabled
+    ? ctx.llm.registerAdapter([PROVIDER], adapter)
+    : undefined
+  let registeredEnabled = options().enabled
+  let registeredFast = options().fast
+  let registeredUltrafast = options().ultrafast
   let registeredPolicy = options().retryPolicy
   const ensureRegistrationFacts = (): void => {
-    const policy = options().retryPolicy
-    if (deepEqualJson(policy, registeredPolicy)) return
-    // The registry captures the retry policy at registration, so it is the one
-    // fact per-request resolution cannot refresh. `replace` re-reads it in one
-    // synchronous registry section: disposing and re-registering instead would
-    // publish an empty route set between the two, and an observer that reacted
-    // to it would see this provider disappear and come back.
-    registration.replace([PROVIDER])
-    registeredPolicy = policy
+    const next = options()
+    if (deepEqualJson(next.retryPolicy, registeredPolicy)
+      && next.enabled === registeredEnabled
+      && next.fast === registeredFast
+      && next.ultrafast === registeredUltrafast) return
+    // The registry captures retry policy and provider metadata at registration;
+    // replace both facts atomically so observers never see a stale tier.
+    if (registration === undefined) {
+      if (next.enabled) registration = ctx.llm.registerAdapter([PROVIDER], adapter)
+    } else {
+      registration.replace(next.enabled ? [PROVIDER] : [])
+    }
+    registeredPolicy = next.retryPolicy
+    registeredEnabled = next.enabled
+    registeredFast = next.fast
+    registeredUltrafast = next.ultrafast
   }
 
   installSettingsSection(ctx, NS, Config, config, {

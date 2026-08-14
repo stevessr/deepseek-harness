@@ -61,6 +61,8 @@
   - text: API 密钥
   - textbox "API 密钥":
     - /placeholder: 输入 API 密钥，或留空使用环境认证
+  - checkbox "启用提供方" [checked]
+  - text: 启用提供方
   - group: 自定义设置
   - button "取消"
   - button "保存"

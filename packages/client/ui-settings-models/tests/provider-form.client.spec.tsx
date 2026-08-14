@@ -21,6 +21,9 @@ const PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages
 /** The pi-ai profile shape as the host serializes it, including the layer-1 fields. */
 const PiAiConfig = Schema.object({
   providers: Schema.dict(Schema.object({
+    enabled: Schema.boolean(),
+    fast: Schema.union([Schema.string(), Schema.const(false)]),
+    ultrafast: Schema.union([Schema.string(), Schema.const(false)]),
     apiKey: Schema.string().role('secret'),
     apiKeyEnv: Schema.string().role('credential-ref'),
     displayName: Schema.string(),
@@ -197,6 +200,43 @@ describe('protocolChoices', () => {
 })
 
 describe('model list editing', () => {
+  it('keeps a disabled provider profile and writes the activation switch', async () => {
+    const { mutate } = await mountSection()
+    openEditor('openai')
+
+    fireEvent.click(screen.getByLabelText(en.providerEnabled))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops)
+      .toContainEqual({ op: 'set', path: ['providers', 'openai', 'enabled'], value: false })
+  })
+
+  it('uses tier checkboxes and stores false to disable an inherited alias', async () => {
+    const inherited = {
+      openai: {
+        fast: 'model-fast',
+        models: [{ id: 'model-fast' }, { id: 'model-standard' }],
+      },
+    }
+    const { mutate } = await mountSection({
+      providers: inherited,
+      baseProviders: inherited,
+      userProviders: { openai: {} },
+    })
+    openEditor('openai')
+
+    expect(screen.getByLabelText<HTMLInputElement>(en.fastTier).checked).toBe(true)
+    expect(screen.getByLabelText<HTMLSelectElement>(`${en.fastTier} ${en.tierModel}`).value)
+      .toBe('model-fast')
+    fireEvent.click(screen.getByLabelText(en.fastTier))
+    expect(screen.queryByLabelText(`${en.fastTier} ${en.tierModel}`)).toBeNull()
+    fireEvent.click(screen.getByText(en.apply))
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops)
+      .toContainEqual({ op: 'set', path: ['providers', 'openai', 'fast'], value: false })
+  })
+
   it('adds, edits, and removes rows without storing emptied optional fields', async () => {
     const { mutate } = await mountSection()
     openEditor('openai')
@@ -543,9 +583,10 @@ describe('endpoint interrogation', () => {
     openEditor('openai')
 
     fireEvent.click(screen.getByText(en.fetchModels))
-    await screen.findByText(en.fetchTitle)
-    // The already-configured row starts unchecked; the new one starts checked.
-    const boxes = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+    const dialog = await screen.findByRole('dialog')
+    // The editor now also has a provider-enabled checkbox; only candidate
+    // checkboxes belong to this picker assertion.
+    const boxes = [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
     expect(boxes.map(box => box.checked)).toEqual([false, true])
     fireEvent.click(screen.getByText(en.fetchAdopt))
 
@@ -689,8 +730,8 @@ describe('endpoint interrogation', () => {
     openEditor('openai')
 
     fireEvent.click(screen.getByText(en.fetchModels))
-    await screen.findByText(en.fetchTitle)
-    const boxes = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+    const dialog = await screen.findByRole('dialog')
+    const boxes = [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
     const first = boxes[0] as HTMLInputElement
     fireEvent.click(first)
     fireEvent.click(first)
@@ -825,7 +866,7 @@ describe('hand-declared providers', () => {
     await mountSection({ providers: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } } })
     openEditor('openai')
     fireEvent.click(screen.getByText(en.customized))
-    expect(fields()).toEqual([en.keyInput, en.baseUrl])
+    expect(fields()).toEqual([en.keyInput, en.providerEnabled, en.baseUrl, en.fastTier, en.ultrafastTier])
     cleanup()
 
     // A hand-declared route named its own protocol at creation, so editing it
@@ -835,7 +876,15 @@ describe('hand-declared providers', () => {
       declaredRoutes: ['acme-gateway'],
     })
     openEditor('acme-gateway')
-    expect(fields()).toEqual([en.keyInput, en.customDisplayName, en.baseUrl, en.customApi])
+    expect(fields()).toEqual([
+      en.keyInput,
+      en.providerEnabled,
+      en.customDisplayName,
+      en.baseUrl,
+      en.fastTier,
+      en.ultrafastTier,
+      en.customApi,
+    ])
   })
 
   it('renames a declared route and falls back to its id when the name is cleared', async () => {

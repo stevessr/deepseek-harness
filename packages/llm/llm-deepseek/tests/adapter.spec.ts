@@ -652,6 +652,42 @@ describe('plugin registration and config', () => {
     })
   })
 
+  it('leaves retry policy ownership to the retry plugin when omitted', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
+    expect(ctx.llm.providerRetryPolicy('deepseek-official')).toBeUndefined()
+  })
+
+  it('keeps a disabled route configurable without registering it', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmDeepSeek, { enabled: false, baseURL: 'http://127.0.0.1:1' })
+    expect(ctx.llm.listProviders()).toEqual([])
+    expect(ctx.llm.listConfigurableProviders()).toEqual([{
+      provider: 'deepseek-official',
+      displayName: 'DeepSeek',
+      settingsNs: 'llm-deepseek',
+      settingsPath: [],
+    }])
+    await expect(ctx.llm.listModels('deepseek-official')).rejects.toMatchObject({ code: 'NO_ADAPTER' })
+  })
+
+  it('publishes configured fast and ultrafast model tiers', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmDeepSeek, {
+      baseURL: 'http://127.0.0.1:1',
+      fast: 'deepseek-v4-flash',
+      ultrafast: 'deepseek-v4-pro',
+    })
+    expect(ctx.llm.listProviders()).toEqual([{
+      id: 'deepseek-official',
+      name: 'DeepSeek',
+      tiers: { fast: 'deepseek-v4-flash', ultrafast: 'deepseek-v4-pro' },
+    }])
+  })
+
   it('owns the deepseek provider and advertises the default models', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)

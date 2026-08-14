@@ -14,6 +14,10 @@ Host 报告的 `ModelSelection` 是唯一的选择事实，其中包含提供方
 
 `/client` 导出面为插件本体（`apply`/`inject`）、`ModelDirectoryResolver`、`ModelDirectory` 及其状态形状、slot 注入面类型。
 
+## Provider 分层
+
+Provider 元数据可以在普通模型行旁公开 `fast` 和 `ultrafast` 别名。目录为这些行分配不透明的呈现 ID，并通过当前 Provider/模型分组解析它们；它不会解析行 ID，也不会持久化分层选择。因此选择分层与选择目标模型使用相同的 `session.selectModel` wire 约定；别名被移除或失效后，会在下一次目录刷新时消失。
+
 ## 模型体验
 
 间接影响。两个入口都通过仅供普通会话使用的 `session.selectModel` RPC 提交完整的 `ModelSelection`；Host 会在下一次提示词组装边界对其进行快照，因此后续请求采用所选提供方、模型与推理强度，而运行中的步骤保留已组装选择。只有当现有请求头记录一次实际采用该选择的请求后，选择才会持久化；菜单交互不会添加提示词内容。

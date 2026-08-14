@@ -27,10 +27,16 @@
       - text: DeepSeek deepseek-official API 密钥
       - textbox "API 密钥":
         - /placeholder: 已配置——输入新值可替换
+      - checkbox "启用提供方" [checked]
+      - text: 启用提供方
       - group:
         - text: 自定义设置 API 地址
         - textbox "API 地址":
           - /placeholder: https://api.deepseek.com
+        - checkbox "快速模型"
+        - text: 快速模型
+        - checkbox "极速模型"
+        - text: 极速模型
         - region "模型目录":
           - text: 模型目录 已自定义模型目录
           - button "恢复默认模型"

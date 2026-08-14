@@ -11,12 +11,11 @@
  * display name and wire protocol of a pi-ai route the adapter does not ship —
  * the two fields the create card asked that route for, editable here for the
  * same reason).
- * Reasoning effort is deliberately absent: it is a per-MODEL capability, and
- * the models under one provider disagree about it, so a provider-scoped
- * control can only be set to a value some of them reject. The composer's
- * model picker offers each model its own levels; `settings.yaml` keeps the
- * profile field for a deployment that knows its route. Everything else stays
- * owned by `settings.yaml`. Profile edits land as minimal `settings.mutate`
+ * Reasoning capability remains per model because models under one Provider
+ * disagree about supported levels. Each pi-ai row can inherit, disable, or
+ * customize its own level-to-wire mapping; the composer's model picker then
+ * offers those resolved levels. Everything else stays owned by
+ * `settings.yaml`. Profile edits land as minimal `settings.mutate`
  * path ops against the stored section — the card names only the fields it can
  * see instead of rebuilding the whole subtree from a partial descriptor.
  */
@@ -161,6 +160,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const fallback = getPath(namespace.value, settingsPath)
   const disabled = props.readOnly || busy
   const layout = layoutOf(namespace.ns)
+  const draftEnabled = getPath(draft, ['enabled'])
+  const fallbackEnabled = getPath(fallback, ['enabled'])
+  const providerEnabled = typeof draftEnabled === 'boolean'
+    ? draftEnabled
+    : fallbackEnabled !== false
   const keyRef = refFor(namespace, settingsPath, props.provider)
   // The same schema read the create card makes, so the choices offered here
   // and there cannot drift apart: both come from the adapter's own `Config`.
@@ -199,6 +203,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     // both adapters would accept that non-empty string as a real value.
     const value = next === undefined || next.trim().length === 0 ? undefined : next
     setDraft(current => value === undefined ? deletePath(current, [key]) : setPath(current, [key], value))
+  }
+  const setBooleanField = (key: string, value: boolean): void => {
+    setDraft(current => setPath(current, [key], value))
   }
 
   // The model list is validated by the same per-row checker for both families,
@@ -339,6 +346,29 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const customModels = getPath(draft, ['models'])
     const modelsOverridden = hasPath(draft, ['models'])
     const models = modelDrafts(modelsOverridden ? customModels : inheritedModels())
+    const modelIds = models
+      .map(model => typeof model['id'] === 'string' ? model['id'].trim() : '')
+      .filter(id => id.length > 0)
+    const baseProfile = getPath(namespace.base, settingsPath)
+    const baseTier = (key: 'fast' | 'ultrafast'): string | undefined => stringAt(baseProfile, key)
+    const tierModel = (key: 'fast' | 'ultrafast'): string | undefined => {
+      const local = getPath(draft, [key])
+      if (local === false) return undefined
+      return typeof local === 'string' && local.length > 0
+        ? local
+        : stringAt(fallback, key)
+    }
+    const setTierEnabled = (key: 'fast' | 'ultrafast', enabled: boolean): void => {
+      if (enabled) {
+        const model = baseTier(key) ?? stringAt(fallback, key) ?? modelIds[0]
+        if (model !== undefined) setDraft(current => setPath(current, [key], model))
+        return
+      }
+      // `false` is the explicit tombstone for both composition/catalog values
+      // and a previously stored user alias. Deleting here would make the
+      // immutable effective fallback immediately turn the checkbox back on.
+      setDraft(current => setPath(current, [key], false))
+    }
     const defaultContextWindow = getPath(fallback, ['defaultContextWindow'])
     const defaultMaxTokens = getPath(fallback, ['maxTokens'])
     const keyPlaceholder = keyLocked
@@ -376,6 +406,20 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           />
           {shownKeyFailure === undefined ? null : <p className={styles['error']}>{t(shownKeyFailure)}</p>}
         </div>
+        {props.credentialOnly === true ? null : (
+          <label className={styles['field']}>
+            <span className={styles['fieldLabel']}>
+              <input
+                type="checkbox"
+                checked={providerEnabled}
+                aria-label={t('providerEnabled')}
+                disabled={disabled}
+                onChange={(event) => { setBooleanField('enabled', event.target.checked) }}
+              />
+              {' '}{t('providerEnabled')}
+            </span>
+          </label>
+        )}
         {props.credentialOnly === true ? null : <details className={styles['customized']}>
           <summary className={styles['customizedSummary']}>{t('customized')}</summary>
           <div className={styles['customizedBody']}>
@@ -422,6 +466,38 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 }}
               />
             </div>
+            {(['fast', 'ultrafast'] as const).map((tier) => {
+              const selected = tierModel(tier)
+              const choices = selected === undefined || modelIds.includes(selected)
+                ? modelIds
+                : [selected, ...modelIds]
+              const label = tier === 'fast' ? t('fastTier') : t('ultrafastTier')
+              return (
+                <div className={styles['field']} key={tier}>
+                  <label className={styles['fieldLabel']}>
+                    <input
+                      type="checkbox"
+                      checked={selected !== undefined}
+                      aria-label={label}
+                      disabled={disabled || (selected === undefined && modelIds.length === 0)}
+                      onChange={(event) => { setTierEnabled(tier, event.target.checked) }}
+                    />
+                    {' '}{label}
+                  </label>
+                  {selected === undefined ? null : (
+                    <select
+                      className={`${styles['input']} ${styles['selectInput']}`}
+                      value={selected}
+                      aria-label={`${label} ${t('tierModel')}`}
+                      disabled={disabled}
+                      onChange={(event) => { setField(tier, event.target.value) }}
+                    >
+                      {choices.map(model => <option value={model} key={model}>{model}</option>)}
+                    </select>
+                  )}
+                </div>
+              )
+            })}
             {/* The protocol sits beside the endpoint it describes, as it does
                 on the create card. */}
             {ownsIdentity

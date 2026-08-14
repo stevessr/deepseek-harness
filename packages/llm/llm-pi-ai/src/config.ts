@@ -64,6 +64,12 @@ export type {
 
 /** Configuration for one pi-ai provider route; the `providers` dict key IS the route. */
 export interface PiAiProviderProfile {
+  /** Whether this route is registered; defaults to true while remaining editable when false. */
+  enabled?: boolean
+  /** Model id selected by the optional `fast` tier; false disables an inherited tier. */
+  fast?: string | false
+  /** Model id selected by the optional `ultrafast` tier; false disables an inherited tier. */
+  ultrafast?: string | false
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
   /** Name shown by configuration surfaces; defaults to the route key. */
@@ -143,7 +149,13 @@ export interface PiAiProviderProfile {
 
 /** Validated profile with its route stamped and every adapter-owned default resolved. */
 export interface ResolvedPiAiProviderProfile
-  extends Omit<PiAiProviderProfile, 'apiKeyEnv' | 'retryPolicy' | 'models' | 'displayName'> {
+  extends Omit<PiAiProviderProfile, 'enabled' | 'fast' | 'ultrafast' | 'apiKeyEnv' | 'retryPolicy' | 'models' | 'displayName'> {
+  /** Whether this route is currently registered. */
+  enabled: boolean
+  /** Model id selected by the fast tier, when enabled. */
+  fast?: string
+  /** Model id selected by the ultrafast tier, when enabled. */
+  ultrafast?: string
   /** Harness route key and the `Models` collection key (the configuration dict key). */
   provider: string
   /** Resolved display name for selectors and configuration surfaces. */
@@ -232,6 +244,9 @@ const modelProfile: z<PiAiModelProfile> = z.object({
 const modelOverride: z<PiAiModelOverride> = z.object(modelFields)
 
 const profile = z.object({
+  enabled: z.boolean().default(true),
+  fast: z.union([z.string(), z.const(false)]),
+  ultrafast: z.union([z.string(), z.const(false)]),
   apiKeyEnv: z.string().role('credential-ref'),
   displayName: z.string(),
   api: z.union(supportedProtocols()),
@@ -349,9 +364,32 @@ export function resolveProfiles(
       defaultContextWindow: source.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW,
       defaultMaxTokens: source.defaultMaxTokens ?? DEFAULT_MAX_TOKENS,
     })
-    const { apiKeyEnv, retryPolicy, models: _models, displayName: _displayName, ...rest } = source
+    const tierModel = (tier: 'fast' | 'ultrafast', model: string | false | undefined): string | undefined => {
+      if (model === undefined || model === false) return undefined
+      if (model.length === 0) {
+        throw new Error(`llm-pi-ai: provider "${provider}" ${tier} tier must name a non-empty model id`)
+      }
+      if (!catalog.models.some(candidate => candidate.id === model)) {
+        throw new Error(`llm-pi-ai: provider "${provider}" ${tier} tier names model "${model}", which this route does not serve`)
+      }
+      return model
+    }
+    const fast = tierModel('fast', source.fast)
+    const ultrafast = tierModel('ultrafast', source.ultrafast)
+    const {
+      apiKeyEnv,
+      retryPolicy,
+      models: _models,
+      displayName: _displayName,
+      fast: _fast,
+      ultrafast: _ultrafast,
+      ...rest
+    } = source
     resolved.set(provider, {
       ...rest,
+      enabled: source.enabled !== false,
+      ...fast === undefined ? {} : { fast },
+      ...ultrafast === undefined ? {} : { ultrafast },
       provider,
       displayName,
       ...apiKeyEnv === undefined ? {} : { apiKeyEnv: credentialRef(apiKeyEnv) },

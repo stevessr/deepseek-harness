@@ -32,6 +32,8 @@
       - text: Acme Gateway acme-gateway API 密钥
       - textbox "API 密钥":
         - /placeholder: 输入 API 密钥，或留空使用环境认证
+      - checkbox "启用提供方" [checked]
+      - text: 启用提供方
       - group:
         - text: 自定义设置 显示名称
         - textbox "显示名称":
@@ -41,7 +43,10 @@
         - textbox "API 地址":
           - /placeholder: https://gateway.acme.example/v1
           - text: https://gateway.acme.example/v1
-        - text: API 协议
+        - checkbox "快速模型"
+        - text: 快速模型
+        - checkbox "极速模型"
+        - text: 极速模型 API 协议
         - combobox "API 协议":
           - option "openai-completions" [selected]
           - option "openai-responses"

@@ -291,6 +291,9 @@ export function ModelSelect(
                       <div className={css.groupTitle} id={headingId}>{group.name}</div>
                       {group.models.map((model) => {
                         const selected = state.current?.provider === group.id && state.current.model === model.id
+                        const label = group.tiers === undefined
+                          ? model.name
+                          : `${t('tier.standard')} · ${model.name}`
                         return (
                           <button
                             ref={itemRef()}
@@ -299,15 +302,42 @@ export function ModelSelect(
                             aria-checked={selected}
                             className={clsx(css.option, selected && css.selected)}
                             key={model.id}
-                            title={model.name}
+                            title={label}
                             disabled={busy}
                             onClick={() => { choose({ provider: group.id, model: model.id }) }}
                           >
                             <span className={css.optionCopy}>
-                              <span className={css.modelName}>{model.name}</span>
+                              <span className={css.modelName}>{label}</span>
                               {model.description !== undefined && (
                                 <span className={css.description}>{model.description}</span>
                               )}
+                            </span>
+                            <span className={css.check}>
+                              {selected ? <IconCheckOutline16 /> : null}
+                            </span>
+                          </button>
+                        )
+                      })}
+                      {Object.entries(group.tiers ?? {}).map(([tier, modelId]) => {
+                        const model = group.models.find(candidate => candidate.id === modelId)
+                        if (model === undefined) return null
+                        const selected = state.current?.provider === group.id && state.current.model === model.id
+                        const label = tier === 'ultrafast' ? t('tier.ultrafast') : t('tier.fast')
+                        return (
+                          <button
+                            ref={itemRef()}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            className={clsx(css.option, selected && css.selected)}
+                            key={`tier:${tier}`}
+                            title={`${label}: ${model.name}`}
+                            disabled={busy}
+                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
+                          >
+                            <span className={css.optionCopy}>
+                              <span className={css.modelName}>{`${label} · ${model.name}`}</span>
+                              <span className={css.description}>{model.id}</span>
                             </span>
                             <span className={css.check}>
                               {selected ? <IconCheckOutline16 /> : null}

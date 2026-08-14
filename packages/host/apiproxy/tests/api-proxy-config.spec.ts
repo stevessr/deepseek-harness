@@ -14,7 +14,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import UserQuestionService from '@deepseek-ai/dsh-user-questions'
 import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmProviderTiers, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SettingsProvider, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import { CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -132,12 +132,16 @@ class MemoryCredentials extends CredentialProvider {
 
 /** Catalog-serving adapter stub for the llm.models path. */
 class CatalogAdapter extends LlmAdapter {
-  constructor(private readonly name: string, private readonly models: readonly string[]) {
+  constructor(
+    private readonly name: string,
+    private readonly models: readonly string[],
+    private readonly tiers?: LlmProviderTiers,
+  ) {
     super()
   }
 
   override providerInfo(provider: string): LlmProviderInfo {
-    return { id: provider, name: this.name }
+    return { id: provider, name: this.name, ...(this.tiers === undefined ? {} : { tiers: this.tiers }) }
   }
 
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
@@ -671,13 +675,17 @@ describe('llm domain', () => {
 
   it('serves the host-scoped catalog with per-provider failures contained', async () => {
     const ctx = await harness()
-    ctx.llm.registerAdapter(['deepseek-official'], new CatalogAdapter('DeepSeek', ['deepseek-v4-flash', 'deepseek-v4-pro']))
+    ctx.llm.registerAdapter(
+      ['deepseek-official'],
+      new CatalogAdapter('DeepSeek', ['deepseek-v4-flash', 'deepseek-v4-pro'], { fast: 'deepseek-v4-flash', ultrafast: 'deepseek-v4-pro' }),
+    )
     ctx.llm.registerAdapter(['broken'], new BrokenCatalogAdapter('Broken', []))
     const api = createApiProxy(ctx, DEFAULTS)
     const value = expectOk(await api.llm.models(request({})))
     expect(value.groups).toEqual([{
       id: 'deepseek-official',
       name: 'DeepSeek',
+      tiers: { fast: 'deepseek-v4-flash', ultrafast: 'deepseek-v4-pro' },
       models: [
         { id: 'deepseek-v4-flash', name: 'deepseek-v4-flash' },
         { id: 'deepseek-v4-pro', name: 'deepseek-v4-pro' },

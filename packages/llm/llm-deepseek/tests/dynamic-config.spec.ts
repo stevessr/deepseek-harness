@@ -148,6 +148,27 @@ describe('request-level dynamic configuration', () => {
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
     expect(observed).toEqual([['deepseek-official']])
   })
+  it('removes and restores the route atomically when enabled changes', async () => {
+    const dir = await home()
+    const { ctx } = await boot(dir, { baseURL: 'http://127.0.0.1:1' })
+    const observed: string[][] = []
+    ctx.on('llm/adapters-updated', () => {
+      observed.push(ctx.llm.listProviders().map(provider => provider.id))
+    })
+
+    await ctx.settings.update(NS, { enabled: false })
+    expect(ctx.llm.listProviders()).toEqual([])
+    await ctx.settings.update(NS, { enabled: true, fast: 'deepseek-v4-flash' })
+    expect(ctx.llm.listProviders()).toEqual([{
+      id: 'deepseek-official',
+      name: 'DeepSeek',
+      tiers: { fast: 'deepseek-v4-flash' },
+    }])
+    await ctx.settings.update(NS, { enabled: true, fast: false })
+    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
+    expect(observed).toEqual([[], ['deepseek-official'], ['deepseek-official']])
+  })
+
 
   it('keeps the last good options when a settings snapshot fails beyond-schema validation', async () => {
     const dir = await home()

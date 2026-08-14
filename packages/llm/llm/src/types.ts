@@ -140,12 +140,22 @@ export interface TokenUsage {
   reasoningTokens?: number
 }
 
+/** Optional provider-level model aliases for latency-sensitive calls. */
+export interface LlmProviderTiers {
+  /** Model selected by the `fast` tier, when configured. */
+  fast?: string
+  /** Model selected by the `ultrafast` tier, when configured. */
+  ultrafast?: string
+}
+
 /** Display metadata for one registered provider route. */
 export interface LlmProviderInfo {
   /** Provider route key used by {@link GenerateOptions.provider}. */
   id: string
   /** Human-readable provider name for selectors and diagnostics. */
   name: string
+  /** Optional model aliases exposed as speed tiers. */
+  tiers?: LlmProviderTiers
 }
 
 /** Merge-extensible provider model modality vocabulary. */

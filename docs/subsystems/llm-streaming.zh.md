@@ -358,6 +358,8 @@ interface LlmProviderInfo {
   id: string
   /** Human-readable provider name for selectors and diagnostics. */
   name: string
+  /** Optional model aliases exposed as speed tiers. */
+  tiers?: LlmProviderTiers
 }
 ```
 
@@ -639,9 +641,8 @@ interface LlmCallConfigAdapterDefaults {
 interface PreparedLlmCall {
   /** Detached, deep-frozen config with any adapter-owned default materialized. */
   readonly config: LlmCallConfig
-  /** Immutable retry policy captured with the adapter registration. */
-  readonly retryPolicy: ResolvedRetryPolicy
-  /** Detached context metadata resolved with the registration-bound call. */
+  /** Immutable retry policy captured with the adapter registration, when one exists. */
+  readonly retryPolicy: ResolvedRetryPolicy | undefined
   readonly context?: LlmModelContext
   /** Config fields materialized by the captured adapter rather than proposed by the caller. */
   readonly adapterDefaults: LlmCallConfigAdapterDefaults
@@ -673,7 +674,7 @@ declare abstract class LlmAdapter {
   /**
    * Return the provider-owned retry policy captured with this route.
    * @param _provider - a route passed to `registerAdapter()` for this instance.
-   * @returns a resolved policy, or `undefined` to use the normal defaults.
+   * @returns a resolved policy, or `undefined` when this adapter delegates retry fallback selection.
    */
   providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;
   /**
@@ -782,9 +783,9 @@ async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, ): 
 /**
  * Resolve the retry policy captured when one provider route was registered.
  * @param provider - registered provider route to inspect.
- * @returns the provider-owned policy, with normal defaults already resolved.
+ * @returns the provider-owned policy, or undefined when the adapter omitted it.
  */
-providerRetryPolicy(provider: string): ResolvedRetryPolicy
+providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined
 
 /**
  * Discover models advertised by one registered provider. Catalog membership
@@ -841,7 +842,7 @@ async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<Prepared
 stream(options: GenerateOptions): AsyncIterable<StreamChunk>
 ```
 
-Source: [`packages/llm/llm/src/index.ts:284`](../../packages/llm/llm/src/index.ts)
+Source: [`packages/llm/llm/src/index.ts:282`](../../packages/llm/llm/src/index.ts)
 
 <a id="llm-events"></a>
 
@@ -890,5 +891,5 @@ Waterfall around every streaming model call (retry, replay, routing). Bound to t
 'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
 ```
 
-Source: [`packages/llm/llm/src/index.ts:64`](../../packages/llm/llm/src/index.ts)
+Source: [`packages/llm/llm/src/index.ts:63`](../../packages/llm/llm/src/index.ts)
 <!-- END GENERATED cordis-surface -->

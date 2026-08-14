@@ -47,6 +47,11 @@ export interface DeepSeekCatalogModel {
  * makes a configuration change reach the next request without re-registration.
  */
 export interface DeepSeekConnectionOptions {
+  /** Whether the owning route is currently registered. */
+  enabled: boolean
+  /** Optional model aliases for latency-sensitive selection. */
+  fast?: string
+  ultrafast?: string
   /** Endpoint base; `/chat/completions` is appended. */
   baseURL: string
   /**
@@ -161,7 +166,17 @@ export class DeepSeekAdapter extends LlmAdapter {
   }
 
   override providerInfo(provider: string): LlmProviderInfo {
-    return { id: provider, name: 'DeepSeek' }
+    const options = this.config.options()
+    return {
+      id: provider,
+      name: 'DeepSeek',
+      ...options.fast === undefined && options.ultrafast === undefined ? {} : {
+        tiers: {
+          ...options.fast === undefined ? {} : { fast: options.fast },
+          ...options.ultrafast === undefined ? {} : { ultrafast: options.ultrafast },
+        },
+      },
+    }
   }
 
   override providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
