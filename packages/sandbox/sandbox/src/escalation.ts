@@ -160,8 +160,7 @@ export async function approveEscalation<A, C>(request: EscalationRequest, approv
   const { requestedMode: mode, effectiveMode, justification, subject } = request
   // Schemas are registry-global, so a session may already use an advertised
   // target. Reusing that mode changes no authority and must not prompt.
-  if (mode === effectiveMode
-    && (mode === 'read-only' || mode === 'workspace-write' || mode === 'danger-full-access')) {
+  if (mode === effectiveMode) {
     return effectiveMode
   }
   // Strict widening remains an EXECUTION check for every non-redundant target —
