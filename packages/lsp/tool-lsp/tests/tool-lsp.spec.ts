@@ -13,11 +13,13 @@ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 function stubProvider(
   respond: (request: LspProviderQuery) => LspQueryResult,
   extensionToLanguage: Record<string, string> = { '.ts': 'typescript' },
+  supportsWorkspaceSymbol = false,
 ): LspProvider & { seen: LspProviderQuery[] } {
   const seen: LspProviderQuery[] = []
   return {
     id: LspProviderId('stub'),
     extensionToLanguage,
+    ...supportsWorkspaceSymbol ? { supportsWorkspaceSymbol: true } : {},
     seen,
     query(request) {
       seen.push(request)
@@ -82,10 +84,10 @@ describe('tool-lsp registration', () => {
     expect(ctx.tools.get('lsp')?.timeoutMs).toBe(5000)
   })
 
-  it('exposes exactly the four operations in the schema enum', async () => {
+  it('exposes five operations in the schema enum', async () => {
     const { ctx } = await mount(stubProvider(() => okLocations))
     const schema = ctx.tools.get('lsp')?.parameters as { properties: { operation: { enum: string[] } } }
-    expect(schema.properties.operation.enum).toEqual(['goToDefinition', 'findReferences', 'goToImplementation', 'hover'])
+    expect(schema.properties.operation.enum).toEqual(['goToDefinition', 'findReferences', 'goToImplementation', 'hover', 'workspaceSymbol'])
   })
 
   it('has no default export (namespace plugin shape)', () => {
@@ -174,10 +176,29 @@ describe('tool-lsp execution', () => {
   })
 
   it('preserves an optional hover range in the canonical value', async () => {
+
     const range = { start: { line: 2, character: 3 }, end: { line: 2, character: 7 } }
     const { ctx } = await mount(stubProvider(() => ({ kind: 'hover', hover: { contents: 'number', range } })))
     const result = await call(ctx, { operation: 'hover', file_path: 'a.ts', line: 3, character: 4 }, '/ws')
     expect(result).toMatchObject({ isError: false, value: { kind: 'hover', hover: { contents: 'number', range } } })
+  })
+  it('executes workspaceSymbol without a file or cursor', async () => {
+    const symbols: LspQueryResult = {
+      kind: 'symbols',
+      symbols: [{
+        name: 'Thing',
+        kind: 5,
+        containerName: 'Namespace',
+        location: { uri: pathToFileURL(join(workspaceRoot, 'a.ts')).href, range: { start: { line: 1, character: 2 }, end: { line: 1, character: 3 } } },
+      }],
+      resolvedWorkspaceUri: pathToFileURL(workspaceRoot).href,
+    }
+    const provider = stubProvider(() => symbols, { '.ts': 'typescript' }, true)
+    const { ctx } = await mount(provider)
+    const result = await call(ctx, { operation: 'workspaceSymbol', query: 'Thing' }, workspaceRoot)
+    expect(result).toMatchObject({ isError: false, value: symbols })
+    expect(result.content[0]).toEqual({ type: 'text', text: 'Thing (kind 5) in Namespace — a.ts:2:3' })
+    expect(provider.seen[0]).toEqual({ operation: 'workspaceSymbol', query: 'Thing', workspaceRoot })
   })
 
   it('preserves a null hover result as an explicit value', async () => {

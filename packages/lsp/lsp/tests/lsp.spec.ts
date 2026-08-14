@@ -14,12 +14,14 @@ function makeProvider(
   id: string,
   extensionToLanguage: Record<string, string>,
   result: LspQueryResult = { kind: 'locations', locations: [], resolvedWorkspaceUri: 'file:///ws' },
+  supportsWorkspaceSymbol = false,
 ): LspProvider & { seen: LspProviderQuery[]; seenSignals: (AbortSignal | undefined)[] } {
   const seen: LspProviderQuery[] = []
   const seenSignals: (AbortSignal | undefined)[] = []
   return {
     id: LspProviderId(id),
     extensionToLanguage,
+    ...supportsWorkspaceSymbol ? { supportsWorkspaceSymbol: true } : {},
     seen,
     seenSignals,
     query(request, signal) {
@@ -39,7 +41,10 @@ async function mountLsp(): Promise<{ ctx: Context; lsp: Lsp }> {
 
 const hover: LspQueryResult = { kind: 'hover', hover: { contents: 'x' } }
 
-function query(filePath: string, operation: LspProviderQuery['operation'] = 'goToDefinition'): Parameters<Lsp['query']>[0] {
+function query(
+  filePath: string,
+  operation: Exclude<LspProviderQuery['operation'], 'workspaceSymbol'> = 'goToDefinition',
+): Parameters<Lsp['query']>[0] {
   return { operation, filePath, position: { line: 0, character: 0 }, workspaceRoot: '/ws' }
 }
 
@@ -75,7 +80,8 @@ describe('Lsp registration', () => {
     const provider = makeProvider('ts', { TS: 'typescript' })
     lsp.registerProvider(provider)
     await lsp.query(query('a.ts'))
-    expect(provider.seen[0]?.languageId).toBe('typescript')
+    const fileRequest = provider.seen.find((q): q is LspProviderQuery & { languageId: string } => 'languageId' in q)
+    expect(fileRequest?.languageId).toBe('typescript')
   })
 
   it('rejects an empty provider id (LSP_INVALID_PROVIDER)', async () => {
@@ -149,7 +155,39 @@ describe('Lsp registration', () => {
     lsp.registerProvider(ts)
     lsp.registerProvider(py)
     await expect(lsp.query(query('a.py'))).resolves.toEqual({ kind: 'locations', locations: [], resolvedWorkspaceUri: 'file:///ws' })
+
     await expect(lsp.query(query('a.ts', 'hover'))).resolves.toEqual(hover)
+  })
+  it('queries every workspace-symbol provider and aggregates successful results', async () => {
+    const { lsp } = await mountLsp()
+    const first: LspQueryResult = {
+      kind: 'symbols',
+      symbols: [{ name: 'Thing', kind: 5, location: { uri: 'file:///a.ts', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } } }],
+      resolvedWorkspaceUri: 'file:///ws',
+    }
+    const second: LspQueryResult = {
+      kind: 'symbols',
+      symbols: [{ name: 'Other', kind: 12, location: { uri: 'file:///b.py', range: { start: { line: 1, character: 2 }, end: { line: 1, character: 3 } } } }],
+      resolvedWorkspaceUri: 'file:///ws',
+    }
+    const a = makeProvider('a', { '.ts': 'typescript' }, first, true)
+    const b = makeProvider('b', { '.py': 'python' }, second, true)
+    lsp.registerProvider(a)
+    lsp.registerProvider(b)
+    await expect(lsp.query({ operation: 'workspaceSymbol', query: 'Thing', workspaceRoot: '/ws' })).resolves.toEqual({
+      kind: 'symbols',
+      symbols: [...(first.kind === 'symbols' ? first.symbols : []), ...(second.kind === 'symbols' ? second.symbols : [])],
+      resolvedWorkspaceUri: 'file:///ws',
+    })
+    expect(a.seen[0]).toEqual({ operation: 'workspaceSymbol', query: 'Thing', workspaceRoot: '/ws' })
+    expect(b.seen[0]).toEqual({ operation: 'workspaceSymbol', query: 'Thing', workspaceRoot: '/ws' })
+  })
+
+  it('fails workspace search when no provider advertises support', async () => {
+    const { lsp } = await mountLsp()
+    lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
+    await expect(lsp.query({ operation: 'workspaceSymbol', query: 'Thing', workspaceRoot: '/ws' }))
+      .rejects.toThrow(expect.objectContaining({ code: 'LSP_UNAVAILABLE' }))
   })
 
   it('forwards the abort signal verbatim to the provider', async () => {

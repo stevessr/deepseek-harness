@@ -1143,7 +1143,7 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
 
 ### `lsp`
 
-查询语言服务器，以精确导航代码。operation 可取 goToDefinition、findReferences、goToImplementation 或 hover。line 和 character 是从 1 开始的 UTF-16 光标坐标。findReferences 包含声明。
+查询语言服务器，以精确导航代码或搜索工作区符号。operation 可取 goToDefinition、findReferences、goToImplementation、hover 或 workspaceSymbol。导航操作需要从 1 开始的 UTF-16 file_path、line 和 character；workspaceSymbol 只需要 query。findReferences 包含声明。
 
 ```json
 {
@@ -1151,32 +1151,34 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
   "properties": {
     "operation": {
       "type": "string",
-      "description": "goToDefinition, findReferences, goToImplementation, or hover.",
+      "description": "goToDefinition, findReferences, goToImplementation, hover, or workspaceSymbol.",
       "enum": [
         "goToDefinition",
         "findReferences",
         "goToImplementation",
-        "hover"
+        "hover",
+        "workspaceSymbol"
       ]
     },
     "file_path": {
       "type": "string",
-      "description": "The source file to query, relative to the workspace or absolute."
+      "description": "The source file for navigation, relative to the workspace or absolute; omit for workspaceSymbol."
     },
     "line": {
       "type": "number",
-      "description": "One-based line of the cursor."
+      "description": "One-based line of the navigation cursor; omit for workspaceSymbol."
     },
     "character": {
       "type": "number",
-      "description": "One-based UTF-16 column of the cursor."
+      "description": "One-based UTF-16 column of the navigation cursor; omit for workspaceSymbol."
+    },
+    "query": {
+      "type": "string",
+      "description": "Non-empty symbol query for workspaceSymbol; omit for navigation."
     }
   },
   "required": [
-    "operation",
-    "file_path",
-    "line",
-    "character"
+    "operation"
   ]
 }
 ```

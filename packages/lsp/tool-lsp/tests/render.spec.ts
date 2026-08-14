@@ -5,13 +5,14 @@ import {
   DEFAULT_MAX_LOCATIONS,
   DEFAULT_MAX_RESULT_CHARS,
   formatHover,
+  formatSymbols,
   formatLocations,
   LSP_OPERATIONS,
   parseLspArgs,
   presentLspCall,
   renderUri,
 } from '@deepseek-ai/dsh-tool-lsp'
-import type { LspLocation } from '@deepseek-ai/dsh-lsp'
+import type { LspLocation, LspSymbol } from '@deepseek-ai/dsh-lsp'
 
 const WS = resolve('/home/u/proj')
 const WS_URI = pathToFileURL(WS).href
@@ -21,11 +22,14 @@ function loc(uri: string, line: number, character = 0): LspLocation {
 }
 
 describe('parseLspArgs', () => {
-  it('accepts the four operations and converts one-based to zero-based', () => {
+  it('accepts all operations and converts navigation coordinates to zero-based', () => {
     for (const operation of LSP_OPERATIONS) {
-      const input = parseLspArgs({ operation, file_path: 'a.ts', line: 3, character: 5 })
+      const input = operation === 'workspaceSymbol'
+        ? parseLspArgs({ operation, query: 'Thing' })
+        : parseLspArgs({ operation, file_path: 'a.ts', line: 3, character: 5 })
       expect(input.operation).toBe(operation)
-      expect(input.position).toEqual({ line: 2, character: 4 })
+      if (input.operation === 'workspaceSymbol') expect(input.query).toBe('Thing')
+      else expect(input.position).toEqual({ line: 2, character: 4 })
     }
   })
 
@@ -135,8 +139,22 @@ describe('formatLocations', () => {
   it('caps the complete location text even when one URI is enormous', () => {
     const maxResultChars = 80
     const text = formatLocations([loc(`custom:${'x'.repeat(1_000_000)}`, 0)], WS_URI, 1, maxResultChars)
+
     expect(text).toHaveLength(maxResultChars)
     expect(text).toContain('locations truncated')
+  })
+})
+describe('formatSymbols', () => {
+  it('renders symbol names, kinds, containers, and locations', () => {
+    const symbols: LspSymbol[] = [{ name: 'Thing', kind: 5, containerName: 'Namespace', location: loc(pathToFileURL(join(WS, 'a.ts')).href, 1, 2) }]
+    expect(formatSymbols(symbols, WS_URI, DEFAULT_MAX_LOCATIONS, DEFAULT_MAX_RESULT_CHARS))
+      .toBe('Thing (kind 5) in Namespace — a.ts:2:3')
+  })
+
+  it('renders no symbols and omission markers', () => {
+    expect(formatSymbols([], WS_URI, DEFAULT_MAX_LOCATIONS, DEFAULT_MAX_RESULT_CHARS)).toBe('No symbols.')
+    const symbols = Array.from({ length: 2 }, (_, index) => ({ name: `S${index}`, kind: 5, location: loc(WS_URI, index) }))
+    expect(formatSymbols(symbols, WS_URI, 1, DEFAULT_MAX_RESULT_CHARS)).toContain('1 more symbol omitted (limit 1).')
   })
 })
 

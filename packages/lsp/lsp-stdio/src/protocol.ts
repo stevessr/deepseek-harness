@@ -31,6 +31,14 @@ export interface WireLocationLink {
   readonly targetRange?: WireRange
 }
 
+/** A workspace-symbol location entry (`SymbolInformation.location`). */
+export interface WireSymbolInformation {
+  readonly name: string
+  readonly kind: number
+  readonly location: WireLocation | WireLocationLink
+  readonly containerName?: string
+}
+
 /** A `MarkupContent` hover body (`markdown` or `plaintext`). */
 export interface WireMarkupContent {
   readonly kind: 'markdown' | 'plaintext'
@@ -71,6 +79,7 @@ export interface WireServerCapabilities {
   readonly definitionProvider?: WireProviderCapability
   readonly referencesProvider?: WireProviderCapability
   readonly implementationProvider?: WireProviderCapability
+  readonly workspaceSymbolProvider?: WireProviderCapability
   readonly hoverProvider?: WireProviderCapability
 }
 

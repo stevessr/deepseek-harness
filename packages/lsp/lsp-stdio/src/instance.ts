@@ -23,6 +23,7 @@ import {
   negotiatePositionEncoding,
   normalizeHover,
   normalizeLocations,
+  normalizeSymbols,
   requestMethod,
   supportsOperation,
   supportsTransientOpen,
@@ -86,11 +87,11 @@ export class LspInstance {
   /**
    * Run one query through the serialized queue.
    * @param request - the resolved provider query.
-   * @param source - the pre-validated, already-read host source (the provider reads before spawning).
+   * @param source - the pre-validated, already-read host source for navigation; omitted for workspaceSymbol.
    * @param signal - optional cancellation for this query's full lifecycle.
    * @returns the normalized result.
    */
-  query(request: LspProviderQuery, source: HostSource, signal?: AbortSignal): Promise<LspQueryResult> {
+  query(request: LspProviderQuery, source?: HostSource, signal?: AbortSignal): Promise<LspQueryResult> {
     // Serialize behind prior work, but observe abort DURING the queue wait too: if an earlier query
     // hangs (e.g. a signal-less service caller), a later tool's timeout must still be able to give up
     // rather than block on the shared tail forever.
@@ -124,7 +125,7 @@ export class LspInstance {
     await this.connection.notify('initialized', {})
   }
 
-  private async runQuery(request: LspProviderQuery, source: HostSource, signal?: AbortSignal): Promise<LspQueryResult> {
+  private async runQuery(request: LspProviderQuery, source: HostSource | undefined, signal?: AbortSignal): Promise<LspQueryResult> {
     if (this.disposed) throw new LspError('LSP instance was disposed', 'LSP_DISPOSED')
     /* v8 ignore next -- the abortable queue wait rejects a pre-aborted signal before runQuery; this is a belt-and-suspenders guard. */
     if (signal?.aborted) throw abortError(signal)
@@ -146,9 +147,14 @@ export class LspInstance {
     if (!supportsOperation(capabilities, request.operation)) {
       throw new LspError(`server does not support ${request.operation}`, 'LSP_UNSUPPORTED_OPERATION')
     }
+    if (request.operation === 'workspaceSymbol') {
+      const payload = await this.sendRequest(request, undefined, signal)
+      return this.normalize(request.operation, payload)
+    }
     if (!supportsTransientOpen(capabilities.textDocumentSync)) {
       throw new LspError('server does not support the transient textDocument/didOpen this host requires', 'LSP_UNSUPPORTED_OPERATION')
     }
+    if (source === undefined) throw new Error('LSP navigation query did not include a source')
 
     const uri = source.fileUrl
     let opened = false
@@ -166,7 +172,7 @@ export class LspInstance {
         throw error
       }
       opened = true
-      const payload = await this.sendRequest(request.operation, uri, request.position, signal)
+      const payload = await this.sendRequest(request, uri, signal)
       return this.normalize(request.operation, payload)
     } finally {
       // A disposed or closed instance (e.g. an aborted request whose server ignored
@@ -190,20 +196,25 @@ export class LspInstance {
   }
 
   private async sendRequest(
-    operation: LspOperation,
-    uri: string,
-    position: LspProviderQuery['position'],
+    request: LspProviderQuery,
+    uri: string | undefined,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const params = {
-      textDocument: { uri },
-      position: { line: position.line, character: position.character },
-      // findReferences always includes declarations: the caller gets no flag and impact analysis
-      // never omits the defining site.
-      ...(operation === 'findReferences' ? { context: { includeDeclaration: true } } : {}),
+    let params: unknown
+    if (request.operation === 'workspaceSymbol') {
+      params = { query: request.query }
+    } else {
+      if (uri === undefined) throw new Error('LSP navigation request did not include a URI')
+      params = {
+        textDocument: { uri },
+        position: { line: request.position.line, character: request.position.character },
+        // findReferences always includes declarations: the caller gets no flag and impact analysis
+        // never omits the defining site.
+        ...(request.operation === 'findReferences' ? { context: { includeDeclaration: true } } : {}),
+      }
     }
     const requestId = this.connection.peekNextId()
-    const send = this.connection.request(requestMethod(operation), params)
+    const send = this.connection.request(requestMethod(request.operation), params)
     if (signal === undefined) return send
     return this.raceAbort(send, requestId, signal)
   }
@@ -246,6 +257,9 @@ export class LspInstance {
     }
     // The filesystem provider owns URI syntax for the execution platform, which may differ from the
     // harness host. Preserve that coordinate through rendering instead of reparsing `spec.cwd` there.
+    if (operation === 'workspaceSymbol') {
+      return { kind: 'symbols', symbols: normalizeSymbols(payload), resolvedWorkspaceUri: this.spec.workspaceUri }
+    }
     return { kind: 'locations', locations: normalizeLocations(payload), resolvedWorkspaceUri: this.spec.workspaceUri }
   }
 

@@ -66,7 +66,10 @@ async function mount(
   return ctx
 }
 
-function query(operation: LspQueryRequest['operation'], filePath = 'a.ts'): LspQueryRequest {
+type NavigationOperation = Exclude<LspQueryRequest['operation'], 'workspaceSymbol'>
+type NavigationQuery = Extract<LspQueryRequest, { readonly filePath: string }>
+
+function query(operation: NavigationOperation, filePath = 'a.ts'): NavigationQuery {
   return { operation, filePath, position: { line: 0, character: 6 }, workspaceRoot: ws }
 }
 

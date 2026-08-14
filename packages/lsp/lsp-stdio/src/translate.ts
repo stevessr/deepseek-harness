@@ -10,6 +10,7 @@ import type {
   LspLocation,
   LspOperation,
   LspRange,
+  LspSymbol,
 } from '@deepseek-ai/dsh-lsp'
 import { LspError } from '@deepseek-ai/dsh-lsp'
 import { assertNever } from '@deepseek-ai/dsh-llm'
@@ -19,8 +20,9 @@ import type {
   WireLocationLink,
   WireMarkedString,
   WireProviderCapability,
-  WireRange,
   WireServerCapabilities,
+  WireSymbolInformation,
+  WireRange,
   WireTextDocumentSyncKind,
 } from './protocol.ts'
 
@@ -35,6 +37,7 @@ export function requestMethod(operation: LspOperation): string {
     case 'findReferences': return 'textDocument/references'
     case 'goToImplementation': return 'textDocument/implementation'
     case 'hover': return 'textDocument/hover'
+    case 'workspaceSymbol': return 'workspace/symbol'
     /* v8 ignore next -- exhaustive over the closed LspOperation union; unreachable. */
     default: return assertNever(operation, 'requestMethod')
   }
@@ -47,6 +50,7 @@ function capabilityValue(capabilities: WireServerCapabilities, operation: LspOpe
     case 'findReferences': return capabilities.referencesProvider
     case 'goToImplementation': return capabilities.implementationProvider
     case 'hover': return capabilities.hoverProvider
+    case 'workspaceSymbol': return capabilities.workspaceSymbolProvider
     /* v8 ignore next -- exhaustive over the closed LspOperation union; unreachable. */
     default: return assertNever(operation, 'capabilityValue')
   }
@@ -164,6 +168,52 @@ export function normalizeLocations(payload: unknown): LspLocation[] {
     }
   }
   return locations
+}
+
+/**
+ * Normalize `workspace/symbol` SymbolInformation entries into the seam's symbol result.
+ * @param payload - raw JSON-RPC result returned by the language server.
+ * @returns validated symbols in server order.
+ */
+export function normalizeSymbols(payload: unknown): LspSymbol[] {
+  if (payload === null) return []
+  if (!Array.isArray(payload)) throw malformedResponse('LSP workspace symbol result was not an array')
+  return payload.map((value, index) => {
+    if (value === null || typeof value !== 'object') {
+      throw malformedResponse(`LSP workspace symbol result entry ${index} was not an object`)
+    }
+    const symbol = value as unknown as WireSymbolInformation
+    if (typeof symbol.name !== 'string' || symbol.name.length === 0) {
+      throw malformedResponse(`LSP workspace symbol result entry ${index} had no name`)
+    }
+    if (!Number.isInteger(symbol.kind) || symbol.kind < 1) {
+      throw malformedResponse(`LSP workspace symbol result entry ${index} had an invalid kind`)
+    }
+    if (symbol.containerName !== undefined && typeof symbol.containerName !== 'string') {
+      throw malformedResponse(`LSP workspace symbol result entry ${index} had an invalid containerName`)
+    }
+    return {
+      name: symbol.name,
+      kind: symbol.kind,
+      location: normalizeSymbolLocation(symbol.location, index),
+      ...symbol.containerName === undefined ? {} : { containerName: symbol.containerName },
+    }
+  })
+}
+
+/** Normalize one `Location` or `LocationLink` carried by a symbol entry. */
+function normalizeSymbolLocation(value: unknown, index: number): LspLocation {
+  if (value === null || typeof value !== 'object') {
+    throw malformedResponse(`LSP workspace symbol result entry ${index} had no location`)
+  }
+  const record = value as Record<string, unknown>
+  if (isLocationLink(record)) {
+    return { uri: record.targetUri as string, range: toRange(record.targetSelectionRange as WireRange) }
+  }
+  if (isLocation(record)) {
+    return { uri: record.uri as string, range: toRange(record.range as WireRange) }
+  }
+  throw malformedResponse(`LSP workspace symbol result entry ${index} had a malformed location`)
 }
 
 /** Render one `MarkedString` (string form verbatim; object form as a language-tagged fenced block). */

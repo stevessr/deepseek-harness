@@ -62,12 +62,14 @@ function makeInstance(
   return instance
 }
 
-function query(operation: LspProviderQuery['operation'] = 'goToDefinition'): LspProviderQuery {
+type NavigationOperation = Exclude<LspProviderQuery['operation'], 'workspaceSymbol'>
+
+function query(operation: NavigationOperation = 'goToDefinition'): LspProviderQuery {
   return { operation, filePath: 'a.ts', position: { line: 0, character: 6 }, workspaceRoot: ws, languageId: 'typescript' }
 }
 
 /** Run a query against an instance, reading the source first the way the provider does. */
-async function run(instance: LspInstance, operation: LspProviderQuery['operation'] = 'goToDefinition', signal?: AbortSignal): Promise<LspQueryResult> {
+async function run(instance: LspInstance, operation: NavigationOperation = 'goToDefinition', signal?: AbortSignal): Promise<LspQueryResult> {
   const workspace = {
     target: await fs.resolve(ws),
     canonicalPath: ws,

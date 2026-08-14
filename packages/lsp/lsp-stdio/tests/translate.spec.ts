@@ -3,6 +3,7 @@ import {
   negotiatePositionEncoding,
   normalizeHover,
   normalizeLocations,
+  normalizeSymbols,
   requestMethod,
   supportsOperation,
   supportsTransientOpen,
@@ -15,8 +16,33 @@ describe('requestMethod', () => {
   it('maps each operation to its textDocument request', () => {
     expect(requestMethod('goToDefinition')).toBe('textDocument/definition')
     expect(requestMethod('findReferences')).toBe('textDocument/references')
-    expect(requestMethod('goToImplementation')).toBe('textDocument/implementation')
     expect(requestMethod('hover')).toBe('textDocument/hover')
+    expect(requestMethod('goToImplementation')).toBe('textDocument/implementation')
+    expect(requestMethod('workspaceSymbol')).toBe('workspace/symbol')
+  })
+})
+
+describe('workspace symbols', () => {
+  it('maps SymbolInformation locations and optional containers', () => {
+    expect(normalizeSymbols([{
+      name: 'Thing',
+      kind: 5,
+      containerName: 'Namespace',
+      location: { uri: 'file:///a.ts', range: RANGE },
+    }, {
+      name: 'Other',
+      kind: 12,
+      location: { targetUri: 'file:///b.ts', targetRange: RANGE, targetSelectionRange: RANGE },
+    }])).toEqual([
+      { name: 'Thing', kind: 5, containerName: 'Namespace', location: { uri: 'file:///a.ts', range: RANGE } },
+      { name: 'Other', kind: 12, location: { uri: 'file:///b.ts', range: RANGE } },
+    ])
+  })
+
+  it('returns an empty list for null and rejects malformed entries', () => {
+    expect(normalizeSymbols(null)).toEqual([])
+    expect(() => normalizeSymbols([{ name: 'x', kind: 1, location: {} }])).toThrow(expect.objectContaining({ code: 'LSP_MALFORMED_RESPONSE' }))
+    expect(() => normalizeSymbols([{ name: '', kind: 1, location: { uri: 'file:///a', range: RANGE } }])).toThrow(/no name/)
   })
 })
 

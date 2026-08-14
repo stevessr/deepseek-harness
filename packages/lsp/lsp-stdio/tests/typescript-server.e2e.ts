@@ -73,7 +73,12 @@ afterAll(async () => {
 })
 
 /** One-based helper mirroring the model contract, converted to the seam's zero-based position. */
-function at(operation: LspQueryRequest['operation'], line1: number, char1: number, filePath = 'shapes.ts'): LspQueryRequest {
+function at(
+  operation: Exclude<LspQueryRequest['operation'], 'workspaceSymbol'>,
+  line1: number,
+  char1: number,
+  filePath = 'shapes.ts',
+): LspQueryRequest {
   return { operation, filePath, position: { line: line1 - 1, character: char1 - 1 }, workspaceRoot: ws }
 }
 

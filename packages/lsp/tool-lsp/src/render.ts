@@ -7,65 +7,80 @@
  */
 
 import type { GenericCallView } from '@deepseek-ai/dsh-tools'
-import type { LspHover, LspLocation, LspOperation, LspPosition } from '@deepseek-ai/dsh-lsp'
+import type { LspHover, LspLocation, LspOperation, LspPosition, LspSymbol } from '@deepseek-ai/dsh-lsp'
 import { posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** The four operations the tool exposes, as a runtime tuple for schema enum + validation. */
-export const LSP_OPERATIONS: readonly LspOperation[] = ['goToDefinition', 'findReferences', 'goToImplementation', 'hover']
-
+/** The five operations the tool exposes, as a runtime tuple for schema enum + validation. */
+export const LSP_OPERATIONS: readonly LspOperation[] = ['goToDefinition', 'findReferences', 'goToImplementation', 'hover', 'workspaceSymbol']
 /** Default cap on rendered locations before an omission marker is appended. */
 export const DEFAULT_MAX_LOCATIONS = 100
 
 /** Default cap on the complete rendered tool result, including truncation metadata. */
 export const DEFAULT_MAX_RESULT_CHARS = 16_000
 
-/** Validated `lsp` arguments after coordinate checks. */
-export interface LspToolInput {
-  readonly operation: LspOperation
+/** Validated navigation arguments after coordinate checks. */
+export interface LspNavigationInput {
+  readonly operation: 'goToDefinition' | 'findReferences' | 'goToImplementation' | 'hover'
   readonly filePath: string
   /** Zero-based UTF-16 position converted from the one-based model coordinates. */
   readonly position: LspPosition
 }
 
+/** Validated workspace-symbol arguments. */
+export interface LspWorkspaceSymbolInput {
+  readonly operation: 'workspaceSymbol'
+  readonly query: string
+}
+
+/** Validated `lsp` arguments after operation-specific checks. */
+export type LspToolInput = LspNavigationInput | LspWorkspaceSymbolInput
+
 /** The raw, schema-typed argument shape. */
 export interface LspToolArgs {
   readonly operation: string
-  readonly file_path: string
-  readonly line: number
-  readonly character: number
+  readonly file_path?: string
+  readonly line?: number
+  readonly character?: number
+  readonly query?: string
 }
-
 /**
- * Validate and convert model arguments: `operation` must be one of the four; `line`/`character` are
- * positive one-based integers converted to the seam's zero-based position.
+ * Validate and convert model arguments. Navigation operations require a file
+ * and one-based cursor; workspaceSymbol requires a non-empty query instead.
  * @param args - the schema-validated raw arguments.
- * @returns the validated input with a zero-based position.
- * @throws Error when the operation is unknown or a coordinate is not a positive integer.
+ * @returns the operation-specific validated input.
+ * @throws Error when the operation or its required arguments are invalid.
  */
 export function parseLspArgs(args: LspToolArgs): LspToolInput {
   if (!isOperation(args.operation)) {
     throw new Error(`operation must be one of ${LSP_OPERATIONS.join(', ')}`)
   }
-  if (args.file_path.trim().length === 0) throw new Error('file_path must be a non-empty string')
+  if (args.operation === 'workspaceSymbol') {
+    if (args.query === undefined || args.query.trim().length === 0) {
+      throw new Error('query must be a non-empty string for workspaceSymbol')
+    }
+    return { operation: 'workspaceSymbol', query: args.query }
+  }
+  if (args.file_path === undefined || args.file_path.trim().length === 0) {
+    throw new Error('file_path must be a non-empty string')
+  }
   const line = oneBased(args.line, 'line')
   const character = oneBased(args.character, 'character')
   return {
     operation: args.operation,
     filePath: args.file_path,
-    // The model counts from 1; the seam (and protocol) count from 0.
     position: { line: line - 1, character: character - 1 },
   }
 }
 
-/** Whether a string is one of the four operations. */
+/** Whether a string is one of the five operations. */
 function isOperation(value: string): value is LspOperation {
   return (LSP_OPERATIONS as readonly string[]).includes(value)
 }
 
 /** Validate a one-based coordinate is a positive integer. */
-function oneBased(value: number, name: string): number {
-  if (!Number.isInteger(value) || value < 1) {
+function oneBased(value: number | undefined, name: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     throw new Error(`${name} must be a positive integer (one-based)`)
   }
   return value
@@ -106,6 +121,34 @@ export function formatLocations(
     lines.push(`… ${omitted} more location${omitted === 1 ? '' : 's'} omitted (limit ${maxLocations}).`)
   }
   return boundResult(lines.join('\n'), maxResultChars, 'locations')
+}
+
+/**
+ * Render workspace symbols with their kind and source location.
+ * @param symbols - normalized symbols in provider result order.
+ * @param workspaceUri - canonical workspace URI used to relativize file locations.
+ * @param maxLocations - maximum symbols included before an omission marker.
+ * @param maxResultChars - complete rendered-text cap, including truncation metadata.
+ * @returns bounded model-facing symbol text.
+ */
+export function formatSymbols(
+  symbols: readonly LspSymbol[],
+  workspaceUri: string,
+  maxLocations: number,
+  maxResultChars: number,
+): string {
+  if (symbols.length === 0) return boundResult('No symbols.', maxResultChars, 'symbols')
+  const shown = symbols.slice(0, maxLocations)
+  const lines = shown.map((symbol) => {
+    const path = renderUri(symbol.location.uri, workspaceUri)
+    const line = symbol.location.range.start.line + 1
+    const character = symbol.location.range.start.character + 1
+    const container = symbol.containerName === undefined ? '' : ` in ${symbol.containerName}`
+    return `${symbol.name} (kind ${symbol.kind})${container} — ${path}:${line}:${character}`
+  })
+  const omitted = symbols.length - shown.length
+  if (omitted > 0) lines.push(`… ${omitted} more symbol${omitted === 1 ? '' : 's'} omitted (limit ${maxLocations}).`)
+  return boundResult(lines.join('\n'), maxResultChars, 'symbols')
 }
 
 /**
@@ -175,17 +218,24 @@ function filePath(url: URL, windows: boolean): string | undefined {
 }
 
 /**
- * UI presentation for a pending `lsp` call. Uses a generic search card; the title carries the
- * operation and one-based cursor, and `locations` focuses the queried line. The shared location
- * shape has no character, so the title preserves the column.
+ * UI presentation for a pending `lsp` call. Cursor operations focus the
+ * queried line; workspaceSymbol previews the search text without inventing a
+ * file or coordinate.
  * @param args - the raw tool arguments.
  * @returns the generic call view.
  */
 export function presentLspCall(args: LspToolArgs): GenericCallView {
+  if (args.operation === 'workspaceSymbol') {
+    return {
+      card: 'generic',
+      kind: 'search',
+      title: `LSP workspaceSymbol ${args.query ?? ''}`,
+    }
+  }
   return {
     card: 'generic',
     kind: 'search',
-    title: `LSP ${args.operation} ${args.file_path}:${args.line}:${args.character}`,
-    locations: [{ path: args.file_path, line: args.line }],
+    title: `LSP ${args.operation} ${args.file_path ?? ''}:${args.line ?? ''}:${args.character ?? ''}`,
+    locations: args.file_path === undefined ? [] : [{ path: args.file_path, ...args.line === undefined ? {} : { line: args.line } }],
   }
 }

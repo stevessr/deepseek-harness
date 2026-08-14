@@ -1417,6 +1417,11 @@
     },
     {
       "doc": "docs/subsystems/lsp.md",
+      "symbol": "LspSymbol",
+      "source": "packages/lsp/lsp/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/lsp.md",
       "symbol": "LspHover",
       "source": "packages/lsp/lsp/src/types.ts"
     },

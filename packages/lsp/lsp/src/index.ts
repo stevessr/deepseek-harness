@@ -19,6 +19,7 @@ import type {
   LspQueryRequest,
   LspQueryResult,
   LspService,
+  LspSymbol,
 } from './types.ts'
 
 export { LspProviderId } from './brand.ts'
@@ -33,6 +34,7 @@ export type {
   LspQueryResult,
   LspRange,
   LspService,
+  LspSymbol,
 } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -82,7 +84,7 @@ interface Route {
 export class Lsp extends Service implements LspService {
   private readonly providerIds = new Set<LspProviderId>()
   private readonly routes = new Map<string, Route>()
-
+  private readonly workspaceProviders = new Set<LspProvider>()
   constructor(ctx: Context) {
     super(ctx, 'lsp')
   }
@@ -130,9 +132,11 @@ export class Lsp extends Service implements LspService {
     const dispose = this.ctx.effect(function* (this: Lsp) {
       this.providerIds.add(id)
       for (const [ext, route] of pending) this.routes.set(ext, route)
+      if (provider.supportsWorkspaceSymbol === true) this.workspaceProviders.add(provider)
       yield () => {
         this.providerIds.delete(id)
         for (const ext of pending.keys()) this.routes.delete(ext)
+        this.workspaceProviders.delete(provider)
       }
     }.bind(this), 'lsp.registerProvider()')
     // ctx.effect's disposer returns Promise<void>; our disposer API is synchronous
@@ -141,6 +145,31 @@ export class Lsp extends Service implements LspService {
   }
 
   async query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult> {
+    if (request.operation === 'workspaceSymbol') {
+      const providers = [...this.workspaceProviders]
+      if (providers.length === 0) {
+        throw new LspError('no LSP provider supports workspace symbol search', 'LSP_UNAVAILABLE')
+      }
+      const results = await Promise.allSettled(providers.map(provider => provider.query(request, signal)))
+      const symbols: LspSymbol[] = []
+      let resolvedWorkspaceUri: string | undefined
+      let firstError: unknown
+      let fulfilled = false
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          fulfilled = true
+          if (result.value.kind !== 'symbols') {
+            throw new LspError('workspace symbol provider returned a non-symbol result', 'LSP_MALFORMED_RESPONSE')
+          }
+          resolvedWorkspaceUri ??= result.value.resolvedWorkspaceUri
+          symbols.push(...result.value.symbols)
+        } else if (firstError === undefined) {
+          firstError = result.reason
+        }
+      }
+      if (!fulfilled) throw firstError
+      return { kind: 'symbols', symbols, resolvedWorkspaceUri: resolvedWorkspaceUri ?? '' }
+    }
     const route = this.routes.get(finalExtension(request.filePath))
     if (route === undefined) {
       throw new LspError(`no LSP provider handles "${request.filePath}"`, 'LSP_UNAVAILABLE')

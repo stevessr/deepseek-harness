@@ -1139,7 +1139,7 @@ Registered only inside live root Agent scopes created after the opt-in Schedule 
 
 ### `lsp`
 
-Query a language server for precise code navigation. operation is one of goToDefinition, findReferences, goToImplementation, hover. line and character are one-based UTF-16 cursor coordinates. findReferences includes the declaration.
+Query a language server for precise navigation or workspace symbol search. operation is one of goToDefinition, findReferences, goToImplementation, hover, workspaceSymbol. Navigation operations require one-based UTF-16 file_path, line, and character; workspaceSymbol requires query only. findReferences includes the declaration.
 
 ```json
 {
@@ -1147,32 +1147,34 @@ Query a language server for precise code navigation. operation is one of goToDef
   "properties": {
     "operation": {
       "type": "string",
-      "description": "goToDefinition, findReferences, goToImplementation, or hover.",
+      "description": "goToDefinition, findReferences, goToImplementation, hover, or workspaceSymbol.",
       "enum": [
         "goToDefinition",
         "findReferences",
         "goToImplementation",
-        "hover"
+        "hover",
+        "workspaceSymbol"
       ]
     },
     "file_path": {
       "type": "string",
-      "description": "The source file to query, relative to the workspace or absolute."
+      "description": "The source file for navigation, relative to the workspace or absolute; omit for workspaceSymbol."
     },
     "line": {
       "type": "number",
-      "description": "One-based line of the cursor."
+      "description": "One-based line of the navigation cursor; omit for workspaceSymbol."
     },
     "character": {
       "type": "number",
-      "description": "One-based UTF-16 column of the cursor."
+      "description": "One-based UTF-16 column of the navigation cursor; omit for workspaceSymbol."
+    },
+    "query": {
+      "type": "string",
+      "description": "Non-empty symbol query for workspaceSymbol; omit for navigation."
     }
   },
   "required": [
-    "operation",
-    "file_path",
-    "line",
-    "character"
+    "operation"
   ]
 }
 ```

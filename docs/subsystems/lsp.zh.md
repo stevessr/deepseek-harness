@@ -1,4 +1,4 @@
-# LSP 导航
+# LSP 导航与工作区搜索
 
 [English](lsp.md) | 中文
 
@@ -8,15 +8,14 @@ LSP seam 是一个[能力 seam](../../.agents/notes/implemented/architecture/202
 
 ## 操作与坐标
 
-seam 与模型恰好公开 4 项语义查询；该联合是闭合的，因此新增一项查询会通过编译强制要求同步修改 seam、提供方和工具。位置与范围采用从零开始的 UTF-16 坐标，与协议一致；面向模型的工具采用从 1 开始的光标约定，并在输入和输出时进行转换。
+seam 与模型公开 5 项语义查询；该联合是闭合的，因此新增一项查询会通过编译强制要求同步修改 seam、提供方和工具。位置与范围采用从零开始的 UTF-16 坐标，与协议一致；面向模型的工具采用从 1 开始的光标约定，并在输入和输出时进行转换。`workspaceSymbol` 按查询字符串搜索提供方索引的工作区，不需要文件或光标。
 
 ```ts type-equiv
 /**
- * The four semantic queries the seam and model expose. A closed union: adding an operation is a
- * compile-enforced change across the seam, providers, and the tool. Symbols and call hierarchy are
- * not operations here; they need different schemas.
+ * The semantic queries the seam and model expose. A closed union: adding an
+ * operation is a compile-enforced change across the seam, providers, and tool.
  */
-type LspOperation = 'goToDefinition' | 'findReferences' | 'goToImplementation' | 'hover'
+type LspOperation = 'goToDefinition' | 'findReferences' | 'goToImplementation' | 'hover' | 'workspaceSymbol'
 ```
 
 ```ts type-equiv
@@ -39,41 +38,43 @@ interface LspRange {
 
 ## 请求
 
-每个字段都是必填项：`workspaceRoot` 由调用方提供，`languageId` 来自提供方注册而非请求，超时与结果上限由消费方决定。因此没有字段需要由实现提供默认值，也不存在 `resolve()` 步骤。提供方收到调用方请求和派生的 `languageId`；后者只用于同步瞬态文档，从不参与选择。
+导航请求携带 `filePath` 和从零开始的光标；工作区符号请求携带非空 `query`，并刻意不包含文件或光标。每个请求都携带 `workspaceRoot`；`languageId` 只由提供方为导航瞬态文档派生。超时与结果上限由消费方决定，因此实现不需要为字段提供默认值。
 
 ```ts type-equiv
 /**
- * A caller's normalized query. Every field is required: `workspaceRoot` is caller-supplied,
- * `languageId` comes from the provider registration (not here), and consumers own timeouts and
- * result limits — so no field needs implementation defaulting and there is no `resolve()` step.
+ * A caller's normalized query. Navigation requests carry a source position;
+ * workspace-symbol requests carry a search string and intentionally have no
+ * file or cursor because the server searches its indexed workspace.
  */
-interface LspQueryRequest {
-  /** Which semantic query to run. */
-  readonly operation: LspOperation
-  /** The source file to query (relative to `workspaceRoot` or absolute; the provider canonicalizes). */
-  readonly filePath: string
-  /** The zero-based UTF-16 cursor position to query at. */
-  readonly position: LspPosition
-  /** The workspace root the provider resolves against and indexes; required, never defaulted. */
-  readonly workspaceRoot: string
-}
+type LspQueryRequest =
+  | {
+    readonly operation: 'goToDefinition' | 'findReferences' | 'goToImplementation' | 'hover'
+    /** The source file to query (relative to `workspaceRoot` or absolute). */
+    readonly filePath: string
+    /** The zero-based UTF-16 cursor position to query at. */
+    readonly position: LspPosition
+    /** The workspace root the provider resolves against and indexes. */
+    readonly workspaceRoot: string
+  }
+  | {
+    readonly operation: 'workspaceSymbol'
+    /** The non-empty workspace symbol query. */
+    readonly query: string
+    /** The workspace root the provider resolves against and indexes. */
+    readonly workspaceRoot: string
+  }
 ```
 
 ```ts type-equiv
-/**
- * A request as a provider receives it: the caller's {@link LspQueryRequest} plus the `languageId`
- * the seam derived from the provider's extension mapping. The language id only synchronizes the
- * transient document; it does not participate in selection.
- */
-interface LspProviderQuery extends LspQueryRequest {
-  /** The LSP language id for `filePath`, from this provider's extension mapping. */
-  readonly languageId: string
-}
+/** A request as a provider receives it: navigation carries a language id; workspace search does not. */
+type LspProviderQuery =
+  | (Extract<LspQueryRequest, { readonly filePath: string }> & { readonly languageId: string })
+  | Extract<LspQueryRequest, { readonly operation: 'workspaceSymbol' }>
 ```
 
 ## 结果
 
-这是一个闭合的可辨识联合：导航操作规范化为 `locations`，`hover` 规范化为内容或 `null`。消费方使用 `switch` 对 `kind` 做穷尽处理，因此新增分支会使编译失败，直到完成处理。`findReferences` 始终包含声明；提供方在内部强制保证这一点，因此调用方没有对应 flag。`locations` 变体携带 `resolvedWorkspaceUri`，即提供方的规范工作区 `file:` URI。调用方相对化位置 URI 时应使用这一坐标，而不是对可能经过符号链接的请求根目录应用宿主平台路径规则。
+这是一个闭合的可辨识联合：导航操作规范化为 `locations`，工作区搜索规范化为 `symbols`，`hover` 规范化为内容或 `null`。消费方使用 `switch` 对 `kind` 做穷尽处理，因此新增分支会使编译失败，直到完成处理。带位置的变体携带 `resolvedWorkspaceUri`，即提供方的规范工作区 `file:` URI。调用方相对化位置 URI 时应使用这一坐标，而不是对可能经过符号链接的请求根目录应用宿主平台路径规则。
 
 ```ts type-equiv
 /** One resolved location: a document URI and the range within it. */
@@ -96,40 +97,52 @@ interface LspHover {
 ```
 
 ```ts type-equiv
-/**
- * The closed result union. Navigation operations (`goToDefinition`, `findReferences`,
- * `goToImplementation`) normalize to `locations`; `hover` normalizes to content or `null`.
- * Consumers `switch` on `kind` to exhaustiveness so a new arm breaks compilation until handled.
- *
- * The `locations` variant carries `resolvedWorkspaceUri`: the provider's canonical `file:` URI for
- * the request's workspace root. A caller that relativizes location URIs MUST use this, not parse the
- * request's possibly symlinked process path with host-platform rules; the execution platform may
- * differ from the caller's.
- */
-type LspQueryResult =
-  | { readonly kind: 'locations'; readonly locations: readonly LspLocation[]; readonly resolvedWorkspaceUri: string }
-  | { readonly kind: 'hover'; readonly hover: LspHover | null }
+/** One workspace symbol returned by `workspace/symbol`. */
+interface LspSymbol {
+  /** The symbol's display name. */
+  readonly name: string
+  /** The numeric LSP SymbolKind value. */
+  readonly kind: number
+  /** The symbol's document location. */
+  readonly location: LspLocation
+  /** Optional containing symbol or namespace. */
+  readonly containerName?: string
+}
 ```
-
-## 提供方与服务
-
-每个提供方拥有一个稳定的品牌化 `id`，以及一份互斥的、小写且以点开头的扩展名映射。`registerProvider` 会原子预留 id 和每个扩展名：注册无效或冲突时不发布任何内容；其 disposer 会释放所有保留项。每次查询独立选择提供方，且选择与顺序无关；没有匹配项时抛出 `LspError` `LSP_UNAVAILABLE`。该 seam 不公开协议类型、进程或文档控制，也不提供通用 JSON-RPC 逃生口。
 
 ```ts type-equiv
 /**
- * A language-server backend registered on `ctx.lsp`. Each provider owns a stable {@link
- * LspProviderId} and an extension-to-language-id map (lowercase, leading-dot keys).
- * `findReferences` always includes declarations — the provider enforces this internally; callers
- * get no flag.
+ * The closed result union. Navigation operations normalize to `locations`,
+ * workspace search normalizes to `symbols`, and `hover` normalizes to content
+ * or `null`.
+ */
+type LspQueryResult =
+  | { readonly kind: 'locations'; readonly locations: readonly LspLocation[]; readonly resolvedWorkspaceUri: string }
+  | { readonly kind: 'symbols'; readonly symbols: readonly LspSymbol[]; readonly resolvedWorkspaceUri: string }
+  | { readonly kind: 'hover'; readonly hover: LspHover | null }
+```
+
+
+## 提供方与服务
+
+每个提供方拥有稳定的品牌化 `id` 和互斥的、小写且以点开头的扩展名映射。声明 `supportsWorkspaceSymbol` 的提供方参与工作区符号搜索 fan-out；导航仍按扩展名选择提供方。`registerProvider` 原子预留 id 和每个扩展名，注册无效或冲突时不发布任何内容；其 disposer 释放所有保留项。没有可用提供方时抛出 `LSP_UNAVAILABLE`，格式错误的响应使用结构化 `LspError` 代码。
+
+```ts type-equiv
+/**
+ * A language-server backend registered on `ctx.lsp`. Each provider owns a stable {@link LspProviderId}
+ * and an extension-to-language-id map. Providers that advertise `supportsWorkspaceSymbol` participate
+ * in workspace-symbol fan-out; navigation providers are selected by their exclusive extensions.
  */
 interface LspProvider {
   /** Stable provider identity, reserved atomically with the extension mappings. */
   readonly id: LspProviderId
   /** Lowercase leading-dot extension → LSP language id (e.g. `{ '.ts': 'typescript' }`). */
   readonly extensionToLanguage: Readonly<Record<string, string>>
+  /** Whether this provider can answer `workspace/symbol`; capable providers are queried together. */
+  readonly supportsWorkspaceSymbol?: boolean
   /**
-   * Run one query. The seam has already selected this provider and derived `languageId`.
-   * @param request - the resolved provider query (caller request + derived language id).
+   * Run one query. Navigation requests include a derived `languageId`; workspace-symbol requests do not.
+   * @param request - the resolved provider query.
    * @param signal - optional cancellation; the provider stops its own work when it aborts.
    * @returns the normalized, closed-union result.
    */
@@ -140,7 +153,7 @@ interface LspProvider {
 ```ts type-equiv
 /**
  * The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query
- * execution; exposes exactly the four operations and no protocol escape hatch.
+ * execution; workspace-symbol requests fan out to capable providers, while navigation selects by extension.
  */
 interface LspService {
   /**
@@ -152,10 +165,9 @@ interface LspService {
    */
   registerProvider(provider: LspProvider): () => void
   /**
-   * Select a provider by the file's extension and run one query. Selection is per-query and
-   * order-independent; no match throws `LspError` `LSP_UNAVAILABLE`.
+   * Select by file extension for navigation, or fan out to every capable provider for workspace-symbol search.
    * @param request - the normalized query.
-   * @param signal - optional cancellation forwarded to the selected provider.
+   * @param signal - optional cancellation forwarded to providers.
    * @returns the normalized, closed-union result.
    */
   query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult>
@@ -176,7 +188,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.lsp` — `LspService`
 
-The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution; exposes exactly the four operations and no protocol escape hatch.
+The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution; workspace-symbol requests fan out to capable providers, while navigation selects by extension.
 
 ```ts cordis-catalog
 /**
@@ -189,14 +201,13 @@ The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and no
 registerProvider(provider: LspProvider): () => void
 
 /**
- * Select a provider by the file's extension and run one query. Selection is per-query and
- * order-independent; no match throws `LspError` `LSP_UNAVAILABLE`.
+ * Select by file extension for navigation, or fan out to every capable provider for workspace-symbol search.
  * @param request - the normalized query.
- * @param signal - optional cancellation forwarded to the selected provider.
+ * @param signal - optional cancellation forwarded to providers.
  * @returns the normalized, closed-union result.
  */
 query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult>
 ```
 
-Source: [`packages/lsp/lsp/src/types.ts:113`](../../packages/lsp/lsp/src/types.ts)
+Source: [`packages/lsp/lsp/src/types.ts:121`](../../packages/lsp/lsp/src/types.ts)
 <!-- END GENERATED cordis-surface -->
