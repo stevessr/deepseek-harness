@@ -96,6 +96,7 @@ describe('tool-str-replace-editor', () => {
     expect(properties).not.toHaveProperty('replace_all')
     expect(properties.insert_line?.type).toBe('integer')
     expect(properties.view_range?.items?.type).toBe('integer')
+    expect(properties.regex?.type).toBe('boolean')
     expect(ctx.tools.get('str_replace_editor')?.presentCall?.({
       command: 'view',
       path: '/workspace/a.txt',
@@ -194,6 +195,50 @@ describe('tool-str-replace-editor', () => {
       new_str: 'between',
     }))).toBe(`The file ${sample} has been edited successfully.`)
     expect(await readFile(sample, 'utf8')).toBe('one\nbetween\n\nthree\n')
+  })
+
+  it('replaces every regular-expression match and supports captures', async () => {
+    const { ctx, root, owner } = await setup()
+    const sample = join(root, 'regex.txt')
+    await writeFile(sample, 'item-1 item-20 item-x')
+
+    const result = await call(ctx, owner, {
+      command: 'str_replace',
+      path: sample,
+      old_str: 'item-(\\d+)',
+      new_str: 'value-$1',
+      regex: true,
+    })
+    expect(result.isError).toBe(false)
+    expect(await readFile(sample, 'utf8')).toBe('value-1 value-20 item-x')
+  })
+
+  it('rejects invalid or unmatched regular expressions without writing', async () => {
+    const { ctx, root, owner } = await setup()
+    const sample = join(root, 'regex-errors.txt')
+    await writeFile(sample, 'unchanged')
+
+    const invalid = await call(ctx, owner, {
+      command: 'str_replace',
+      path: sample,
+      old_str: '(',
+      new_str: 'changed',
+      regex: true,
+    })
+    expect(invalid.isError).toBe(true)
+    expect(invalid.error).toMatchObject({ info: { code: 'FS_INVALID_REGEX' } })
+    expect(await readFile(sample, 'utf8')).toBe('unchanged')
+
+    const unmatched = await call(ctx, owner, {
+      command: 'str_replace',
+      path: sample,
+      old_str: 'missing',
+      new_str: 'changed',
+      regex: true,
+    })
+    expect(unmatched.isError).toBe(true)
+    expect(unmatched.error).toMatchObject({ info: { code: 'FS_EDIT_NOT_FOUND' } })
+    expect(await readFile(sample, 'utf8')).toBe('unchanged')
   })
 
   it('a failed view records absence so create can recover after external deletion', async () => {

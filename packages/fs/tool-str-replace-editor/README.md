@@ -13,7 +13,7 @@ Standalone model-facing `str_replace_editor` over `ctx.fs`. It can be composed w
 
 ## Tool
 
-The schema provides `view`, `create`, `str_replace`, and `insert` over absolute paths. File views use one-based line numbers and preserve content tabs, so displayed text remains valid literal replacement input; directory views omit hidden, dependency, and Python-cache entries and descend two levels. A metadata miss from `view`, `str_replace`, or `insert` records confirmed absence before returning `FS_NOT_FOUND`, so a later `create` can recover an externally deleted path through the mounted policy's guarded-create flow; absence never authorizes `str_replace` or `insert`. Replacement requires one unique literal match and reports errors only in the public `old_str` vocabulary. Insert follows the selected zero-based insertion boundary without adding an implicit trailing newline. Mutations preserve tabs outside the requested edit.
+The schema provides `view`, `create`, `str_replace`, and `insert` over absolute paths. File views use one-based line numbers and preserve content tabs, so displayed text remains valid literal replacement input; directory views omit hidden, dependency, and Python-cache entries and descend two levels. A metadata miss from `view`, `str_replace`, or `insert` records confirmed absence before returning `FS_NOT_FOUND`, so a later `create` can recover an externally deleted path through the mounted policy's guarded-create flow; absence never authorizes `str_replace` or `insert`. Literal replacement requires one unique match. Setting `regex: true` treats `old_str` as a global JavaScript regular expression, replaces every match, and permits capture substitutions such as `$1` in `new_str`; invalid or unmatched patterns fail without writing. Insert follows the selected zero-based insertion boundary without adding an implicit newline.
 
 ## Model Experience
 
@@ -48,5 +48,5 @@ Append-only tool results follow the reusable request prefix.
 ## Known Limitations and Deferred Work
 
 - Operations target UTF-8 text; binary files are unsupported.
-- `str_replace` intentionally rejects zero or multiple matches and has no `replace_all` argument.
+- Literal `str_replace` requires one unique match; `regex: true` enables global regular-expression replacement without weakening the filesystem write-intent/version guard.
 - Every mutation goes through `fs/write-intent` or `fs/edit-intent`, resolves the current session sandbox policy, and delegates enforcement to the mounted filesystem and policy plugins.

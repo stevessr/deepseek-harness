@@ -186,6 +186,7 @@ export type FsErrorCode =
   | 'FS_AMBIGUOUS_EDIT'
   | 'FS_EDIT_NOT_FOUND'
   | 'FS_ABORTED'
+  | 'FS_INVALID_REGEX'
 
 /**
  * Typed filesystem error. Extends {@link HarnessError} so it carries a stable

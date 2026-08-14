@@ -540,7 +540,7 @@ Custom editing tool for viewing, creating and editing files
 
 Notes for using the `str_replace` command:
 * The `old_str` parameter should match EXACTLY one or more consecutive lines from the original file. Be mindful of whitespaces!
-* If the `old_str` parameter is not unique in the file, the replacement will not be performed. Make sure to include enough context in `old_str` to make it unique
+* If the `old_str` parameter is not unique in the file, the replacement will not be performed. Make sure to include enough context in `old_str` to make it unique. Set `regex` to true to treat `old_str` as a global regular expression and replace every match; `new_str` supports JavaScript capture substitutions such as `$1` in this mode.
 * The `new_str` parameter should contain the edited lines that should replace the `old_str`
 
 ```json
@@ -576,6 +576,10 @@ Notes for using the `str_replace` command:
     "old_str": {
       "type": "string",
       "description": "Required parameter of `str_replace` command containing the string in `path` to replace."
+    },
+    "regex": {
+      "type": "boolean",
+      "description": "Optional parameter of `str_replace` command. When true, treats `old_str` as a global regular expression and replaces every match. Replacement strings support JavaScript capture substitutions such as `$1`."
     },
     "view_range": {
       "type": "array",

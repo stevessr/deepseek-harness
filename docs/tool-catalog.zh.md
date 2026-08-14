@@ -544,7 +544,7 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 使用 `str_replace` 命令时请注意：
 
 * `old_str` 参数应与原文件中一行或多行连续内容**完全**匹配。请留意空白字符！
-* 如果 `old_str` 参数在文件中不唯一，则不会执行替换。请确保在 `old_str` 中包含足够的上下文，使其唯一
+* 如果 `old_str` 参数在文件中不唯一，则不会执行替换。请确保在 `old_str` 中包含足够的上下文，使其唯一；设置 `regex` 为 true 后，它会作为全局正则表达式并替换全部匹配，`new_str` 支持 `$1` 等 JavaScript 捕获组替换
 * `new_str` 参数应包含用于替换 `old_str` 的已编辑行
 
 ```json
@@ -580,6 +580,10 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
     "old_str": {
       "type": "string",
       "description": "Required parameter of `str_replace` command containing the string in `path` to replace."
+    },
+    "regex": {
+      "type": "boolean",
+      "description": "Optional parameter of `str_replace` command. When true, treats `old_str` as a global regular expression and replaces every match. Replacement strings support JavaScript capture substitutions such as `$1`."
     },
     "view_range": {
       "type": "array",

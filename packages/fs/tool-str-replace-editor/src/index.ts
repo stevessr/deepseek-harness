@@ -25,7 +25,7 @@ Custom editing tool for viewing, creating and editing files
 
 Notes for using the \`str_replace\` command:
 * The \`old_str\` parameter should match EXACTLY one or more consecutive lines from the original file. Be mindful of whitespaces!
-* If the \`old_str\` parameter is not unique in the file, the replacement will not be performed. Make sure to include enough context in \`old_str\` to make it unique
+* If the \`old_str\` parameter is not unique in the file, the replacement will not be performed. Make sure to include enough context in \`old_str\` to make it unique. Set \`regex\` to true to treat \`old_str\` as a global regular expression and replace every match; \`new_str\` supports JavaScript capture substitutions such as \`$1\` in this mode.
 * The \`new_str\` parameter should contain the edited lines that should replace the \`old_str\`
 `.trim()
 
@@ -277,6 +277,7 @@ async function replaceInFile(
   path: string,
   oldStr: string | undefined,
   newStr: string | undefined,
+  regex: boolean | undefined,
   exec: ToolRunContext,
 ): Promise<string> {
   const sandboxPolicy = policy.resolve(exec)
@@ -289,26 +290,50 @@ async function replaceInFile(
     throw new FsError(`cannot edit "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
   }
   const before = await ctx.fs.readText(target, exec.signal)
-  const offsets = matchOffsets(before, oldValue)
-  const offset = offsets[0]
-  if (offset === undefined) {
-    throw new FsError(
-      `No replacement was performed, old_str \`${oldValue}\` did not appear verbatim in ${target.displayPath}.`,
-      'FS_EDIT_NOT_FOUND',
-    )
-  }
-  if (offsets.length > 1) {
-    const lines = lineNumbersAt(before, offsets)
-    throw new FsError(
-      `No replacement was performed. Multiple occurrences of old_str \`${oldValue}\` in lines [${lines.join(', ')}]. Please ensure it is unique`,
-      'FS_AMBIGUOUS_EDIT',
-    )
+  let offsets: number[]
+  let after: string
+  if (regex === true) {
+    let expression: RegExp
+    try {
+      expression = new RegExp(oldValue, 'g')
+    } catch (error: unknown) {
+      throw new FsError(
+        `No replacement was performed, old_str \`${oldValue}\` is not a valid regular expression.`,
+        'FS_INVALID_REGEX',
+        { cause: error },
+      )
+    }
+    offsets = [...before.matchAll(expression)].map(match => match.index)
+    if (offsets.length === 0) {
+      throw new FsError(
+        `No replacement was performed, old_str \`${oldValue}\` did not match ${target.displayPath}.`,
+        'FS_EDIT_NOT_FOUND',
+      )
+    }
+    after = before.replace(expression, newValue)
+  } else {
+    offsets = matchOffsets(before, oldValue)
+    const offset = offsets[0]
+    if (offset === undefined) {
+      throw new FsError(
+        `No replacement was performed, old_str \`${oldValue}\` did not appear verbatim in ${target.displayPath}.`,
+        'FS_EDIT_NOT_FOUND',
+      )
+    }
+    if (offsets.length > 1) {
+      const lines = lineNumbersAt(before, offsets)
+      throw new FsError(
+        `No replacement was performed. Multiple occurrences of old_str \`${oldValue}\` in lines [${lines.join(', ')}]. Please ensure it is unique`,
+        'FS_AMBIGUOUS_EDIT',
+      )
+    }
+    after = before.slice(0, offset) + newValue + before.slice(offset + oldValue.length)
   }
   let outcome
   try {
     outcome = await ctx.fs.writeText(
       target,
-      before.slice(0, offset) + newValue + before.slice(offset + oldValue.length),
+      after,
       intent === undefined
         ? { kind: 'replaceIfVersion', version: info.version }
         : { kind: 'replaceIfVersion', version: intent.version },
@@ -376,6 +401,7 @@ function presentEditorCall(args: {
   insert_line?: number
   new_str?: string
   old_str?: string
+  regex?: boolean
 }): ToolCallView {
   switch (args.command) {
     case 'view':
@@ -450,6 +476,10 @@ function registerStrReplaceEditor(ctx: Context, config: ResolvedConfig): void {
         type: 'string',
         description: 'Required parameter of `str_replace` command containing the string in `path` to replace.',
       },
+      regex: {
+        type: 'boolean',
+        description: 'Optional parameter of `str_replace` command. When true, treats `old_str` as a global regular expression and replaces every match. Replacement strings support JavaScript capture substitutions such as `$1`.',
+      },
       view_range: {
         type: 'array',
         items: { type: 'integer' },
@@ -473,6 +503,7 @@ function registerStrReplaceEditor(ctx: Context, config: ResolvedConfig): void {
             args.path,
             args.old_str,
             args.new_str,
+            args.regex,
             exec,
           )
         case 'insert':
