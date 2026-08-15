@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/mcp/mcp-client/README.md
-README.md: e81d3014fa2ac9808b3a224b7e257a87175eed41
-README.zh.md: c03dc141be357d86b2381d9acc445bdeb5cf8c8a
+README.md: 534a1b009c5b27a14bd565a365f6f28d9b4a5465
+README.zh.md: 3e89d828d140855af10e2b7e95030b13f0849869

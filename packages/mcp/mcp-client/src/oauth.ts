@@ -1,8 +1,9 @@
-/** In-memory OAuth 2.0 state for one Streamable HTTP MCP server. */
+/** OAuth 2.0 state and callback controls for one Streamable HTTP MCP server. */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { OAuthClientProvider, OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import type {
@@ -10,6 +11,7 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { z } from 'zod'
 import type { OAuthConfig } from './index.ts'
 
 /** Route used by the process-local OAuth callback. */
@@ -41,7 +43,7 @@ export function automaticMcpOAuthConfig(ctx: Context, serverName: string): OAuth
 export interface McpOAuthStatus {
   /** Whether OAuth is configured for this server. */
   configured: true
-  /** Whether an access or refresh token is held in memory. */
+  /** Whether an access or refresh token is available to the live provider. */
   authorized: boolean
   /** Authorization URL awaiting user completion, when one was requested. */
   authorizationUrl?: string
@@ -135,12 +137,117 @@ declare module '@deepseek-ai/cordis' {
 /** Callback used by the connection supervisor to wake a failed generation. */
 export type OAuthAuthorizationCallback = () => void
 
+/** OAuth state that survives a Host restart while keeping secrets out of config and API responses. */
+export interface McpOAuthPersistedState {
+  /** Dynamically registered client credentials, when the server requires them. */
+  clientInformation?: OAuthClientInformationMixed
+  /** Access and refresh tokens returned by the authorization server. */
+  tokens?: OAuthTokens
+}
+
+/** Durable storage required by an OAuth provider for one server identity. */
+export interface McpOAuthStateStore {
+  /** Load the last committed client registration and token set. */
+  load(): Promise<McpOAuthPersistedState | undefined>
+  /** Commit the complete replacement state before the provider publishes it. */
+  save(state: McpOAuthPersistedState): Promise<void>
+}
+
+const StoredClientInformation = z.object({
+  client_id: z.string().min(1),
+  client_secret: z.string().optional(),
+  client_id_issued_at: z.number().optional(),
+  client_secret_expires_at: z.number().optional(),
+  token_endpoint_auth_method: z.string().optional(),
+}).strict()
+
+const StoredTokens = z.object({
+  access_token: z.string().min(1),
+  id_token: z.string().optional(),
+  token_type: z.string().min(1),
+  expires_in: z.number().optional(),
+  scope: z.string().optional(),
+  refresh_token: z.string().optional(),
+}).strict()
+
+const StoredState = z.object({
+  version: z.literal(1),
+  clientInformation: StoredClientInformation.optional(),
+  tokens: StoredTokens.optional(),
+}).strict()
+
+function parseStoredState(value: string): McpOAuthPersistedState {
+  let parsedJson: unknown
+  try {
+    parsedJson = JSON.parse(value) as unknown
+  } catch {
+    throw new Error('MCP OAuth persisted state is not valid JSON')
+  }
+  const parsed = StoredState.safeParse(parsedJson)
+  if (!parsed.success) throw new Error('MCP OAuth persisted state has an unsupported format')
+  return {
+    ...parsed.data.clientInformation === undefined ? {} : { clientInformation: parsed.data.clientInformation },
+    ...parsed.data.tokens === undefined ? {} : { tokens: parsed.data.tokens },
+  }
+}
+
+function serializeClientInformation(value: OAuthClientInformationMixed): Record<string, unknown> {
+  return {
+    client_id: value.client_id,
+    ...value.client_secret === undefined ? {} : { client_secret: value.client_secret },
+    ...value.client_id_issued_at === undefined ? {} : { client_id_issued_at: value.client_id_issued_at },
+    ...value.client_secret_expires_at === undefined ? {} : { client_secret_expires_at: value.client_secret_expires_at },
+    ...'token_endpoint_auth_method' in value && value.token_endpoint_auth_method !== undefined
+      ? { token_endpoint_auth_method: value.token_endpoint_auth_method }
+      : {},
+  }
+}
+
+function serializeState(state: McpOAuthPersistedState): string {
+  return JSON.stringify({
+    version: 1,
+    ...state.clientInformation === undefined ? {} : { clientInformation: serializeClientInformation(state.clientInformation) },
+    ...state.tokens === undefined ? {} : { tokens: state.tokens },
+  })
+}
+
+function stateReference(serverName: string, serverUrl: string, clientId: string | undefined): ReturnType<typeof credentialRef> {
+  const identity = JSON.stringify([serverName, serverUrl, clientId ?? ''])
+  const digest = createHash('sha256').update(identity).digest('hex').slice(0, 32).toUpperCase()
+  return credentialRef('DSH_MCP_OAUTH_' + digest)
+}
+
 /**
- * OAuth provider whose client registration, PKCE verifier, and tokens live only
- * for the current process. Secrets therefore never enter Cordis config,
- * settings, session logs, or the Web API.
+ * Create credential-backed storage for one MCP endpoint and OAuth client identity.
+ * The generated credential reference contains no server URL or secret.
+ * @param credentials - provider owning the durable secret document.
+ * @param serverName - stable local MCP namespace.
+ * @param serverUrl - configured MCP endpoint.
+ * @param clientId - static client id, when configured.
+ * @returns storage that reads and commits the provider's complete OAuth state.
  */
-export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
+export function createMcpOAuthStateStore(
+  credentials: CredentialProvider,
+  serverName: string,
+  serverUrl: string,
+  clientId?: string,
+): McpOAuthStateStore {
+  const reference = stateReference(serverName, serverUrl, clientId)
+  return {
+    load: async () => {
+      const value = (await credentials.resolve(reference))?.value
+      return value === undefined ? undefined : parseStoredState(value)
+    },
+    save: async (state) => { await credentials.set(reference, serializeState(state)) },
+  }
+}
+
+/**
+ * OAuth provider with process-local live state and optional credential-backed persistence.
+ * Access tokens, refresh tokens, and dynamically registered client secrets never enter
+ * Cordis config, settings, session logs, or the Web API.
+ */
+export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
   private readonly metadata: OAuthClientMetadata
   private readonly staticClientId: string | undefined
   private readonly staticClientSecret: string | undefined
@@ -156,6 +263,9 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
   private lastError: string | undefined
   private finishAuth: ((code: string) => Promise<void>) | undefined
   private readonly listeners = new Set<() => void>()
+  private readonly stateStore: McpOAuthStateStore | undefined
+  private readonly stateReady: Promise<void>
+  private persistTail: Promise<void> = Promise.resolve()
 
   /**
    * @param config - resolved OAuth settings.
@@ -163,12 +273,14 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
    * @param clientSecret - resolved confidential-client secret, held only by this process.
    * @param onDiscovery - called once automatic discovery proves that this server
    * requires OAuth; manual configurations do not need this callback.
+   * @param stateStore - optional durable store for registered client information and tokens.
    */
   constructor(
     config: OAuthConfig,
     private readonly onAuthorization: OAuthAuthorizationCallback,
     clientSecret?: string,
     onDiscovery?: () => void,
+    stateStore?: McpOAuthStateStore,
   ) {
     this.config = config
     this.onDiscovery = onDiscovery
@@ -190,6 +302,8 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
         ...this.staticClientSecret === undefined ? {} : { client_secret: this.staticClientSecret },
       }
     }
+    this.stateStore = stateStore
+    this.stateReady = stateStore === undefined ? Promise.resolve() : this.restoreState(stateStore)
   }
 
   /** @returns the redirect URI configured for this OAuth client. */
@@ -210,13 +324,25 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
   }
 
   /** @returns the statically configured or dynamically registered client. */
-  clientInformation(): OAuthClientInformationMixed | undefined {
-    return this.clientInfo
+  clientInformation(): OAuthClientInformationMixed | undefined | Promise<OAuthClientInformationMixed | undefined> {
+    if (this.stateStore === undefined) return this.clientInfo
+    return this.stateReady.then(() => this.clientInfo)
   }
 
-  /** @param clientInformation - registration response held for this process only. */
-  saveClientInformation(clientInformation: OAuthClientInformationMixed): void {
-    this.clientInfo = clientInformation
+  /** @param clientInformation - registration response committed for future sessions. */
+  saveClientInformation(clientInformation: OAuthClientInformationMixed): void | Promise<void> {
+    if (this.stateStore === undefined) {
+      this.clientInfo = clientInformation
+      return
+    }
+    return this.commitState(
+      state => ({ ...state, clientInformation }),
+      () => {
+        this.clientInfo = clientInformation
+        this.lastError = undefined
+        this.publish()
+      },
+    )
   }
 
   /**
@@ -236,17 +362,76 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
     return this.discovery
   }
 
-  /** @returns the current in-memory token set. */
-  tokens(): OAuthTokens | undefined {
-    return this.tokenSet
+  /** @returns the current token set, restored before the SDK uses it. */
+  tokens(): OAuthTokens | undefined | Promise<OAuthTokens | undefined> {
+    if (this.stateStore === undefined) return this.tokenSet
+    return this.stateReady.then(() => this.tokenSet)
   }
 
-  /** @param tokens - token set held for reconnects until process disposal. */
-  saveTokens(tokens: OAuthTokens): void {
+  /** @param tokens - token set committed before the provider reports authorization. */
+  saveTokens(tokens: OAuthTokens): void | Promise<void> {
+    if (this.stateStore === undefined) {
+      this.commitTokens(tokens)
+      return
+    }
+    return this.commitState(
+      state => ({ ...state, tokens }),
+      () => { this.commitTokens(tokens) },
+    )
+  }
+
+  private currentPersistedState(): McpOAuthPersistedState {
+    return {
+      ...this.staticClientId === undefined && this.clientInfo !== undefined ? { clientInformation: this.clientInfo } : {},
+      ...this.tokenSet === undefined ? {} : { tokens: this.tokenSet },
+    }
+  }
+
+  private commitTokens(tokens: OAuthTokens): void {
     this.tokenSet = tokens
     this.authorizationUrl = undefined
     this.lastError = undefined
     this.publish()
+  }
+
+  private commitState(
+    update: (state: McpOAuthPersistedState) => McpOAuthPersistedState,
+    commit: () => void,
+  ): Promise<void> {
+    const store = this.stateStore
+    if (store === undefined) {
+      commit()
+      return Promise.resolve()
+    }
+    const run = this.persistTail.then(async () => {
+      await this.stateReady
+      const next = update(this.currentPersistedState())
+      try {
+        await store.save(next)
+      } catch (error) {
+        this.lastError = 'MCP OAuth saved authorization could not be written'
+        this.publish()
+        throw error
+      }
+      commit()
+    })
+    this.persistTail = run.catch(() => {})
+    return run
+  }
+
+  private async restoreState(store: McpOAuthStateStore): Promise<void> {
+    try {
+      const state = await store.load()
+      if (state === undefined) return
+      if (this.staticClientId === undefined && state.clientInformation !== undefined) {
+        this.clientInfo = state.clientInformation
+      }
+      this.tokenSet = state.tokens
+      this.publish()
+    } catch {
+      this.lastError = 'MCP OAuth saved authorization could not be loaded'
+      this.publish()
+    }
   }
 
   /** @param authorizationUrl - URL the WebUI should open for the user. */
@@ -382,7 +567,7 @@ export function ensureMcpOAuthRegistry(ctx: Context): McpOAuthRegistry {
 /**
  * Register the one process-local browser callback route for the OAuth registry.
  * The route accepts a server name, authorization code, and matching state;
- * completes the exchange in memory; and returns fixed text so neither the URL nor the response contains
+ * completes the live exchange; and returns fixed text so neither the URL nor the response contains
  * OAuth credentials.
  * @param ctx - root context containing the optional WebServer service.
  * @param registry - registry receiving the callback completion.

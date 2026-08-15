@@ -90,13 +90,13 @@ type Config = StdioConfig | StreamableHttpConfig
 
 设置驱动的管理器使用 `ManagedMcpServerConfig` 条目：静态传输字段中除 `oauth` 之外的部分。WebUI 写入完整的 `servers` 数组；管理器校验名称唯一性、为每个存活 namespace 保留名称，并在已提交的设置变化时注销或启动连接。空列表仍会加载管理器，但不会打开连接。显式 OAuth 客户端元数据只可来自静态组合；携带 `oauth` 的设置条目会被拒绝，而不是被静默忽略。
 
-Streamable HTTP 可使用 MCP SDK 的 OAuth 2.0 客户端支持。配置显式 OAuth 元数据时必须配置 `redirectUrl`；客户端可以动态注册，也可以使用配置的 `clientId`。`clientSecretEnv` 是凭据引用，要求同时配置 `clientId`，并通过 `ctx.credentials` 解析，因此 secret 不会进入设置或浏览器 API。客户端注册信息、PKCE verifier、OAuth state 与 token 都只保留在当前进程中。WebServer 会让 HTTP 连接具备 OAuth 能力以自动发现 challenge；无论 `failOnStartupError` 取值如何，其 supervisor 都会在首次连接完成前注册，使 Host 与 Web UI 在授权待完成期间保持可用。
+Streamable HTTP 可使用 MCP SDK 的 OAuth 2.0 客户端支持。配置显式 OAuth 元数据时必须配置 `redirectUrl`；客户端可以动态注册，也可以使用配置的 `clientId`。`clientSecretEnv` 是凭据引用，要求同时配置 `clientId`，并通过 `ctx.credentials` 解析，因此 secret 不会进入设置或浏览器 API。动态 client 注册信息与 token 集会使用按服务器生成的凭据引用持久化；PKCE verifier、待处理的 OAuth state 与 discovery 状态只保留在当前进程中。WebServer 会让 HTTP 连接具备 OAuth 能力以自动发现 challenge；无论 `failOnStartupError` 取值如何，其 supervisor 都会在首次连接完成前注册，使 Host 与 Web UI 在授权待完成期间保持可用。
 
 根注册表通过特权 Host 方法和 Web 设置页公开经过清理的 OAuth 状态及最近一次同步的工具清单。它还公开仅进程内的重连和工具选择控件。`/mcp/oauth/callback` 接受授权 code 与匹配的 state，完成指定服务器或唯一待处理流程，返回固定的 no-store 文本，并在交换完成后唤醒连接监督器。Web 卡片可打开或复制待访问的授权 URL、请求手动重连，并修改已同步工具的启用状态；它绝不会提交 code 或 state。浏览器永远不会收到 token、code、PKCE verifier 或客户端 secret。
 
 ### 生命周期
 
-静态模式从 `cordis.yml` 启动。HMR（热模块替换）（`@cordisjs/plugin-hmr`）提供热替换：编辑 yml 条目触发旧实例的 dispose（资源释放）（断开连接、注销工具并丢弃 OAuth 状态），并创建新实例（连接、发现、注册）。管理器模式监听已提交的 `mcp` 设置，并按服务器应用相同的生命周期，无需重启 Host。公开名称是 `(serverName, rawName)` 的纯函数，因此保持 `serverName` 不变的 HMR 替换或设置编辑会重建完全相同的模型可见名称——会话历史和权限规则保持有效——而添加或移除不相关的服务器永远不会重命名已有工具。
+静态模式从 `cordis.yml` 启动。HMR（热模块替换）（`@cordisjs/plugin-hmr`）提供热替换：编辑 yml 条目触发旧实例的 dispose（资源释放）（断开连接、注销工具并丢弃待处理 OAuth、discovery 与工具选择状态），并创建新实例（连接、发现、注册并恢复已持久化的 OAuth 状态）。管理器模式监听已提交的 `mcp` 设置，并按服务器应用相同的生命周期，无需重启 Host。公开名称是 `(serverName, rawName)` 的纯函数，因此保持 `serverName` 不变的 HMR 替换或设置编辑会重建完全相同的模型可见名称——会话历史和权限规则保持有效——而添加或移除不相关的服务器永远不会重命名已有工具。
 
 ### 工具发现与注册
 
@@ -204,7 +204,7 @@ v1 否决。它能防止跨服务器冲突，但无法将 MCP 注册与原生 ha
 
 ### 在设置或浏览器存储中持久化 OAuth token
 
-否决。设置与 Web 存储会让 bearer 和 refresh token 暴露给更广泛的读取方，并要求加密与轮换规则。进程内状态将凭据限制在 MCP 客户端生命周期中；Host 重启后需要重新授权是有意行为。
+否决。设置与 Web 存储会让 bearer 和 refresh token 暴露给更广泛的读取方，并要求加密与轮换规则。MCP 客户端改为将 token 与动态注册信息存入凭据提供方，同时让临时授权状态保留在进程内；只有已保存的 token 不可用时，Host 重启才会重新进入授权流程。
 
 ## 测试
 
@@ -224,5 +224,5 @@ v1 否决。它能防止跨服务器冲突，但无法将 MCP 注册与原生 ha
 - **工具 schema 质量**：MCP 服务器可能暴露描述不佳的工具（模糊的描述、不完整的 JSON Schema）。harness 原样透传——垃圾进垃圾出；这是服务器作者的责任，不是桥接的。
 - **Stdio 进程管理**：行为异常的 MCP 服务器如果忽略信号，可能卡住 dispose。Cordis fiber 的 dispose 具有有界的完全停稳过程；卡住的传输层最终会在框架层面超时。
 - 崩溃恢复在[重连预算](2026-08-06-mcp-client-auto-reconnect.md)内自动进行；耗尽后或配置 `reconnect.enabled: false` 时回退为手动重新加载，但受 OAuth 管理的服务有仅进程内的手动重连控件。
-- 启用 OAuth 的 HTTP 服务器通过 Host callback 完成授权，然后进入普通的重连与发现生命周期。按设计，授权和 OAuth 卡片的工具选择都不会跨进程重启保留。
+- 启用 OAuth 的 HTTP 服务器通过 Host callback 完成授权，然后进入普通的重连与发现生命周期。待处理授权、discovery 与 OAuth 卡片的工具选择不会跨进程重启保留；已持久化的 token 与动态 client 注册信息会保留。
 - WebUI 的 MCP 页面是 settings 客户端，而不是第二套传输实现：它写入经过校验的非 OAuth 服务条目，Host 管理器负责凭据、OAuth 状态、连接与工具注册。

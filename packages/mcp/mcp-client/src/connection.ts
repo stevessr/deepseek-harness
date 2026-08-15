@@ -24,7 +24,7 @@ import { createTransport } from './transport.ts'
 import { syncTools } from './tools.ts'
 import type { McpToolInventoryEntry, ToolBridgeOptions, ToolDisposers, ToolSyncManagement } from './tools.ts'
 import type { McpServerConfig } from './index.ts'
-import { automaticMcpOAuthConfig, ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from './oauth.ts'
+import { automaticMcpOAuthConfig, createMcpOAuthStateStore, ensureMcpOAuthRegistry, McpOAuthProvider } from './oauth.ts'
 import type { McpOAuthControl, McpOAuthServerControl } from './oauth.ts'
 /** Automatic reconnect policy for one MCP server connection. */
 export interface ReconnectConfig {
@@ -142,6 +142,14 @@ export function startConnection(
   const oauthConfig = config.transport === 'streamable-http'
     ? config.oauth ?? automaticOAuth
     : undefined
+  const oauthStateStore = config.transport !== 'streamable-http' || oauthConfig === undefined
+    ? undefined
+    : (() => {
+      const credentials = ctx.get('credentials')
+      return credentials === undefined
+        ? undefined
+        : createMcpOAuthStateStore(credentials, config.serverName, config.url, oauthConfig.clientId)
+    })()
   let unregisterOAuth: (() => void) | undefined
   let disposed = false
   /** Current generation: the connecting or connected client; undefined during backoff waits and after final failure. */
@@ -317,7 +325,10 @@ export function startConnection(
   }
 
   const serverControl: McpOAuthServerControl = {
-    reconnect: async () => { requestManualReconnect() },
+    reconnect: () => {
+      requestManualReconnect()
+      return Promise.resolve()
+    },
     listTools: () => knownTools.map(tool => ({
       ...tool,
       enabled: disposers.has(tool.name),
@@ -330,11 +341,12 @@ export function startConnection(
   }
   const oauth = oauthConfig === undefined
     ? undefined
-    : new MemoryMcpOAuthProvider(
+    : new McpOAuthProvider(
       oauthConfig,
       () => { wakeReconnect() },
       oauthClientSecret,
       automaticOAuth === undefined ? undefined : registerOAuth,
+      oauthStateStore,
     )
   if (oauth !== undefined && automaticOAuth === undefined) registerOAuth()
 

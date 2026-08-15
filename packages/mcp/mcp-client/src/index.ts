@@ -25,9 +25,10 @@ import type { ConnectionHandle, ReconnectConfig } from './connection.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 
 export type {
-  McpManagedTool, McpOAuthControl, McpOAuthEntry, McpOAuthRegistry, McpOAuthServerControl, McpOAuthStatus,
+  McpManagedTool, McpOAuthControl, McpOAuthEntry, McpOAuthPersistedState, McpOAuthRegistry, McpOAuthServerControl,
+  McpOAuthStateStore, McpOAuthStatus,
 } from './oauth.ts'
-export { automaticMcpOAuthConfig, MCP_OAUTH_CALLBACK_PATH, MemoryMcpOAuthProvider } from './oauth.ts'
+export { automaticMcpOAuthConfig, MCP_OAUTH_CALLBACK_PATH, McpOAuthProvider } from './oauth.ts'
 export type { ConnectionHandle, ConnectionOutcome } from './connection.ts'
 export { resolveReconnectPolicy, startConnection } from './connection.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
@@ -118,7 +119,7 @@ export interface StreamableHttpConfig {
   url: string
   /** Additional static headers attached to MCP requests. */
   headers: Record<string, string>
-  /** Optional OAuth 2.0 flow; access tokens remain in process memory. */
+  /** Optional OAuth 2.0 flow; token state uses the credentials service when composed. */
   oauth?: OAuthConfig
   /** Per-tool-call timeout in milliseconds. */
   toolCallTimeoutMs: number
