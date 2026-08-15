@@ -5,6 +5,7 @@
  * the instructions; tests drive this directly.
  */
 import type { InputState } from './contract.ts'
+import type { TriggerChar } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 
 /** The claim-token highlight range (always draft-leading while the watch holds). */
 export interface TokenRange {
@@ -33,7 +34,7 @@ export interface ChipRender {
 export interface TextRefRange {
   readonly start: number
   readonly end: number
-  readonly trigger: '/' | '@'
+  readonly trigger: TriggerChar
 }
 
 /** Decoration product: claim token range + chip instructions + text-ref ranges + the ghost hint. */
@@ -61,14 +62,14 @@ const TEXT_REF_RE = /(^|\s)([/@])([\w-]+)/g
  * @returns matched ranges in draft order.
  */
 export function scanTextRefs(
-  draft: string, lexicon: ReadonlyMap<'/' | '@', readonly string[]>,
+  draft: string, lexicon: ReadonlyMap<TriggerChar, readonly string[]>,
 ): TextRefRange[] {
   if (lexicon.size === 0 || draft === '') return []
   const out: TextRefRange[] = []
   TEXT_REF_RE.lastIndex = 0
   let m: RegExpExecArray | null
   while ((m = TEXT_REF_RE.exec(draft)) !== null) {
-    const trigger = m[2] as '/' | '@'
+    const trigger = m[2] as TriggerChar
     const name = m[3] ?? ''
     if (lexicon.get(trigger)?.includes(name)) {
       const start = m.index + (m[1]?.length ?? 0)
@@ -79,7 +80,7 @@ export function scanTextRefs(
 }
 
 /** The empty lexicon (default: zero text-ref decorations, old call sites unchanged). */
-const EMPTY_LEXICON: ReadonlyMap<'/' | '@', readonly string[]> = new Map()
+const EMPTY_LEXICON: ReadonlyMap<TriggerChar, readonly string[]> = new Map()
 
 /**
  * Derive the mirror-layer decorations from the input state.
@@ -88,7 +89,7 @@ const EMPTY_LEXICON: ReadonlyMap<'/' | '@', readonly string[]> = new Map()
  * @returns token range, chip instructions, text-ref ranges, and the ghost hint.
  */
 export function deriveDecorations(
-  state: InputState, lexicon: ReadonlyMap<'/' | '@', readonly string[]> = EMPTY_LEXICON,
+  state: InputState, lexicon: ReadonlyMap<TriggerChar, readonly string[]> = EMPTY_LEXICON,
 ): DraftDecorations {
   const { draft, claim, phase, occurrences } = state
   const claimActive = (phase === 'claimed' || phase === 'submitting')

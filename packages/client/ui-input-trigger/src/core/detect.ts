@@ -1,7 +1,9 @@
 /**
  * Trigger detection pure core. Scans backward from
  * the caret for a live trigger char under the guard tier and applies the
- * word-boundary rules. Zero React / DOM / cordis.
+ * word-boundary rules. A leading `!` owns the complete shell-command line;
+ * `/` and `@` keep the single-token word-boundary rules. Zero React / DOM /
+ * cordis.
  */
 import type { TriggerChar } from '../types.ts'
 import type { DetectTrigger } from './contract.ts'
@@ -33,8 +35,8 @@ function boundaryOk(draft: string, index: number, char: TriggerChar): boolean {
  * at the first whitespace (the token under edit never spans whitespace);
  * trigger chars failing the guard tier or the word boundary are treated as
  * ordinary token chars and the scan continues (`user@host`, URL slashes).
- * Guard tiers: plain = both chars live; claimed = '/' fully suppressed,
- * '@' live; frozen = none.
+ * Guard tiers: plain = '/', '@', and a leading '!' live; claimed =
+ * '/' and a leading '!' suppressed, '@' live; frozen = none.
  *
  * @param draft - Full draft text.
  * @param caret - Caret offset into `draft`.
@@ -46,6 +48,18 @@ function boundaryOk(draft: string, index: number, char: TriggerChar): boolean {
  */
 export const detectTrigger: DetectTrigger = (draft, caret, guard) => {
   if (guard.tier === 'frozen') return null
+  // Shell mode is line-scoped: a leading `!` owns the whole trimmed draft up
+  // to the caret, including whitespace, so fish sees complete `git checkout `
+  // queries. Inline `!` after other text stays ordinary prose.
+  const leading = draft.search(/\S/u)
+  if (leading !== -1 && leading < caret && draft.charAt(leading) === '!' && guard.tier !== 'claimed') {
+    return {
+      trigger: '!',
+      query: draft.slice(leading + 1, caret),
+      position: 'leading',
+      span: { start: leading, end: caret, draftRev: 0 },
+    }
+  }
   for (let i = caret - 1; i >= 0; i--) {
     const ch = draft.charAt(i)
     if (WHITESPACE.test(ch)) return null
@@ -55,7 +69,7 @@ export const detectTrigger: DetectTrigger = (draft, caret, guard) => {
     return {
       trigger: ch,
       query: draft.slice(i + 1, caret),
-      position: draft.search(/\S/) === i ? 'leading' : 'inline',
+      position: draft.search(/\S/u) === i ? 'leading' : 'inline',
       span: { start: i, end: caret, draftRev: 0 },
     }
   }

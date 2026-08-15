@@ -1,0 +1,26 @@
+/* Renderless marker keeps :has() matching structural, not visual. */
+.marker {
+  display: block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Shell mode: whole composer card turns red-tinted with a red border. */
+:global([data-composer-card]:has([data-shell-mode])) {
+  border-color: var(--dsw-alias-state-error-primary);
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+/* The leading ! glyph moves to the card edge: the three synchronized text
+   layers keep one padding so caret, glyphs, and mirror height stay aligned. */
+:global([data-composer-card]:has([data-shell-mode])) [data-input-mirror],
+:global([data-composer-card]:has([data-shell-mode])) [data-input-backdrop],
+:global([data-composer-card]:has([data-shell-mode])) textarea {
+  padding-left: 8px;
+}
+
+:global([data-composer-card]:has([data-shell-mode])) textarea {
+  caret-color: var(--dsw-alias-state-error-primary);
+}

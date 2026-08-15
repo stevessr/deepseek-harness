@@ -18,6 +18,12 @@ describe('detectTrigger word boundaries', () => {
   it('triggers at start of draft', () => {
     expect(atEnd('/go')).toMatchObject({ trigger: '/', query: 'go', position: 'leading' })
     expect(atEnd('@wo')).toMatchObject({ trigger: '@', query: 'wo', position: 'leading' })
+    expect(atEnd('!git')).toMatchObject({ trigger: '!', query: 'git', position: 'leading' })
+  })
+
+  it('treats a leading ! as the whole shell line including spaces', () => {
+    expect(atEnd('!git checkout ')).toMatchObject({ trigger: '!', query: 'git checkout ' })
+    expect(detectTrigger('!ls docs/', 8, plain)).toMatchObject({ trigger: '!', query: 'ls docs' })
   })
 
   it('triggers after whitespace, newline, and punctuation', () => {
@@ -31,6 +37,7 @@ describe('detectTrigger word boundaries', () => {
     expect(atEnd('user@host')).toBeNull()
     expect(atEnd('a/b')).toBeNull()
     expect(atEnd('foo_1@bar')).toBeNull()
+    expect(atEnd('see !git')).toBeNull()
   })
 
   it('does not trigger on URL slashes', () => {
@@ -73,9 +80,10 @@ describe('detectTrigger position', () => {
 })
 
 describe('detectTrigger guard tiers', () => {
-  it('claimed suppresses "/" everywhere but keeps "@"', () => {
+  it('claimed suppresses "/" and leading "!" everywhere but keeps "@"', () => {
     expect(atEnd('/co', claimed)).toBeNull()
     expect(atEnd('args /path', claimed)).toBeNull()
+    expect(atEnd('!git', claimed)).toBeNull()
     expect(atEnd('/goal @wor', claimed)).toMatchObject({ trigger: '@', query: 'wor' })
   })
 
@@ -84,9 +92,10 @@ describe('detectTrigger guard tiers', () => {
     expect(detectTrigger('/goal /x', 8, claimed)).toBeNull()
   })
 
-  it('frozen suppresses both triggers', () => {
+  it('frozen suppresses every trigger', () => {
     expect(atEnd('/co', frozen)).toBeNull()
     expect(atEnd('@wo', frozen)).toBeNull()
+    expect(atEnd('!git', frozen)).toBeNull()
   })
 })
 
