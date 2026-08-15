@@ -877,6 +877,58 @@ function tokenUsageOf(log: readonly SessionEvent[]): FixtureTokenUsageProjection
   return totals
 }
 
+/** Per-model usage totals the fixture cost summary folds from (the dsh-cost projection's shape). */
+interface FixtureModelUsage {
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  calls: number
+}
+
+/** Guard one provider-reported token count; invalid values fold as absent. */
+function guardedTokens(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+}
+
+/** Fixture parallel of dsh-cost's usageCost projection fold. */
+function usageCostOf(log: readonly SessionEvent[]): { models: Record<string, FixtureModelUsage> } {
+  const models: Record<string, FixtureModelUsage> = {}
+  for (const event of log) {
+    if (event.type !== 'assistant/message') continue
+    const usage = event.data.usage
+    if (usage === undefined) continue
+    const model = event.data.message.source.model
+    const previous = Object.hasOwn(models, model) ? models[model] : undefined
+    const base = previous ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 }
+    models[model] = {
+      inputTokens: base.inputTokens + guardedTokens(usage.inputTokens),
+      outputTokens: base.outputTokens + guardedTokens(usage.outputTokens),
+      cacheReadTokens: base.cacheReadTokens + guardedTokens(usage.cacheReadTokens),
+      cacheWriteTokens: base.cacheWriteTokens + guardedTokens(usage.cacheWriteTokens),
+      calls: base.calls + 1,
+    }
+  }
+  return { models }
+}
+
+/** Static pricing surface for the fixture (no live models.dev catalog). */
+function fixturePricing(): {
+  fetchedAt: null
+  sourceStatus: 'error'
+  sourceError: null
+  defaults: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  models: never[]
+} {
+  return {
+    fetchedAt: null,
+    sourceStatus: 'error',
+    sourceError: null,
+    defaults: { input: 15, output: 75, cacheRead: 5, cacheWrite: 10 },
+    models: [],
+  }
+}
+
 /** Fixture parallel of session-stats' whole-log counting and wall-time fold. */
 function sessionStatsOf(log: readonly SessionEvent[]): {
   turns: number
@@ -2967,6 +3019,54 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         models: fixtureModelGroups().flatMap(group => group.models.map(model => ({ id: model.id, name: model.name }))),
       }),
     },
+    cost: {
+      summary: (request) => {
+        const totals = new Map<string, FixtureModelUsage>()
+        for (const log of logs.values()) {
+          for (const [model, usage] of Object.entries(usageCostOf(log).models)) {
+            const previous = totals.get(model)
+            totals.set(model, previous === undefined
+              ? { ...usage }
+              : {
+                inputTokens: previous.inputTokens + usage.inputTokens,
+                outputTokens: previous.outputTokens + usage.outputTokens,
+                cacheReadTokens: previous.cacheReadTokens + usage.cacheReadTokens,
+                cacheWriteTokens: previous.cacheWriteTokens + usage.cacheWriteTokens,
+                calls: previous.calls + usage.calls,
+              })
+          }
+        }
+        const rows = [...totals.entries()].map(([model, usage]) => ({
+          model,
+          ...usage,
+          // The fixture prices with the shipped defaults (USD per 1M tokens).
+          costUsd: (usage.inputTokens * 15 + usage.outputTokens * 75
+            + usage.cacheReadTokens * 5 + usage.cacheWriteTokens * 10) / 1_000_000,
+          source: 'default' as const,
+        }))
+        rows.sort((left, right) =>
+          right.costUsd - left.costUsd || (left.model < right.model ? -1 : left.model > right.model ? 1 : 0))
+        const totalsView = {
+          costUsd: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          calls: 0,
+        }
+        for (const row of rows) {
+          totalsView.costUsd += row.costUsd
+          totalsView.inputTokens += row.inputTokens
+          totalsView.outputTokens += row.outputTokens
+          totalsView.cacheReadTokens += row.cacheReadTokens
+          totalsView.cacheWriteTokens += row.cacheWriteTokens
+          totalsView.calls += row.calls
+        }
+        return ok(request, { rows, totals: totalsView })
+      },
+      pricing: request => ok(request, fixturePricing()),
+      refresh: request => ok(request, fixturePricing()),
+    },
     respond(message: ClientResponse): Promise<RpcReceipt> {
       // Same routing discipline as the host: rpcId first, then the payload's
       // audit correlation; a settled or unknown id is not-pending.
@@ -3137,6 +3237,9 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'mcp.oauth': return this.api.mcp.oauth(request)
       case 'mcp.reconnect': return this.api.mcp.reconnect(request)
       case 'mcp.setToolEnabled': return this.api.mcp.setToolEnabled(request)
+      case 'cost.summary': return this.api.cost.summary(request, signal)
+      case 'cost.pricing': return this.api.cost.pricing(request, signal)
+      case 'cost.refresh': return this.api.cost.refresh(request, signal)
     }
   }
 

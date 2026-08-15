@@ -68,6 +68,9 @@ import {
   mcpOauthRequestSchema, mcpReconnectRequestSchema, mcpSetToolEnabledRequestSchema,
 } from '../api/mcp.schema.ts'
 import {
+  costPricingRequestSchema, costRefreshRequestSchema, costSummaryRequestSchema,
+} from '../api/cost.schema.ts'
+import {
   subagentHistoryRequestSchema,
   subagentInterruptRequestSchema,
   subagentListRequestSchema,
@@ -146,6 +149,9 @@ const UNARY_ROUTES: UnaryRoutes = {
   'mcp.oauth': { schema: mcpOauthRequestSchema, invoke: (api, r) => api.mcp.oauth(r) },
   'mcp.reconnect': { schema: mcpReconnectRequestSchema, invoke: (api, r) => api.mcp.reconnect(r) },
   'mcp.setToolEnabled': { schema: mcpSetToolEnabledRequestSchema, invoke: (api, r) => api.mcp.setToolEnabled(r) },
+  'cost.summary': { schema: costSummaryRequestSchema, invoke: (api, r, signal) => api.cost.summary(r, signal) },
+  'cost.pricing': { schema: costPricingRequestSchema, invoke: (api, r, signal) => api.cost.pricing(r, signal) },
+  'cost.refresh': { schema: costRefreshRequestSchema, invoke: (api, r, signal) => api.cost.refresh(r, signal) },
 }
 
 /** Route lookup that narrows an arbitrary path segment to a map key (single cast point for the string→key refinement). */

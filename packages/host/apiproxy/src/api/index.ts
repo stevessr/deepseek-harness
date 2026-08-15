@@ -12,6 +12,7 @@ import type { SkillsApi } from './skills.ts'
 import type { SubagentsApi } from './subagents.ts'
 import type { EventsApi } from './events.ts'
 import type { GoalsApi } from './goals.ts'
+import type { CostApi } from './cost.ts'
 import type { SettingsApi } from './settings.ts'
 import type { CredentialsApi } from './credentials.ts'
 import type { LlmApi } from './llm.ts'
@@ -29,6 +30,7 @@ export interface ApiProxy {
   agentPresets: AgentPresetsApi
   events: EventsApi
   goals: GoalsApi
+  cost: CostApi
   settings: SettingsApi
   credentials: CredentialsApi
   mcp: McpApi
@@ -60,6 +62,7 @@ export type { SkillsApi, SkillEntry } from './skills.ts'
 export type { AgentPresetsApi, AgentPresetEntry } from './agent-presets.ts'
 export type { EventsApi, MuxFrame, HostFrame, QueuedInboxItem, ToolCallView, ToolEventView, ToolResultView } from './events.ts'
 export type { GoalsApi, GoalId, GoalRef } from './goals.ts'
+export type { CostApi } from './cost.ts'
 export type { SettingsApi, SettingsNamespaceView, SettingsPathOpView, SettingsSecretView } from './settings.ts'
 export type { CredentialsApi, CredentialView } from './credentials.ts'
 export type { McpApi, McpOAuthView, McpToolView } from './mcp.ts'

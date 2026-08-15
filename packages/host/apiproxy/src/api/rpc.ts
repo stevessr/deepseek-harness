@@ -98,6 +98,8 @@ export interface RpcErrorDetailsMap {
   'subagent-not-resumable': { childSessionId: SessionId }
   'subagent-unauthorized': { childSessionId: SessionId }
   'subagent-delivery-unavailable': { childSessionId: SessionId }
+  /** The cost capability is not composed; the message names the missing service. */
+  'cost-unavailable': {}
   'internal': {}
 }
 

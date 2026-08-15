@@ -12,6 +12,7 @@ import type { SkillsApi } from './skills.ts'
 import type { GoalsApi } from './goals.ts'
 import type { SettingsApi } from './settings.ts'
 import type { CredentialsApi } from './credentials.ts'
+import type { CostApi } from './cost.ts'
 import type { LlmApi } from './llm.ts'
 import type { McpApi } from './mcp.ts'
 import type { SubagentsApi } from './subagents.ts'
@@ -78,6 +79,9 @@ export interface RpcMethodMap {
   'mcp.oauth': McpApi['oauth']
   'mcp.reconnect': McpApi['reconnect']
   'mcp.setToolEnabled': McpApi['setToolEnabled']
+  'cost.summary': CostApi['summary']
+  'cost.pricing': CostApi['pricing']
+  'cost.refresh': CostApi['refresh']
 }
 
 /** Business request payload of method K (reaches through the RpcRequest narrow form to payload). */

@@ -90,6 +90,7 @@ export class ApiProxyService extends Service implements ApiProxy {
   readonly credentials: ApiProxy['credentials']
   readonly mcp: ApiProxy['mcp']
   readonly llm: ApiProxy['llm']
+  readonly cost: ApiProxy['cost']
   readonly events: ApiProxy['events']
   readonly downloads: ApiProxy['downloads']
   readonly respond: ApiProxy['respond']
@@ -119,6 +120,7 @@ export class ApiProxyService extends Service implements ApiProxy {
     this.credentials = api.credentials
     this.mcp = api.mcp
     this.llm = api.llm
+    this.cost = api.cost
     this.events = api.events
     this.downloads = api.downloads
     // createApiProxy returns closures (no `this` capture), so the bind is

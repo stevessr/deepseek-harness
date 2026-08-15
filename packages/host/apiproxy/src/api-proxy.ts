@@ -75,6 +75,8 @@ import type {} from '@deepseek-ai/dsh-commands'
 // merges `ctx.dynamicCordisRunner`, and a dependency on that package would
 // rebuild the api-remotes cycle this direction exists to avoid.
 import type {} from '@deepseek-ai/dsh-cordis-host-runner/types'
+// Type-only: resolves ctx.cost for the cost domain.
+import type {} from '@deepseek-ai/dsh-cost'
 import type {} from '@deepseek-ai/dsh-skill'
 // The settings/credentials seams: brand guards run at this wire boundary; the
 // service reads stay optional (`ctx.get`) so a composition without either
@@ -1926,6 +1928,11 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return { code: 'internal', message: 'credentials service is absent: this deployment does not mount a credential provider (e.g. @deepseek-ai/dsh-credentials-local) in its composition', details: {} }
   }
 
+  /** Missing-service report shared by the cost domain. */
+  function costAbsent(): RpcError {
+    return { code: 'cost-unavailable', message: 'cost service is absent: this deployment does not mount @deepseek-ai/dsh-cost in its composition', details: {} }
+  }
+
   /** Missing-service report for an optional MCP OAuth management deployment. */
   function mcpOAuthAbsent(): RpcError {
     return { code: 'internal', message: 'MCP OAuth management is unavailable: this deployment has no OAuth-enabled MCP HTTP client', details: {} }
@@ -3372,6 +3379,33 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         return ok(request, {})
       },
     },
+
+    cost: {
+      async summary(request, signal) {
+        const cost = ctx.get('cost')
+        if (cost === undefined) return err(request, costAbsent())
+        try {
+          return ok(request, await cost.summary(signal))
+        } catch (error: unknown) {
+          return err(request, {
+            code: 'cost-unavailable',
+            message: `cost summary failed: ${error instanceof Error ? error.message : String(error)}`,
+            details: {},
+          })
+        }
+      },
+      async pricing(request, signal) {
+        const cost = ctx.get('cost')
+        if (cost === undefined) return err(request, costAbsent())
+        return ok(request, await cost.pricing(signal))
+      },
+      async refresh(request, signal) {
+        const cost = ctx.get('cost')
+        if (cost === undefined) return err(request, costAbsent())
+        return ok(request, await cost.refresh(signal))
+      },
+    },
+
     mcp: {
       oauth(request) {
         const registry = ctx.get('mcpOAuth')

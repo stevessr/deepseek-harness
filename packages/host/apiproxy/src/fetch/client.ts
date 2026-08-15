@@ -65,6 +65,9 @@ import {
   mcpOauthValueSchema, mcpReconnectValueSchema, mcpSetToolEnabledValueSchema,
 } from '../api/mcp.schema.ts'
 import {
+  costPricingValueSchema, costRefreshValueSchema, costSummaryValueSchema,
+} from '../api/cost.schema.ts'
+import {
   subagentHistoryValueSchema,
   subagentInterruptValueSchema,
   subagentListValueSchema,
@@ -169,6 +172,11 @@ export interface IApiClient {
     models(payload: RequestPayload<'llm.models'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'llm.models'>>>
     discoverModels(payload: RequestPayload<'llm.discoverModels'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'llm.discoverModels'>>>
   }
+  cost: {
+    summary(payload: RequestPayload<'cost.summary'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'cost.summary'>>>
+    pricing(payload: RequestPayload<'cost.pricing'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'cost.pricing'>>>
+    refresh(payload: RequestPayload<'cost.refresh'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'cost.refresh'>>>
+  }
   /** client-response passthrough (rpcId is a backfill of the server-request's id — never minted here). */
   respond(message: ClientResponse, signal?: AbortSignal): Promise<RpcReceipt>
 }
@@ -233,6 +241,9 @@ const UNARY_VALUE_SCHEMAS: { [K in keyof RpcMethodMap]: z.ZodType<Wire<ResponseV
   'mcp.oauth': mcpOauthValueSchema,
   'mcp.reconnect': mcpReconnectValueSchema,
   'mcp.setToolEnabled': mcpSetToolEnabledValueSchema,
+  'cost.summary': costSummaryValueSchema,
+  'cost.pricing': costPricingValueSchema,
+  'cost.refresh': costRefreshValueSchema,
 }
 
 /** Default timeout for bounded unary calls (rpc-compare 2026-07-19: a hung host must not leave callers pending forever). */
@@ -514,6 +525,12 @@ export abstract class AbstractApiClient implements IApiClient {
     providers: (payload, signal) => this.callUnary('llm.providers', payload, signal),
     models: (payload, signal) => this.callUnary('llm.models', payload, signal),
     discoverModels: (payload, signal) => this.callUnary('llm.discoverModels', payload, signal),
+  }
+
+  readonly cost: IApiClient['cost'] = {
+    summary: (payload, signal) => this.callUnary('cost.summary', payload, signal),
+    pricing: (payload, signal) => this.callUnary('cost.pricing', payload, signal),
+    refresh: (payload, signal) => this.callUnary('cost.refresh', payload, signal),
   }
 
   readonly events: IApiClient['events'] = {

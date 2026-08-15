@@ -60,6 +60,9 @@
       "path": "../../session/session-projection"
     },
     {
+      "path": "../../cost/cost"
+    },
+    {
       "path": "../../session/session-projection-cache"
     },
     {

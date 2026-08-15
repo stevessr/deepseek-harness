@@ -1,0 +1,295 @@
+// @vitest-environment jsdom
+/** Section behavior over a scripted wire face: totals, usage and pricing tables, the refresh action, and the manual price editor. */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-web-react'
+import type { RpcResponse } from '@deepseek-ai/dsh-api-remotes/client'
+import { CostSection } from '../src/client/CostSection.tsx'
+import type { CostSectionInjected } from '../src/client/CostSection.tsx'
+import { CostSettingsStore } from '../src/client/store.ts'
+import { zh } from '../src/client/locales.ts'
+
+afterEach(cleanup)
+
+const t: CostSectionInjected['t'] = key => zh[key]
+
+let nextRpc = 0
+function ok<T>(value: T): RpcResponse<T> {
+  return { rpcId: ('r-' + String(nextRpc++)) as RpcResponse<T>['rpcId'], result: { ok: true, value } }
+}
+function fail<T>(message: string): RpcResponse<T> {
+  return { rpcId: ('r-' + String(nextRpc++)) as RpcResponse<T>['rpcId'], result: { ok: false, error: { code: 'internal', message, details: {} } } }
+}
+
+const SUMMARY = {
+  rows: [{
+    model: 'deepseek-chat',
+    inputTokens: 1_000_000,
+    outputTokens: 500_000,
+    cacheReadTokens: 10_000,
+    cacheWriteTokens: 20_000,
+    calls: 3,
+    costUsd: 1.2345,
+    source: 'official' as const,
+  }],
+  totals: {
+    costUsd: 1.2345,
+    inputTokens: 1_000_000,
+    outputTokens: 500_000,
+    cacheReadTokens: 10_000,
+    cacheWriteTokens: 20_000,
+    calls: 3,
+  },
+}
+
+const PRICING = {
+  fetchedAt: 1_700_000_000_000,
+  sourceStatus: 'ok' as const,
+  sourceError: null,
+  defaults: { input: 15, output: 75, cacheRead: 5, cacheWrite: 10 },
+  models: [
+    {
+      model: 'deepseek-chat',
+      name: 'DeepSeek Chat',
+      input: 0.27,
+      output: 1.1,
+      cacheRead: 0.07,
+      cacheWrite: 0.27,
+      source: 'official' as const,
+      pricingSource: 'https://api-docs.deepseek.com/pricing',
+    },
+    {
+      model: 'ghost',
+      name: undefined,
+      input: 15,
+      output: 75,
+      cacheRead: 5,
+      cacheWrite: 10,
+      source: 'default' as const,
+    },
+    {
+      model: 'custom-model',
+      input: 1,
+      output: 2,
+      cacheRead: 3,
+      cacheWrite: 4,
+      source: 'manual' as const,
+    },
+  ],
+}
+
+const NAMESPACE = {
+  ns: 'cost',
+  schema: {},
+  value: { prices: {} },
+  applies: 'live' as const,
+  secrets: [],
+  revision: 0,
+}
+
+interface Wire {
+  cost: {
+    summary: () => Promise<RpcResponse<typeof SUMMARY>>
+    pricing: () => Promise<RpcResponse<typeof PRICING>>
+    refresh: () => Promise<RpcResponse<typeof PRICING>>
+  }
+  settings: {
+    describe: () => Promise<RpcResponse<{ writable: boolean; hasDocument: boolean; namespaces: typeof NAMESPACE[] }>>
+    update: (payload: { ns: string; patch: object; expectedRevision?: number }) => Promise<RpcResponse<unknown>>
+    mutate: (payload: { ns: string; ops: object[]; expectedRevision?: number }) => Promise<RpcResponse<unknown>>
+  }
+}
+
+function api(overrides: Partial<Wire> = {}): { face: Wire; writes: { update: object[]; mutate: object[] } } {
+  const writes: { update: object[]; mutate: object[] } = { update: [], mutate: [] }
+  const face: Wire = {
+    cost: {
+      summary: () => Promise.resolve(ok(SUMMARY)),
+      pricing: () => Promise.resolve(ok(PRICING)),
+      refresh: () => Promise.resolve(ok(PRICING)),
+    },
+    settings: {
+      describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [NAMESPACE] })),
+      update: (payload) => {
+        writes.update.push(payload)
+        return Promise.resolve(ok(NAMESPACE))
+      },
+      mutate: (payload) => {
+        writes.mutate.push(payload)
+        return Promise.resolve(ok(NAMESPACE))
+      },
+    },
+    ...overrides,
+  }
+  return { face, writes }
+}
+
+async function renderSection(face: Wire, store?: CostSettingsStore) {
+  const controller = store ?? new CostSettingsStore(face as never)
+  await controller.load()
+  const view = render(
+    <CostSection
+      controller={controller}
+      useSnapshot={bindSnapshotSelector(controller.store)}
+      api={face as never}
+      t={t}
+    />,
+  )
+  return { view, controller }
+}
+
+describe('CostSection', () => {
+  it('renders the totals strip, the usage table, and the pricing table', async () => {
+    const { face } = api()
+    await renderSection(face as never)
+    expect(screen.getByText('费用统计')).toBeDefined()
+    expect(screen.getAllByText('$1.23').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('1.00M').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('500K').length).toBeGreaterThanOrEqual(2)
+    // Usage row (the pricing caption repeats the model id).
+    expect(screen.getAllByText('deepseek-chat').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('官方').length).toBeGreaterThan(0)
+    // Pricing rows with display names and source badges.
+    expect(screen.getByText('DeepSeek Chat')).toBeDefined()
+    expect(screen.getByText('ghost')).toBeDefined()
+    expect(screen.getByText('默认')).toBeDefined()
+    expect(screen.getByText('custom-model')).toBeDefined()
+    expect(screen.getByText('自定义')).toBeDefined()
+    expect(screen.getByText('刷新价格')).toBeDefined()
+    expect(screen.getByText('添加自定义价格')).toBeDefined()
+  })
+
+  it('shows the load failure with a retry path', async () => {
+    const { face } = api({
+      cost: {
+        summary: () => Promise.resolve(fail('no summary')),
+        pricing: () => Promise.resolve(ok(PRICING)),
+        refresh: () => Promise.resolve(ok(PRICING)),
+      },
+    })
+    const store = new CostSettingsStore(face as never)
+    await store.load()
+    const { view } = await renderSection(face as never, store)
+    expect(screen.getByText('加载费用页面失败: no summary')).toBeDefined()
+    fireEvent.click(screen.getByText('重试'))
+    expect(view).toBeDefined()
+  })
+
+  it('refreshes the catalog through the host', async () => {
+    const { face } = api()
+    const refresh = vi.fn(() => Promise.resolve(ok(PRICING)))
+    face.cost.refresh = refresh
+    const { view } = await renderSection(face as never)
+    await act(async () => {
+      fireEvent.click(screen.getByText('刷新价格'))
+    })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(view).toBeDefined()
+  })
+
+  it('adds a manual override through the settings write path', async () => {
+    const { face, writes } = api()
+    await renderSection(face as never)
+    fireEvent.click(screen.getByText('添加自定义价格'))
+    const dialog = screen.getByRole('dialog', { name: '自定义价格' })
+    fireEvent.change(within(dialog).getByLabelText('模型 ID'), { target: { value: 'brand-new' } })
+    fireEvent.change(within(dialog).getByLabelText('输入 $/1M'), { target: { value: '1' } })
+    fireEvent.change(within(dialog).getByLabelText('输出 $/1M'), { target: { value: '2' } })
+    fireEvent.change(within(dialog).getByLabelText('缓存读 $/1M'), { target: { value: '3' } })
+    fireEvent.change(within(dialog).getByLabelText('缓存写 $/1M'), { target: { value: '4' } })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByText('保存'))
+    })
+    expect(writes.update).toEqual([{
+      ns: 'cost',
+      patch: { prices: { 'brand-new': { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } } },
+      expectedRevision: 0,
+    }])
+  })
+
+  it('edits an existing row with its current values prefilled', async () => {
+    const { face, writes } = api()
+    await renderSection(face as never)
+    const customRow = screen.getByText('custom-model').closest('tr')
+    expect(customRow).not.toBeNull()
+    fireEvent.click(within(customRow as HTMLElement).getByText('编辑'))
+    const dialog = screen.getByRole('dialog', { name: '自定义价格' })
+    expect((within(dialog).getByLabelText('输入 $/1M') as HTMLInputElement).value).toBe('1')
+    fireEvent.change(within(dialog).getByLabelText('输入 $/1M'), { target: { value: '7' } })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByText('保存'))
+    })
+    expect(writes.update).toEqual([{
+      ns: 'cost',
+      patch: { prices: { 'custom-model': { input: 7, output: 2, cacheRead: 3, cacheWrite: 4 } } },
+      expectedRevision: 0,
+    }])
+  })
+
+  it('removes a manual override through the mutate path', async () => {
+    const { face, writes } = api()
+    await renderSection(face as never)
+    const customRow = screen.getByText('custom-model').closest('tr')
+    expect(customRow).not.toBeNull()
+    await act(async () => {
+      fireEvent.click(within(customRow as HTMLElement).getByText('重置'))
+    })
+    expect(writes.mutate).toEqual([{
+      ns: 'cost',
+      ops: [{ op: 'unset', path: ['prices', 'custom-model'] }],
+      expectedRevision: 0,
+    }])
+  })
+
+  it('validates the editor fields before writing', async () => {
+    const { face, writes } = api()
+    await renderSection(face as never)
+    fireEvent.click(screen.getByText('添加自定义价格'))
+    const dialog = screen.getByRole('dialog', { name: '自定义价格' })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByText('保存'))
+    })
+    expect(screen.getByText('请输入模型 ID。')).toBeDefined()
+    fireEvent.change(within(dialog).getByLabelText('模型 ID'), { target: { value: 'deepseek-chat' } })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByText('保存'))
+    })
+    expect(screen.getByText('该模型已有价格行。')).toBeDefined()
+    fireEvent.change(within(dialog).getByLabelText('模型 ID'), { target: { value: 'other' } })
+    fireEvent.change(within(dialog).getByLabelText('输入 $/1M'), { target: { value: '-1' } })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByText('保存'))
+    })
+    expect(screen.getByText('请为每一项填写非负价格。')).toBeDefined()
+    expect(writes.update).toEqual([])
+  })
+
+  it('hides the write controls when the settings provider is read-only', async () => {
+    const { face } = api({
+      settings: {
+        describe: () => Promise.resolve(ok({ writable: false, hasDocument: false, namespaces: [NAMESPACE] })),
+        update: () => Promise.resolve(fail('unused')),
+        mutate: () => Promise.resolve(fail('unused')),
+      },
+    })
+    await renderSection(face as never)
+    expect(screen.queryByText('添加自定义价格')).toBeNull()
+    expect(screen.queryByText('编辑')).toBeNull()
+    expect(screen.getByText('当前部署的设置文档为只读。')).toBeDefined()
+  })
+
+  it('reports a refresh failure inline', async () => {
+    const { face } = api({
+      cost: {
+        summary: () => Promise.resolve(ok(SUMMARY)),
+        pricing: () => Promise.resolve(ok(PRICING)),
+        refresh: () => Promise.resolve(fail('catalog down')),
+      },
+    })
+    await renderSection(face as never)
+    await act(async () => {
+      fireEvent.click(screen.getByText('刷新价格'))
+    })
+    await waitFor(() => expect(screen.getByText('catalog down')).toBeDefined())
+  })
+})
