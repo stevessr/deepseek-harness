@@ -77,6 +77,13 @@ export interface ConnectionHandle {
   start(sinks: ConnectionSinks, config?: ConnectionConfig): { stop(): void }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** The browser transport service provided by the connection plugin. */
+    connection: ConnectionHandle
+  }
+}
+
 /**
  * Client plugin body: pick the api by page mode and provide ctx.connection.
  * @param ctx - client cordis context.

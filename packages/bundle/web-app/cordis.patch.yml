@@ -181,6 +181,12 @@
         # its literals, for example: ['app.internal', ...ctx.webRuntime.trustedHosts].
         trustedHosts: !!js ctx.webRuntime.trustedHosts
 
+    # Loopback-only human PTY controls. The bridge delegates ownership to the
+    # selected Agent's terminal registry and never accepts trusted-LAN calls.
+    - id: terminal-web
+      name: '@deepseek-ai/dsh-terminal-web'
+      inject: [connection, agents, agentPresets]
+
     - id: api-remotes
       name: '@deepseek-ai/dsh-api-remotes'
 
@@ -271,6 +277,10 @@
     # Background jobs: the session-header list over the jobsBySession mirror.
     - id: ui-jobs
       name: '@deepseek-ai/dsh-client-ui-jobs'
+
+    # Loopback human terminal: sidebar trigger plus frame-wide PTY overlay.
+    - id: ui-terminal
+      name: '@deepseek-ai/dsh-client-ui-terminal'
 
     # Goal surface: GoalBar in the input dock over the goal session projection.
     - id: ui-goal

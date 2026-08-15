@@ -184,6 +184,7 @@ export class LocalPtySession implements TerminalBackendSession {
   private closing = false
   private closePromise: Promise<void> | undefined
   private transportFailure: Error | undefined
+  private writeTail: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly terminal: SubprocessTerminalHandle,
@@ -220,6 +221,20 @@ export class LocalPtySession implements TerminalBackendSession {
     } finally {
       this.initializing = false
     }
+  }
+
+  /**
+   * Write raw input for a human-facing interactive client. Writes are serialized
+   * so browser keystrokes cannot overtake one another at an asynchronous provider.
+   * @param data - UTF-8 input without implicit newline conversion.
+   * @returns completion of the provider write.
+   */
+  write(data: string): Promise<void> {
+    if (this.closing) throw new Error('PTY session is closing')
+    if (this.statusValue.kind === 'exited') throw new Error('PTY session has exited')
+    const write = this.writeTail.then(() => this.terminal.write(data))
+    this.writeTail = write.then(() => undefined, () => undefined)
+    return write
   }
 
   startSend(request: TerminalSendRequest): TerminalSendOperation {

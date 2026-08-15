@@ -514,6 +514,10 @@ Run commands in a persistent bash shell. State, including the current directory 
     "command": {
       "type": "string",
       "description": "The bash command to run. Relative path is preferred in the command."
+    },
+    "timeoutMs": {
+      "type": "number",
+      "description": "Optional wall-clock limit for this command in milliseconds."
     }
   },
   "required": [

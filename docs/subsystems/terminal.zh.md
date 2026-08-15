@@ -45,6 +45,8 @@ interface TerminalBackendSession {
   readonly pid?: number
   /** Start one exclusive send operation. */
   startSend(request: TerminalSendRequest): TerminalSendOperation
+  /** Write raw UTF-8 input without adding a newline or waiting for readiness. */
+  write(data: string): Promise<void>
   /** Read one bounded page from retained scrollback. */
   read(request: TerminalReadRequest): TerminalReadResult
   /** Signal the verified foreground process group. */
@@ -142,6 +144,15 @@ hasOwnerActivity(owner: Agent): boolean
  * @returns live operation handle for foreground await or task registration.
  */
 startSend(owner: Agent, id: TerminalSessionId, request: TerminalSendRequest): TerminalSendOperation
+
+/**
+ * Write raw input to an owned PTY without starting a model-style readiness wait.
+ * @param owner - exact session owner.
+ * @param id - target PTY identity.
+ * @param data - UTF-8 input, including any control characters or newline.
+ * @returns completion of the backend write.
+ */
+async write(owner: Agent, id: TerminalSessionId, data: string): Promise<void>
 
 /**
  * Read one bounded scrollback page from an owned session.

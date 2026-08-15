@@ -51,6 +51,7 @@ class StubSession implements TerminalBackendSession {
   readonly motd = 'stub ready'
   readonly pid = 123
   closed: string[] = []
+  writes: string[] = []
   statusValue: TerminalSessionStatus = { kind: 'running' }
   operation: TerminalSendOperation | undefined
   rejectSend = false
@@ -81,6 +82,10 @@ class StubSession implements TerminalBackendSession {
     }
     this.operation = operation
     return operation
+  }
+
+  async write(data: string): Promise<void> {
+    this.writes.push(data)
   }
 
   read(request: TerminalReadRequest) {
@@ -170,6 +175,23 @@ describe('TerminalSessionService ownership and lifecycle', () => {
     expect(() => ctx.terminals.read(foreign, created.sessionId)).toThrow('belongs to another agent')
     expect(() => ctx.terminals.signal(foreign, created.sessionId, 'SIGINT')).toThrow('belongs to another agent')
     await expect(Promise.resolve().then(() => ctx.terminals.kill(foreign, created.sessionId))).rejects.toThrow('belongs to another agent')
+  })
+
+  it('writes raw input to the exact owner and rejects an active model send', async () => {
+    const ctx = await harness()
+    const b = backend()
+    ctx.terminals.registerBackend(b.provider)
+    const owner = stubAgent(ctx, 'owner')
+    ctx.agents.register(owner)
+    const created = await ctx.terminals.spawn(owner, { type: 'stub' })
+
+    await ctx.terminals.write(owner, created.sessionId, 'echo raw\u000d')
+    expect(b.sessions[0]?.writes).toEqual(['echo raw\u000d'])
+
+    const operation = ctx.terminals.startSend(owner, created.sessionId, { text: 'busy', submit: false })
+    await expect(ctx.terminals.write(owner, created.sessionId, 'blocked')).rejects.toMatchObject({ code: 'SEND_ACTIVE' })
+    operation.cancel()
+    await operation.done
   })
 
   it('rejects unknown backends, non-live owners, duplicate names, and active sends', async () => {
@@ -512,6 +534,7 @@ describe('TerminalSessionService ownership and lifecycle', () => {
     b.sessions[0]!.closeGate = Promise.withResolvers<undefined>()
     const first = ctx.terminals.kill(owner, created.sessionId)
     expect(() => ctx.terminals.startSend(owner, created.sessionId, { text: '', submit: false })).toThrow('closing')
+    await expect(ctx.terminals.write(owner, created.sessionId, 'closing')).rejects.toThrow('closing')
     const second = ctx.terminals.kill(owner, created.sessionId)
     b.sessions[0]!.closeGate?.resolve(undefined)
     expect(await first).toBe(true)

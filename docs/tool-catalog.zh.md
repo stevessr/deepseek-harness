@@ -516,6 +516,10 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
     "command": {
       "type": "string",
       "description": "The bash command to run. Relative path is preferred in the command."
+    },
+    "timeoutMs": {
+      "type": "number",
+      "description": "Optional wall-clock limit for this command in milliseconds."
     }
   },
   "required": [

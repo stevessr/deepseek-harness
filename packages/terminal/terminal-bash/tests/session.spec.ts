@@ -216,6 +216,33 @@ describe('LocalPtySession readiness and output', () => {
     expect(operation.cancel()).toBe(false)
   })
 
+  it('writes raw input without readiness conversion and preserves the write queue after failure', async () => {
+    const terminal = new FakeTerminal()
+    const session = makeSession(terminal, terminal.inspector, config())
+
+    const enter = String.fromCharCode(13)
+    await session.write(`raw${enter}`)
+    expect(terminal.writes).toEqual([`raw${enter}`])
+
+    terminal.throwWrite = true
+    await expect(session.write('failed')).rejects.toThrow('write failed')
+    terminal.throwWrite = false
+    await session.write('after failure')
+    expect(terminal.writes).toEqual([`raw${enter}`, 'after failure'])
+
+    terminal.autoExitOnKill = false
+    const closing = session.close('raw write test')
+    expect(() => session.write('closing')).toThrow('PTY session is closing')
+    terminal.emitExit()
+    await closing
+
+    const exitedTerminal = new FakeTerminal()
+    const exitedSession = makeSession(exitedTerminal, exitedTerminal.inspector, config())
+    exitedTerminal.emitExit()
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+    expect(() => exitedSession.write('exited')).toThrow('PTY session has exited')
+  })
+
   it('does not reuse a pre-write stdin wait as post-write readiness', async () => {
     vi.useFakeTimers()
     const terminal = new FakeTerminal()

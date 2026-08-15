@@ -68,6 +68,8 @@ class StubSession implements TerminalBackendSession {
     return operation
   }
 
+  async write(_data: string): Promise<void> {}
+
   read() {
     return { text: 'history', totalLines: 1, lineBegin: 0, lineEnd: 1, truncated: false }
   }

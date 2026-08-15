@@ -63,12 +63,13 @@ function call(
   owner: Agent | undefined,
   command: string,
   signal = new AbortController().signal,
+  timeoutMs?: number,
 ) {
   return ctx.tools.execute({
     signal,
     callId: CallId(`persistent-bash-${++callNumber}`),
     name: 'bash',
-    arguments: { command },
+    arguments: { command, ...timeoutMs === undefined ? {} : { timeoutMs } },
     ...owner === undefined ? {} : { agent: owner },
   })
 }
@@ -205,6 +206,8 @@ class StubPtySession implements TerminalBackendSession {
     }
     return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
   }
+
+  async write(_data: string): Promise<void> {}
 
   read(request: TerminalReadRequest) {
     if (this.mode === 'empty-read') {
@@ -463,9 +466,18 @@ describe('tool-bash-persistent', () => {
     await call(ctx, owner, 'warm up')
     stub.sessions[0]!.mode = 'wait-for-abort'
     const result = await call(ctx, owner, 'hang')
-    expect(text(result)).toContain('timed out after 0 seconds or experienced an OOM error')
+    expect(text(result)).toContain('timed out after 0 seconds. Below is partial output:')
     expect(text(result)).toContain('partial output')
     expect(text(result)).toContain('next bash call starts from the workspace')
+    expect(stub.sessions[0]?.closed).toContain('persistent bash command timed out')
+  })
+
+  it('honors a per-call timeout override', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', timeoutMs: 60_000 })
+    await call(ctx, owner, 'warm up')
+    stub.sessions[0]!.mode = 'wait-for-abort'
+    const result = await call(ctx, owner, 'short deadline', undefined, 10)
+    expect(text(result)).toContain('timed out after 0 seconds. Below is partial output:')
     expect(stub.sessions[0]?.closed).toContain('persistent bash command timed out')
   })
 
@@ -555,6 +567,7 @@ describe('tool-bash-persistent', () => {
     controller.abort(new Error('caller stopped'))
     expect((await call(ctx, owner, 'pwd', controller.signal)).isError).toBe(true)
     expect(stub.sessions).toHaveLength(0)
+    expect(text(await call(ctx, owner, 'pwd', undefined, 0))).toContain('timeoutMs must be a positive safe integer')
 
     expect(() => {
       ToolBashPersistent.apply(new Context(), { backendType: '' })

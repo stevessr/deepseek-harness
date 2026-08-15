@@ -11,8 +11,7 @@ import type { TerminalReadResult, TerminalSendResult, TerminalSessionId } from '
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
-// TODO: Replace the file-search advice; arbitrary command output need not come from a searchable file.
-const TRUNCATED_MESSAGE = '<response clipped><NOTE>To save on context only part of this file has been shown to you. You should retry this tool after you have searched inside the file with `grep -n` in order to find the line numbers of what you are looking for.</NOTE>'
+const TRUNCATED_MESSAGE = '<response clipped><NOTE>Only part of the command output is shown. Narrow the command, page it, or redirect it to a file before reading a smaller section.</NOTE>'
 const LOST_PREFIX_MESSAGE = '<response clipped><NOTE>The beginning of this command output was dropped by the terminal scrollback limit. The following text is the earliest retained output.</NOTE>\n'
 const SHELL_RESET_MESSAGE = 'The persistent bash shell was reset; the next bash call starts from the workspace with a fresh current directory and environment.'
 const SHELL_PROMPT = '__DSH_PERSISTENT_BASH_PROMPT__ '
@@ -275,9 +274,10 @@ async function executeCommand(
   owner: Agent,
   command: string,
   config: ResolvedConfig,
+  timeoutMs: number,
   upstream: AbortSignal,
 ): Promise<string> {
-  using commandDeadline = deadline(upstream, config.timeoutMs, TIMEOUT_CODE)
+  using commandDeadline = deadline(upstream, timeoutMs, TIMEOUT_CODE)
   const id = await shells.get(owner, commandDeadline.signal)
   const marker = markers()
   const wrapped = wrapCommand(command, marker)
@@ -313,8 +313,7 @@ async function executeCommand(
       )
       await shells.reset(owner, 'persistent bash command timed out')
       return [
-        // TODO: Report a timeout only; this signal does not establish an OOM.
-        `Your command timed out after ${Math.round(timedOut.timeoutMs / 1000)} seconds or experienced an OOM error. Below is partial output:`,
+        `Your command timed out after ${Math.round(timedOut.timeoutMs / 1000)} seconds. Below is partial output:`,
         partial,
         SHELL_RESET_MESSAGE,
       ].join('\n')
@@ -380,6 +379,10 @@ function registerPersistentBash(ctx: Context, config: ResolvedConfig): void {
         required: true,
         description: 'The bash command to run. Relative path is preferred in the command.',
       },
+      timeoutMs: {
+        type: 'number',
+        description: 'Optional wall-clock limit for this command in milliseconds.',
+      },
     },
     output: {
       schema: { type: 'string' },
@@ -391,7 +394,11 @@ function registerPersistentBash(ctx: Context, config: ResolvedConfig): void {
       if (owner === undefined) throw new Error('bash requires an owning agent session')
       return serialized(owner, async () => {
         exec.signal.throwIfAborted()
-        return executeCommand(ctx, shells, owner, args.command, config, exec.signal)
+        const timeoutMs = args.timeoutMs ?? config.timeoutMs
+        if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
+          throw new Error('timeoutMs must be a positive safe integer')
+        }
+        return executeCommand(ctx, shells, owner, args.command, config, timeoutMs, exec.signal)
       })
     },
     presentCall: args => ({ card: 'terminal', title: args.command }),

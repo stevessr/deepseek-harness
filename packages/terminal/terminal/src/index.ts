@@ -254,6 +254,20 @@ export class TerminalSessionService extends Service {
   }
 
   /**
+   * Write raw input to an owned PTY without starting a model-style readiness wait.
+   * @param owner - exact session owner.
+   * @param id - target PTY identity.
+   * @param data - UTF-8 input, including any control characters or newline.
+   * @returns completion of the backend write.
+   */
+  async write(owner: Agent, id: TerminalSessionId, data: string): Promise<void> {
+    const record = this.expectOwned(owner, id)
+    if (record.closing !== undefined) throw new Error(`PTY session ${id} is closing`)
+    if (record.active !== undefined) throw new TerminalError(`PTY session ${id} already has an active send`, 'SEND_ACTIVE')
+    await record.session.write(data)
+  }
+
+  /**
    * Read one bounded scrollback page from an owned session.
    * @param owner - exact session owner.
    * @param id - target PTY identity.
