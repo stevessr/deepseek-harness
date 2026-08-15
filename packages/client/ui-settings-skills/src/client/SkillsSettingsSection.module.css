@@ -1,0 +1,136 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.title {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.intro {
+  color: var(--dsh-color-text-secondary, inherit);
+  margin: 0;
+}
+
+.message,
+.empty {
+  color: var(--dsh-color-text-secondary, inherit);
+  margin: 0;
+}
+
+.error {
+  color: var(--dsh-color-danger, inherit);
+  margin: 0;
+}
+
+.failure {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.retry,
+.mode select {
+  background: var(--dsh-color-surface, inherit);
+  border: 1px solid var(--dsh-color-border, currentColor);
+  border-radius: 6px;
+  color: inherit;
+  padding: 6px 8px;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.group,
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.groupTitle {
+  font-size: 14px;
+  margin: 0;
+}
+
+.workspacePath {
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 8px;
+  opacity: 0.75;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  border: 1px solid var(--dsh-color-border, currentColor);
+  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 320px);
+  padding: 12px;
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 650;
+}
+
+.description {
+  margin: 0;
+}
+
+.path {
+  font-size: 12px;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+
+.badges {
+  display: flex;
+  gap: 6px;
+}
+
+.badge {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
+  opacity: 0.85;
+  padding: 1px 7px;
+}
+
+.badge[data-invocable='false'] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.mode {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modeHint {
+  font-size: 12px;
+  opacity: 0.8;
+}

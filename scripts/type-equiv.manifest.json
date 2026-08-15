@@ -1142,6 +1142,16 @@
     },
     {
       "doc": "docs/subsystems/skills.md",
+      "symbol": "SkillPolicyMode",
+      "source": "packages/skill/skill/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/skills.md",
+      "symbol": "SkillPresentationPolicy",
+      "source": "packages/skill/skill/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/skills.md",
       "symbol": "SkillSummary",
       "source": "packages/skill/skill/src/index.ts"
     },

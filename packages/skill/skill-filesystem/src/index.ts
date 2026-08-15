@@ -2,9 +2,9 @@
  * Local filesystem skill provider.
  *
  * This package is one implementation of the `ctx.skills` provider registry. It
- * discovers directory-bundle and flat Markdown skills from project, custom, and
- * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
- * filesystem service is present.
+ * discovers directory-bundle and flat Markdown skills from project, system,
+ * custom, and user roots, parses YAML frontmatter, and loads bodies through
+ * `ctx.fs` when a filesystem service is present.
  *
  * @module @deepseek-ai/dsh-skill-filesystem
  */
@@ -36,6 +36,7 @@ import {
 const PROJECT_DSH_RANK = 100
 const PROJECT_AGENTS_RANK = 200
 const CUSTOM_RANK = 300
+const SYSTEM_DSH_RANK = 450
 const USER_DSH_RANK = 400
 const USER_AGENTS_RANK = 500
 const DEFAULT_WATCH_STABILITY_THRESHOLD_MS = 200
@@ -88,12 +89,19 @@ export const Config: Schema<Config> = z.object({
   bundledSkillDir: z.string(),
 })
 
-interface SkillRoot {
+/** One filesystem root scanned by the local provider or the skill manager inventory. */
+export interface SkillRoot {
+  /** Directory containing directory-bundle or flat Markdown skills. */
   path: string
+  /** Discovery source label carried by candidates from this root. */
   source: SkillSource
+  /** Lower ranks win duplicate names within one registry layer. */
   rank: number
+  /** Whether discovery and watcher relevance skip the `.system` child. */
   skipSystem?: boolean
+  /** Project root owning this workspace-scoped root. */
   projectRoot?: string
+  /** Whether reads bypass `ctx.fs` and treat host files as trusted. */
   trustedHost?: boolean
 }
 
@@ -190,7 +198,7 @@ export class FileSystemSkillProvider implements SkillProvider {
     }
     const candidates: SkillCandidate[] = []
     for (const root of roots) {
-      for (const skill of await discoverRoot(root, this.ctx, this.name)) {
+      for (const skill of await discoverSkillRoot(root, this.ctx, this.name)) {
         candidates.push(skill)
       }
     }
@@ -250,6 +258,7 @@ export class FileSystemSkillProvider implements SkillProvider {
     roots.push(...this.customSkillDirs.map(path => ({ path, source: 'custom' as const, rank: CUSTOM_RANK })))
     if (this.includeDefaultRoots) {
       roots.push(
+        { path: join(this.dshHome, 'skills', '.system'), source: 'system-dsh', rank: SYSTEM_DSH_RANK },
         { path: join(this.dshHome, 'skills'), source: 'user-dsh', rank: USER_DSH_RANK, skipSystem: true },
         { path: join(this.agentsHome, 'skills'), source: 'user-agents', rank: USER_AGENTS_RANK },
       )
@@ -716,7 +725,14 @@ function hasErrorCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
-async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Promise<SkillCandidate[]> {
+/**
+ * Scan one filesystem root for directory-bundle and flat Markdown skills.
+ * @param root - root to scan; `skipSystem` and `trustedHost` select discovery behavior.
+ * @param ctx - context whose optional `fs` service performs sandboxed reads.
+ * @param provider - provider label recorded on each candidate.
+ * @returns parsed candidates in filename order.
+ */
+export async function discoverSkillRoot(root: SkillRoot, ctx: Context, provider: string): Promise<SkillCandidate[]> {
   const skills: SkillCandidate[] = []
   const entries = await listSkillRootEntries(root, ctx)
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {

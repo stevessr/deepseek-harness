@@ -188,6 +188,36 @@ describe('SkillRegistry registry', () => {
     expect((await ctx.skills.get('both'))?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
   })
 
+  it('applies an optional skill-manager policy to summaries and loaded definitions', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const candidate = memorySkill('managed', 'Managed skill', 1)
+    registerProvider(ctx, new MemoryProvider([candidate]))
+    ctx.provide('skillManager', {
+      resolve(skill: { path?: string }) {
+        return skill.path === '/skills/managed/SKILL.md'
+          ? {
+            mode: 'name',
+            invocation: { modelInvocable: true, userInvocable: true },
+            catalogDescription: false,
+          }
+          : {
+            mode: 'disabled',
+            invocation: { modelInvocable: false, userInvocable: true },
+            catalogDescription: true,
+          }
+      },
+    })
+
+    const listed = await ctx.skills.list()
+    expect(listed[0]).toMatchObject({
+      name: 'managed',
+      invocation: { modelInvocable: false, userInvocable: true },
+      presentation: { catalogDescription: true },
+    })
+    expect((await ctx.skills.get('managed'))?.invocation).toEqual({ modelInvocable: false, userInvocable: true })
+  })
+
   it('validates parsed candidate fields', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)

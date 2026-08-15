@@ -84,6 +84,12 @@
     - id: session-stats
       name: '@deepseek-ai/dsh-session-stats'
 
+    # Whole-user spend accounting: the usageCost projection plus the
+    # models.dev price table with permanent cache and manual overrides.
+    # The Cost settings page consumes the api cost domain.
+    - id: cost
+      name: '@deepseek-ai/dsh-cost'
+
     # Resolve bind host, SSH launch, and display once at boot, then mount the
     # matching dual-face directory picker. Mount -native or -browse directly in
     # an overlay to pin the interaction.
@@ -93,6 +99,11 @@
     # Read-only projection of current Loader entries for trusted client RPCs.
     - id: plugin-inventory
       name: '@deepseek-ai/dsh-host-plugin-inventory'
+
+    # Settings-backed per-skill injection/visibility manager and the grouped
+    # inventory Remote consumed by the Skills settings section.
+    - id: skill-manager
+      name: '@deepseek-ai/dsh-skill-manager'
 
     # The API gateway: the transport-agnostic dispatch face every client shape
     # shares. The base layer's agent-default-model service owns the default model.
@@ -200,8 +211,15 @@
     - id: ui-settings-models
       name: '@deepseek-ai/dsh-client-ui-settings-models'
 
+    - id: ui-settings-cost
+      name: '@deepseek-ai/dsh-client-ui-settings-cost'
+
     - id: ui-settings-plugin-inventory
       name: '@deepseek-ai/dsh-client-ui-settings-plugin-inventory'
+
+    # Per-skill injection/visibility management, grouped by system/user/workspace.
+    - id: ui-settings-skills
+      name: '@deepseek-ai/dsh-client-ui-settings-skills'
 
     - id: ui-conversation
       name: '@deepseek-ai/dsh-client-ui-conversation'
@@ -240,6 +258,15 @@
 
     - id: ui-subagent
       name: '@deepseek-ai/dsh-client-ui-subagent'
+
+    # `!` shell commands in the composer: the host half executes prompts and
+    # serves fish completions; the browser half paints shell mode and feeds the
+    # `!` trigger menu from that endpoint.
+    - id: shell-bang
+      name: '@deepseek-ai/dsh-shell-bang'
+
+    - id: ui-shell-bang
+      name: '@deepseek-ai/dsh-client-ui-shell-bang'
 
     # Background jobs: the session-header list over the jobsBySession mirror.
     - id: ui-jobs

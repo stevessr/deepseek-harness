@@ -36,7 +36,7 @@ export function isSkillName(name: string): boolean {
 }
 
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
-export type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
+export type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'system-dsh' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
 
 /** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
 export type SkillResourceBase =
@@ -50,6 +50,47 @@ export interface SkillInvocationPolicy {
   readonly modelInvocable: boolean
   /** Whether human-facing command catalogs and loaders include this skill. */
   readonly userInvocable: boolean
+}
+
+/** Per-skill management modes understood by optional policy resolvers. */
+export type SkillPolicyMode =
+  | 'default'
+  | 'name'
+  | 'original'
+  | 'disabled'
+  | 'hidden'
+
+/** Model-catalog presentation controls resolved by an optional skill manager. */
+export interface SkillPresentationPolicy {
+  /** False when catalogs render only the skill name; true includes the description. */
+  readonly catalogDescription: boolean
+}
+
+/** Effective invocation and presentation override resolved for one winning skill. */
+export interface SkillPolicy {
+  /** The mode that produced this policy. */
+  readonly mode: SkillPolicyMode
+  /** Effective invocation controls after the override. */
+  readonly invocation: SkillInvocationPolicy
+  /** Effective catalog presentation after the override. */
+  readonly catalogDescription: boolean
+}
+
+/** Identity passed by the registry to an optional per-skill policy resolver. */
+export type SkillPolicySubject = Pick<SkillCandidate, 'name' | 'source' | 'provider' | 'path'>
+
+/**
+ * Optional service (`ctx.skillManager`) that overrides a winning skill's
+ * invocation policy and catalog presentation. Absent service or `undefined`
+ * return keeps the provider-supplied values (original management).
+ */
+export interface SkillPolicyResolver {
+  /**
+   * Resolve one override for a winning candidate.
+   * @param skill - candidate identity; `path` is the stable local override key.
+   * @returns the effective policy, or `undefined` to keep the original policy.
+   */
+  resolve(skill: SkillPolicySubject): SkillPolicy | undefined
 }
 
 /** Invocation-neutral skill metadata returned by `ctx.skills.list()`. */
@@ -66,6 +107,8 @@ export interface SkillSummary {
   readonly source: SkillSource
   /** Provider that owns this skill body. */
   readonly provider: string
+  /** Optional manager-resolved model-catalog presentation controls. */
+  readonly presentation?: SkillPresentationPolicy
   /** Provider-specific base for relative resources. */
   readonly resourceBase?: SkillResourceBase
 }
@@ -483,7 +526,7 @@ export class SkillRegistry extends Service {
     const collected = await this.collect(options)
     return {
       skills: [...collected.entries.values()]
-        .map(entry => toSummary(entry.candidate))
+        .map(entry => this.withPolicy(entry.candidate))
         .sort(compareSkillSummary),
       complete: collected.cacheable,
     }
@@ -514,7 +557,33 @@ export class SkillRegistry extends Service {
       this.invalidateEntry(match)
       return undefined
     }
-    return definition
+    return this.applyPolicy(definition, match.candidate)
+  }
+
+  /**
+   * Resolve the optional manager policy for one winning candidate.
+   * @param candidate - candidate selected by layer merging and rank.
+   * @returns the provider summary with any override applied.
+   */
+  private withPolicy(candidate: SkillCandidate): SkillSummary {
+    return this.applyPolicy(toSummary(candidate), candidate)
+  }
+
+  /**
+   * Apply an optional manager policy to a provider-produced summary or definition.
+   * @param skill - summary or loaded definition carrying the provider policy.
+   * @param candidate - winning candidate identity used to select the override.
+   * @returns the input value with effective invocation and presentation, or the input unchanged.
+   */
+  private applyPolicy<T extends SkillSummary>(skill: T, candidate: SkillPolicySubject): T {
+    const policy = this.ctx.get('skillManager') as SkillPolicyResolver | undefined
+    const override = policy?.resolve(candidate)
+    if (override === undefined) return skill
+    return {
+      ...skill,
+      invocation: override.invocation,
+      presentation: { catalogDescription: override.catalogDescription },
+    }
   }
 
   private async collect(options: SkillViewOptions): Promise<CollectResult> {
@@ -768,7 +837,7 @@ function validateDefinition(skill: SkillDefinition): void {
 }
 
 function toSummary(skill: SkillDefinition | SkillCandidate): SkillSummary {
-  const { name, description, whenToUse, invocation, source, provider, resourceBase } = skill
+  const { name, description, whenToUse, invocation, source, provider, presentation, resourceBase } = skill
   return {
     name,
     description,
@@ -776,6 +845,7 @@ function toSummary(skill: SkillDefinition | SkillCandidate): SkillSummary {
     invocation,
     source,
     provider,
+    ...presentation !== undefined ? { presentation } : {},
     ...resourceBase !== undefined ? { resourceBase } : {},
   }
 }

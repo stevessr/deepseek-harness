@@ -45,6 +45,8 @@ The registry is host+per-scope layered over [`@deepseek-ai/dsh-scope`](../../cor
 
 `isModelInvocable(skill)` and `isUserInvocable(skill)` read the matching positive field directly. `ctx.skills.get()` remains the trusted, policy-neutral loading primitive, so every user- or model-facing consumer must enforce the predicate that matches its surface before exposing or loading a skill.
 
+An optional `ctx.skillManager` service (provided by `@deepseek-ai/dsh-skill-manager`) may resolve a per-skill override for each winning candidate. `list()`, `snapshot()`, and `get()` apply its effective invocation policy and attach its `presentation.catalogDescription` flag to the returned summary or definition; without the service the provider policy passes through unchanged.
+
 ## Provider Contract
 
 A provider factory runs synchronously and receives one registration-scoped control. `control.signal` aborts when registration fails or is disposed; `control.invalidate()` clears completed catalogs only while that exact registration remains active, so late callbacks cannot affect a replacement with the same name. Immutable providers may ignore the control. Remote setup, authentication, and discovery belong in the provider's awaited `list(options)` call. An array return is shorthand for complete discovery; a provider that collected usable candidates but could not establish an authoritative observation returns `{ candidates, complete: false }`. Provider objects, lookup options, candidates, and definitions are borrowed readonly rather than cloned or rebound. Providers should honor `options.signal`; the registry also stops awaiting uncooperative discovery or loading after cancellation.

@@ -497,6 +497,32 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'cost',
+    summary: 'Cost capability service: registers the usageCost projection, owns the permanent models.dev catalog cache, resolves prices, and serves the pricing and whole-user spend summaries.',
+    description: 'Cost capability service: registers the usageCost projection, owns the permanent models.dev catalog cache, resolves prices, and serves the pricing and whole-user spend summaries. Catalog I/O is lazy — the cache loads on first need and the initial fetch runs only when no cache file exists yet, so deployments that never open the cost surface make no network requests.',
+    methods: [
+      {
+        signature: 'async pricing(signal?: AbortSignal): Promise<PricingSnapshot>',
+        description: 'Current pricing surface: catalog state plus one resolved row per catalog entry and per manual-only override, sorted by model id. Never rejects — a failed catalog load serves manual rows and defaults and reports the failure in sourceError.',
+        parameters: [{ name: 'signal', description: 'optional cancellation for the first-need catalog load.' }],
+        returns: 'the pricing snapshot.',
+      },
+      {
+        signature: 'async refresh(signal?: AbortSignal): Promise<PricingSnapshot>',
+        description: 'Fetch the models.dev catalog now and persist it as the permanent cache, replacing the in-memory table. Concurrent calls share one fetch; a failed fetch keeps the last good catalog and reports the failure in the snapshot.',
+        parameters: [{ name: 'signal', description: 'optional external cancellation.' }],
+        returns: 'the pricing surface after the refresh settles.',
+      },
+      {
+        signature: 'async summary(signal?: AbortSignal): Promise<CostSummary>',
+        description: 'Aggregate whole-user spend: list every session through the session-query seam, read each one\'s usageCost projection (live snapshot, cached checkpoint, cold fold, or a direct stored-log fold without a cache service), merge by model, and price each model with the active table. Rows sort by spend, most expensive first.',
+        parameters: [{ name: 'signal', description: 'optional cancellation for the corpus listing.' }],
+        returns: 'the spend summary.',
+        throws: ['when the session-query or session-projection seam is absent.'],
+      },
+    ],
+  },
+  {
     key: 'credentials',
     summary: 'Abstract credential service.',
     description: 'Abstract credential service. Providers implement the four operations over their source layers; one seam-wide rule binds them all: an empty stored value is absent everywhere — `resolve` skips it, `describe` reports it unconfigured — so a blank never masquerades as a configured secret.',
@@ -1515,6 +1541,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Enumerate plugin-contributed variables without executing their resolvers.',
         parameters: [],
         returns: 'declarations sorted by environment variable name.',
+      },
+    ],
+  },
+  {
+    key: 'skillManager',
+    summary: 'Settings-backed skill-management service.',
+    description: 'Settings-backed skill-management service.',
+    methods: [
+      {
+        signature: 'resolve(skill: Pick<SkillCandidate, \'name\' | \'source\' | \'provider\' | \'path\'>): SkillPolicy | undefined',
+        description: 'Resolve the manager override for one winning skill candidate.',
+        parameters: [{ name: 'skill', description: 'candidate metadata; `path` selects the persisted override.' }],
+        returns: 'the effective policy, or `undefined` for original management.',
+      },
+      {
+        signature: '@Remote(\'inventory\') async inventory(): Promise<SkillManagerInventory>',
+        description: 'Publish the grouped inventory for the WebUI settings page.',
+        parameters: [],
+        returns: 'system, user, and per-workspace skill rows with their current modes.',
       },
     ],
   },
@@ -2932,6 +2977,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CordisInspectRequestId = Branded<\'CordisInspectRequestId\'>;',
   },
   {
+    name: 'CostSummary',
+    declaration: 'export interface CostSummary {\n    rows: readonly CostSummaryRow[];\n    totals: {\n        costUsd: number;\n        inputTokens: number;\n        outputTokens: number;\n        cacheReadTokens: number;\n        cacheWriteTokens: number;\n        calls: number;\n    };\n}',
+  },
+  {
+    name: 'CostSummaryRow',
+    declaration: 'export interface CostSummaryRow extends ModelUsage {\n    model: string;\n    costUsd: number;\n    source: PriceSource;\n}',
+  },
+  {
     name: 'CreateAgentOptions',
     declaration: 'export interface CreateAgentOptions {\n    readonly sessionId: SessionId;\n    readonly meta?: {\n        readonly cwd?: string;\n        readonly parentSession?: SessionId;\n        readonly seedLength?: number;\n        readonly origin?: \'subagent\';\n        readonly delegationDepth?: number;\n        readonly agentPreset?: string;\n    };\n    readonly seed?: readonly SessionEvent[];\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
   },
@@ -3524,6 +3577,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ModelModalityMap {\n    text: \'text\';\n    image: \'image\';\n}',
   },
   {
+    name: 'ModelUsage',
+    declaration: 'export interface ModelUsage {\n    inputTokens: number;\n    outputTokens: number;\n    cacheReadTokens: number;\n    cacheWriteTokens: number;\n    calls: number;\n}',
+  },
+  {
     name: 'ObjectJsonSchema',
     declaration: 'export type ObjectJsonSchema = JsonSchemaNode & {\n    type: \'object\';\n};',
   },
@@ -3570,6 +3627,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PreToolDecision',
     declaration: 'export type PreToolDecision = {\n    kind: \'allow\';\n} | {\n    kind: \'deny\';\n    reason: string;\n} | {\n    kind: \'ask\';\n    reason?: string;\n};',
+  },
+  {
+    name: 'PriceSource',
+    declaration: 'export type PriceSource = \'manual\' | \'official\' | \'estimated\' | \'default\';',
+  },
+  {
+    name: 'PricingProfile',
+    declaration: 'export interface PricingProfile {\n    input: number;\n    output: number;\n    cacheRead: number;\n    cacheWrite: number;\n}',
+  },
+  {
+    name: 'PricingRow',
+    declaration: 'export interface PricingRow {\n    model: string;\n    name?: string;\n    input: number;\n    output: number;\n    cacheRead: number;\n    cacheWrite: number;\n    source: PriceSource;\n    pricingSource?: string;\n}',
+  },
+  {
+    name: 'PricingSnapshot',
+    declaration: 'export interface PricingSnapshot {\n    fetchedAt: number | null;\n    sourceStatus: \'ok\' | \'error\';\n    sourceError: string | null;\n    defaults: PricingProfile;\n    models: readonly PricingRow[];\n}',
   },
   {
     name: 'ProjectionChangeListener',
@@ -4088,6 +4161,42 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
+    name: 'SkillManagerEntry',
+    declaration: 'export interface SkillManagerEntry {\n    readonly id: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly path: string;\n    readonly source: string;\n    readonly location: SkillManagerLocation;\n    readonly workspaceId?: string;\n    readonly workspacePath?: string;\n    readonly workspaceTitle?: string;\n    readonly invocation: SkillManagerInvocation;\n    readonly mode: SkillManagerMode;\n}',
+  },
+  {
+    name: 'SkillManagerInventory',
+    declaration: 'export interface SkillManagerInventory {\n    readonly system: readonly SkillManagerEntry[];\n    readonly user: readonly SkillManagerEntry[];\n    readonly workspaces: readonly SkillManagerWorkspaceGroup[];\n}',
+  },
+  {
+    name: 'SkillManagerInvocation',
+    declaration: 'export interface SkillManagerInvocation {\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n}',
+  },
+  {
+    name: 'SkillManagerLocation',
+    declaration: 'export type SkillManagerLocation = \'system\' | \'user\' | \'workspace\';',
+  },
+  {
+    name: 'SkillManagerMode',
+    declaration: 'export type SkillManagerMode = \'default\' | \'name\' | \'original\' | \'disabled\' | \'hidden\';',
+  },
+  {
+    name: 'SkillManagerWorkspaceGroup',
+    declaration: 'export interface SkillManagerWorkspaceGroup {\n    readonly workspaceId: string;\n    readonly path: string;\n    readonly title: string;\n    readonly skills: readonly SkillManagerEntry[];\n}',
+  },
+  {
+    name: 'SkillPolicy',
+    declaration: 'export interface SkillPolicy {\n    readonly mode: SkillPolicyMode;\n    readonly invocation: SkillInvocationPolicy;\n    readonly catalogDescription: boolean;\n}',
+  },
+  {
+    name: 'SkillPolicyMode',
+    declaration: 'export type SkillPolicyMode = \'default\' | \'name\' | \'original\' | \'disabled\' | \'hidden\';',
+  },
+  {
+    name: 'SkillPresentationPolicy',
+    declaration: 'export interface SkillPresentationPolicy {\n    readonly catalogDescription: boolean;\n}',
+  },
+  {
     name: 'SkillProvider',
     declaration: 'export interface SkillProvider {\n    readonly name: string;\n    readonly list: (options: SkillLookupOptions) => Promise<readonly SkillCandidate[] | SkillProviderObservation>;\n    readonly get: (candidate: SkillCandidate, options: SkillLookupOptions) => Promise<SkillDefinition | undefined>;\n}',
   },
@@ -4109,11 +4218,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillSource',
-    declaration: 'export type SkillSource = \'project-dsh\' | \'project-agents\' | \'runtime\' | \'user-dsh\' | \'user-agents\' | \'custom\' | \'bundled\' | (string & {});',
+    declaration: 'export type SkillSource = \'project-dsh\' | \'project-agents\' | \'runtime\' | \'system-dsh\' | \'user-dsh\' | \'user-agents\' | \'custom\' | \'bundled\' | (string & {});',
   },
   {
     name: 'SkillSummary',
-    declaration: 'export interface SkillSummary {\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly resourceBase?: SkillResourceBase;\n}',
+    declaration: 'export interface SkillSummary {\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly presentation?: SkillPresentationPolicy;\n    readonly resourceBase?: SkillResourceBase;\n}',
   },
   {
     name: 'SkillViewOptions',

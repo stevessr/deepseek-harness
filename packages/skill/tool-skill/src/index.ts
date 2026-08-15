@@ -53,7 +53,9 @@ function catalogSourceEntries(
 ): SkillCatalogSource['entries'] {
   return skills.map(skill => ({
     name: skill.name,
-    description: catalogDescription(skill.description, descriptionMaxLength),
+    description: skill.presentation?.catalogDescription === false
+      ? ''
+      : catalogDescription(skill.description, descriptionMaxLength),
   }))
 }
 
@@ -317,7 +319,9 @@ function renderCatalogUpdate(entries: SkillCatalogSource['entries']): UserMessag
  * no escapable character.
  */
 function renderCatalogEntries(entries: SkillCatalogSource['entries']): string[] {
-  return entries.map(entry => `- \`${entry.name}\`: ${escapeText(entry.description)}`)
+  return entries.map(entry => entry.description.length === 0
+    ? `- \`${entry.name}\``
+    : `- \`${entry.name}\`: ${escapeText(entry.description)}`)
 }
 
 /**

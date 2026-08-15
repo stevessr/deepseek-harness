@@ -181,6 +181,7 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(join(project, '.dsh/skills'), 'same', 'project dsh skill')
     await writeSkill(custom, 'custom-only', 'custom only')
     await writeSkill(join(home, '.dsh/skills/.system'), 'hidden-system', 'hidden system')
+    await writeSkill(join(home, '.dsh/skills/.system'), 'same', 'system dsh skill')
 
     const bundled = await tempDir('skill-bundled')
     await writeSkill(bundled, 'bundled-only', 'bundled skill')
@@ -191,12 +192,13 @@ describe('FileSystemSkillProvider', () => {
     expect(skills.map(skill => skill.name)).toEqual([
       'bundled-only',
       'custom-only',
+      'hidden-system',
       'same',
     ])
     expect(skills.find(skill => skill.name === 'custom-only')?.description).toBe('custom only')
     expect(skills.find(skill => skill.name === 'same')?.description).toBe('project dsh skill')
     expect(skills.find(skill => skill.name === 'same')?.source).toBe('project-dsh')
-    expect(skills.find(skill => skill.name === 'hidden-system')).toBeUndefined()
+    expect(skills.find(skill => skill.name === 'hidden-system')).toMatchObject({ source: 'system-dsh' })
     expect(skills.find(skill => skill.name === 'bundled-only')).toMatchObject({ source: 'bundled' })
     expect((await ctx.skills.get('bundled-only'))?.content).toBe('Use the skill.')
 
@@ -697,7 +699,7 @@ describe('FileSystemSkillProvider', () => {
       { name: 'edit' },
     )
 
-    expect(invalidations).toBe(2)
+    expect(invalidations).toBe(3)
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['observed-skill'])
   })
 

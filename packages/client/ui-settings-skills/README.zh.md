@@ -1,0 +1,16 @@
+# @deepseek-ai/dsh-client-ui-settings-skills
+
+[English](README.md) | 中文
+
+WebUI 的 Skills 设置页。该浏览器插件注册一个 `settings.section` 条目，并以三个独立分组渲染 Host skill-manager 清单——系统、用户，以及每个已注册工作区各自一组——每一行显示 skill 名称、描述、路径、原始 frontmatter 调用标记和五档模式选择器。
+
+模式写入通过客户端 settings scope 进入由 `@deepseek-ai/dsh-skill-manager` 拥有的 `skills` 命名空间。选择“原版管理方式”会清除覆盖键；其余四种模式写入 `entries[path] = mode`，并通过 Host settings watch 与 skill 注册表策略解析实时生效。
+
+## 模型体验
+
+本设置页只写 settings 值；模型可见的效果属于 Host skill-manager。目录、token 与 KV-cache 影响请参见该包的 Model Experience 章节。
+
+## Known Limitations and Deferred Work
+
+- **不支持新增/编辑/删除** —— 本页面只管理注入与可见性；创建或编辑 skill 仍是文件系统操作。
+- **清单快照需手动刷新** —— 页面在挂载和用户点击重试时重新读取分组清单，不使用实时订阅。

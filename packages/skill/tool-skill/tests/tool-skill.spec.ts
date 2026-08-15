@@ -302,6 +302,34 @@ describe('dsh-tool-skill', () => {
     expect(renderPrompt(await ctx.systemPrompt.assemble({ agent: agentForCwd('/workspace') }))).not.toContain('<available_skills>')
   })
 
+  it('renders name-only entries when the skill-manager policy hides catalog descriptions', async () => {
+    const home = await tempDir('tool-name-catalog')
+    const ctx = await setup(home)
+    await writeSkill(join(home, '.dsh', 'skills'), 'name-only', 'Hidden description', 'Body.')
+    const path = join(home, '.dsh', 'skills', 'name-only', 'SKILL.md')
+    ctx.provide('skillManager', {
+      resolve(skill: { path?: string }) {
+        if (skill.path !== path) return undefined
+        return {
+          mode: 'name',
+          invocation: { modelInvocable: true, userInvocable: true },
+          catalogDescription: false,
+        }
+      },
+    })
+
+    const prefix = await composePrefix(ctx, '/workspace')
+    const catalog = prefix[0]
+    expect(catalog).toBeDefined()
+    expect(catalog?.source).toEqual({
+      kind: 'skill-catalog',
+      form: 'catalog',
+      entries: [{ name: 'name-only', description: '' }],
+    })
+    expect(catalog?.content[0]?.type === 'text' ? catalog.content[0].text : '').toContain('- `name-only`\n')
+    expect(catalog?.content[0]?.type === 'text' ? catalog.content[0].text : '').not.toContain('Hidden description')
+  })
+
   it('does not inject a catalog when no model-invocable skills are available', async () => {
     const home = await tempDir('tool-empty-catalog')
     const ctx = await setup(home)
