@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
@@ -68,11 +68,12 @@ describe('ModelSelect reasoning effort', () => {
       name: '选择模型，当前 DeepSeek-V4-Flash，推理等级 High',
     })
     fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('menuitem', { name: /推理等级/ }))
-    expect(screen.getAllByRole('menuitemradio').map(item => item.textContent))
-      .toEqual(['Off', 'High', 'MaxLargest budget'])
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek/ }))
+    const effortBar = screen.getByRole('group', { name: '快捷调整推理强度' })
+    expect(within(effortBar).getAllByRole('menuitemradio').map(item => item.textContent))
+      .toEqual(['Off', 'High', 'Max'])
 
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Max/ }))
+    fireEvent.click(within(effortBar).getByRole('menuitemradio', { name: 'Max' }))
     await waitFor(() => {
       expect(select).toHaveBeenCalledWith({
         provider: 'deepseek-official',
@@ -82,6 +83,36 @@ describe('ModelSelect reasoning effort', () => {
       expect(trigger.getAttribute('aria-label')).toBe('选择模型，当前 DeepSeek-V4-Flash，推理等级 Max')
     })
   })
+
+  it('exposes a composer slider and commits its selected effort after a drag', async () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state())
+    const select = vi.fn(async (selection: ModelSelection) => {
+      directory.set(state({ current: selection }))
+      return true
+    })
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={select}
+      t={t}
+    />)
+
+    const slider = screen.getByRole('slider', { name: '推理强度' })
+    expect(slider).toHaveProperty('value', '1')
+    fireEvent.change(slider, { target: { value: '2' } })
+    fireEvent.pointerUp(slider)
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'deepseek-official',
+        model: 'deepseek-v4-flash',
+        reasoningEffort: 'max',
+      })
+      expect(slider).toHaveProperty('value', '2')
+    })
+  })
+
   it('shows provider speed tiers and submits their resolved model id', async () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state({
       groups: [{
@@ -108,7 +139,7 @@ describe('ModelSelect reasoning effort', () => {
     />)
 
     fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek/ }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /^快 ·/ }))
     await waitFor(() => {
       expect(select).toHaveBeenCalledWith({
@@ -144,9 +175,45 @@ describe('ModelSelect reasoning effort', () => {
     fireEvent.click(screen.getByRole('button', {
       name: '选择模型，当前 Model，推理等级 Default',
     }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /推理等级/ }))
-    expect(screen.getAllByRole('menuitemradio').map(item => item.textContent))
+    const effortBar = screen.getByRole('group', { name: '快捷调整推理强度' })
+    expect(within(effortBar).getAllByRole('menuitemradio').map(item => item.textContent))
       .toEqual(['Default', 'Standard'])
+  })
+
+  it('selects a provider before showing its models and filters both levels', () => {
+    const directory = createSnapshotStore(state({
+      groups: [
+        state().groups[0]!,
+        {
+          id: 'openai',
+          name: 'OpenAI',
+          models: [{ id: 'gpt-5', name: 'GPT-5', description: 'General purpose' }],
+        },
+      ],
+    }))
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={vi.fn().mockResolvedValue(true)}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
+    const search = screen.getByRole('searchbox', { name: '搜索提供方或模型' })
+    fireEvent.change(search, { target: { value: 'gpt-5' } })
+    expect(screen.queryByRole('menuitemradio', { name: /DeepSeek/ })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /OpenAI/ }))
+    expect(screen.getByRole('searchbox', { name: '搜索当前提供方的模型' })).toHaveProperty('value', 'gpt-5')
+    expect(screen.getByRole('menuitemradio', { name: 'GPT-5General purpose' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '返回提供方' }))
+    const providerSearch = screen.getByRole('searchbox', { name: '搜索提供方或模型' })
+    fireEvent.change(providerSearch, { target: { value: 'OpenAI' } })
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /OpenAI/ }))
+    expect(screen.getByRole('searchbox', { name: '搜索当前提供方的模型' })).toHaveProperty('value', '')
+    expect(screen.getByRole('menuitemradio', { name: 'GPT-5General purpose' })).toBeTruthy()
   })
 
   it('prompts for a selection when the current model is no longer advertised', () => {
@@ -166,8 +233,8 @@ describe('ModelSelect reasoning effort', () => {
     const trigger = screen.getByRole('button', { name: '选择模型' })
     expect(trigger.textContent).toContain('选择模型')
     fireEvent.click(trigger)
-    expect(screen.queryByRole('menuitem', { name: /推理等级/ })).toBeNull()
-    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    expect(screen.queryByRole('group', { name: /推理/ })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek/ }))
     expect(screen.queryByText('removed-model')).toBeNull()
     expect(screen.getByRole('menuitemradio', { name: '标准 · DeepSeek-V4-Flash' })).toBeTruthy()
   })
@@ -196,7 +263,7 @@ describe('ModelSelect reasoning effort', () => {
     />)
 
     fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek/ }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek-V4-Pro/ }))
     const toast = await screen.findByRole('alert')
     expect(toast.textContent).toContain('模型操作失败：model-unavailable: session already contains images')

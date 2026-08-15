@@ -1,7 +1,16 @@
-- menu "模型与推理等级":
-  - menuitemradio "Default" [checked]:
-    - text: Default
+- menu "提供方、模型与推理等级":
+  - img
+  - searchbox "搜索提供方或模型"
+  - menuitemradio "DeepSeek 1 个模型":
+    - text: DeepSeek 1 个模型
     - img
-  - menuitemradio "Off"
-  - menuitemradio "High"
-  - menuitemradio "Max"
+  - menuitemradio "Acme Gateway 1 个模型" [checked]:
+    - text: Acme Gateway 1 个模型
+    - img
+    - img
+  - group "快捷调整推理强度":
+    - text: 推理强度
+    - menuitemradio "Default" [checked]
+    - menuitemradio "Off"
+    - menuitemradio "High"
+    - menuitemradio "Max"
