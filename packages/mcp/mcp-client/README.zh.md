@@ -45,6 +45,7 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 | `cwd` | stdio | 否 | 子进程工作目录 |
 | `url` | http | 是 | MCP 服务器 URL |
 | `headers` | http | 否 | 额外标头（例如认证 token） |
+| `oauth` | http | 否 | 可选的客户端元数据覆盖项；存在 WebServer 时，收到 HTTP 认证 challenge 后会自动探测 OAuth |
 | `toolCallTimeoutMs` | 两者 | 否 | 每次 `callTool` 调用的超时（默认 60000） |
 | `failOnStartupError` | 两者 | 否 | 初始连接或工具同步失败时拒绝插件激活（默认 `false`） |
 | `reconnect.enabled` | 两者 | 否 | 连接丢失后自动重新连接（默认 `true`） |
@@ -82,7 +83,7 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 
 ## Streamable HTTP 的 OAuth 2.0
 
-Streamable HTTP 条目可以通过 `oauth` 配置启用 OAuth，其中包含重定向 URL、可选的 client 名称或 client ID、可选 client secret 的 credential reference，以及 scopes。secret reference 必须同时配置 client ID，并通过 `ctx.credentials` 解析；client 注册信息、PKCE 与 token 状态只保留在进程内。经过清理的状态 API 只公开授权状态、授权 URL 和安全错误。静态 `headers` 仍受支持，并会与 OAuth 请求一起发送。OAuth 条目必须设置 `failOnStartupError: false`，使首次授权待完成时插件及其 Web UI 仍然可用。自定义 MCP 设置页面暴露相同的 OAuth 字段和数组控件，但不会向浏览器返回密钥。
+每个 Streamable HTTP 连接在存在 WebServer 时都会自动探测 OAuth：MCP SDK 收到一个仅保存在内存中的 OAuth provider，先在没有 token 的情况下发送首个请求，只有服务器返回认证 challenge 后才开始 RFC 9728／RFC 8414 discovery。因此公开服务不需要手动勾选 OAuth。自动生成的回调地址是 `http://127.0.0.1:<绑定端口>/mcp/oauth/callback?serverName=<名称>`；通过远程 WebUI 部署时，可以用 `oauth.redirectUrl` 覆盖它。可选的 `oauth` 配置提供 client 名称、预注册 client ID、client secret 的凭据引用和 scopes，而不是用来启用探测。secret reference 必须同时配置 client ID，并通过 `ctx.credentials` 解析；client 注册信息、discovery 状态、PKCE 与 token 状态只保留在进程内。静态 `headers` 仍受支持，并会与 OAuth 请求一起发送。OAuth 条目必须设置 `failOnStartupError: false`，使首次授权待完成时插件及其 WebUI 仍然可用。自定义 MCP 设置页面会显示自动探测说明，并暴露这些可选覆盖项，但不会向浏览器返回密钥。
 
 按 effect 作用域注册的回调地址是 `/mcp/oauth/callback`。它要求授权 code 与匹配的 OAuth state，并接受可选的 server 名称；省略名称时必须恰好完成一个待处理流程，然后唤醒连接 supervisor 重连。Web UI 会打开待处理的授权 URL，也可以把返回的 code 连同同一 state 提交。回调响应是固定文本，使用 `no-store` 缓存，并且绝不会回显 code、token、verifier 或 client secret。未组合任何启用 OAuth 的 HTTP client 时，可选 Host bridge 与设置卡片会干净地隐藏。
 

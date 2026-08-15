@@ -4,13 +4,38 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import type { OAuthClientProvider, OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import type {
   OAuthClientInformationMixed,
   OAuthClientMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { OAuthConfig } from './index.ts'
+
+/** Route used by the process-local OAuth callback. */
+export const MCP_OAUTH_CALLBACK_PATH = '/mcp/oauth/callback'
+
+/**
+ * Derive the loopback callback used by automatic OAuth discovery.
+ *
+ * The WebServer exposes the actual bound port, including when the deployment
+ * requested an OS-assigned port. A wildcard bind is intentionally converted to
+ * loopback: `0.0.0.0` is a listen address, not a browser destination. Users
+ * operating the Web UI through a remote hostname can still provide an
+ * explicit `oauth.redirectUrl` override.
+ *
+ * @param ctx - Context whose optional WebServer owns the callback route.
+ * @param serverName - Local MCP namespace included in the callback query.
+ * @returns An absolute loopback callback URL, or `undefined` without a WebServer.
+ */
+export function automaticMcpOAuthConfig(ctx: Context, serverName: string): OAuthConfig | undefined {
+  const webServer = ctx.get('webServer')
+  if (webServer === undefined) return undefined
+  const host = webServer.host === '0.0.0.0' ? '127.0.0.1' : webServer.host
+  const callback = new URL(`http://${host}:${String(webServer.port)}${MCP_OAUTH_CALLBACK_PATH}`)
+  callback.searchParams.set('serverName', serverName)
+  return { redirectUrl: callback.toString() }
+}
 
 /** OAuth status safe to expose to a management surface. */
 export interface McpOAuthStatus {
@@ -92,8 +117,11 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
   private readonly staticClientId: string | undefined
   private readonly staticClientSecret: string | undefined
   private readonly config: OAuthConfig
+  private readonly onDiscovery: (() => void) | undefined
   private clientInfo: OAuthClientInformationMixed | undefined
   private tokenSet: OAuthTokens | undefined
+  private discovery: OAuthDiscoveryState | undefined
+  private discoveryNotified = false
   private verifier: string | undefined
   private pendingState: string | undefined
   private authorizationUrl: string | undefined
@@ -105,13 +133,17 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
    * @param config - resolved OAuth settings.
    * @param onAuthorization - wakes the supervisor after the code exchange completes.
    * @param clientSecret - resolved confidential-client secret, held only by this process.
+   * @param onDiscovery - called once automatic discovery proves that this server
+   * requires OAuth; manual configurations do not need this callback.
    */
   constructor(
     config: OAuthConfig,
     private readonly onAuthorization: OAuthAuthorizationCallback,
     clientSecret?: string,
+    onDiscovery?: () => void,
   ) {
     this.config = config
+    this.onDiscovery = onDiscovery
     const scopes = config.scopes ?? []
     const redirectUrl = new URL(config.redirectUrl)
     this.metadata = {
@@ -157,6 +189,23 @@ export class MemoryMcpOAuthProvider implements OAuthClientProvider, McpOAuthCont
   /** @param clientInformation - registration response held for this process only. */
   saveClientInformation(clientInformation: OAuthClientInformationMixed): void {
     this.clientInfo = clientInformation
+  }
+
+  /**
+   * Cache SDK discovery state in memory and mark an automatic server as OAuth
+   * protected. The state keeps reconnects from repeating metadata probes.
+   * @param state - RFC 9728/RFC 8414 discovery result from the SDK.
+   */
+  saveDiscoveryState(state: OAuthDiscoveryState): void {
+    this.discovery = state
+    if (this.discoveryNotified) return
+    this.discoveryNotified = true
+    this.onDiscovery?.()
+  }
+
+  /** @returns cached discovery state for the current process session. */
+  discoveryState(): OAuthDiscoveryState | undefined {
+    return this.discovery
   }
 
   /** @returns the current in-memory token set. */
@@ -304,7 +353,7 @@ export function registerMcpOAuthCallbackRoute(ctx: Context, registry: McpOAuthRe
   if (webServer === undefined) return
   ctx.effect(() => webServer.register({
     kind: 'exact',
-    path: '/mcp/oauth/callback',
+    path: MCP_OAUTH_CALLBACK_PATH,
     handler: (request, response) => { void handleOAuthCallback(request, response, registry) },
   }), 'mcp-client.oauth-callback')
 }

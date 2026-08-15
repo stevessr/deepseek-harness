@@ -17,7 +17,7 @@ export type PluginsSettingsLocaleKey =
   | 'mcpNav' | 'mcpTitle' | 'mcpIntro' | 'mcpUnavailable' | 'mcpInvalid' | 'mcpSaveFailed' | 'mcpEmpty'
   | 'mcpAddStdio' | 'mcpAddHttp' | 'mcpDelete' | 'mcpUnnamed' | 'mcpServerName' | 'mcpTransport'
   | 'mcpStdio' | 'mcpHttp' | 'mcpCommand' | 'mcpArguments' | 'mcpEnvironment' | 'mcpWorkingDirectory'
-  | 'mcpUrl' | 'mcpHeaders' | 'mcpEnableOAuth' | 'mcpRedirectUrl' | 'mcpClientName' | 'mcpClientId'
+  | 'mcpUrl' | 'mcpHeaders' | 'mcpOAuthAutoDetect' | 'mcpEnableOAuth' | 'mcpRedirectUrl' | 'mcpClientName' | 'mcpClientId'
   | 'mcpClientSecretEnv' | 'mcpScopes' | 'mcpArrayPlaceholder' | 'mcpRemoveValue' | 'mcpKeyPlaceholder'
   | 'mcpValuePlaceholder' | 'mcpAddKeyValue' | 'mcpTimeout' | 'mcpFailOnStartup' | 'mcpReconnect'
   | 'mcpReconnectEnabled' | 'mcpInitialDelay' | 'mcpMaxDelay' | 'mcpMaxAttempts'
@@ -105,7 +105,8 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   mcpWorkingDirectory: 'Working directory',
   mcpUrl: 'MCP URL',
   mcpHeaders: 'HTTP headers',
-  mcpEnableOAuth: 'Use OAuth 2.0',
+  mcpOAuthAutoDetect: 'OAuth 2.0 is detected automatically after the server requests authentication.',
+  mcpEnableOAuth: 'Set OAuth 2.0 client overrides',
   mcpRedirectUrl: 'Redirect URL',
   mcpClientName: 'OAuth client name',
   mcpClientId: 'OAuth client ID',
@@ -210,7 +211,8 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   mcpWorkingDirectory: '工作目录',
   mcpUrl: 'MCP 地址',
   mcpHeaders: 'HTTP 请求头',
-  mcpEnableOAuth: '使用 OAuth 2.0',
+  mcpOAuthAutoDetect: '服务要求认证时会自动探测 OAuth 2.0；无需手动勾选。',
+  mcpEnableOAuth: '设置 OAuth 2.0 客户端覆盖项',
   mcpRedirectUrl: '回调地址',
   mcpClientName: 'OAuth 客户端名称',
   mcpClientId: 'OAuth 客户端 ID',

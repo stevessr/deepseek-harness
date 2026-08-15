@@ -8,7 +8,11 @@ import { CallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type JsonValue } from '@deepseek-ai/dsh-tools'
 import { publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
-import { ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from '@deepseek-ai/dsh-mcp-client/src/oauth.ts'
+import {
+  automaticMcpOAuthConfig,
+  ensureMcpOAuthRegistry,
+  MemoryMcpOAuthProvider,
+} from '@deepseek-ai/dsh-mcp-client/src/oauth.ts'
 import { createTransport } from '@deepseek-ai/dsh-mcp-client/src/transport.ts'
 import { apply as applyMcpClient } from '@deepseek-ai/dsh-mcp-client'
 import type { Config } from '@deepseek-ai/dsh-mcp-client'
@@ -707,6 +711,42 @@ describe('tool execution edge cases', () => {
 })
 
 describe('createTransport', () => {
+  it('derives an absolute loopback callback from the bound WebServer', () => {
+    const ctx = new Context()
+    ctx.provide('webServer', {
+      host: '0.0.0.0',
+      port: 4312,
+    } as never)
+
+    expect(automaticMcpOAuthConfig(ctx, 'remote')).toEqual({
+      redirectUrl: 'http://127.0.0.1:4312/mcp/oauth/callback?serverName=remote',
+    })
+  })
+
+  it('leaves automatic OAuth unavailable for non-Web compositions', () => {
+    expect(automaticMcpOAuthConfig(new Context(), 'remote')).toBeUndefined()
+  })
+
+  it('caches discovery and exposes an automatic server only after OAuth is detected', () => {
+    const ctx = new Context()
+    const registry = ensureMcpOAuthRegistry(ctx)
+    const onDiscovery = vi.fn(() => { registry.register('remote', provider) })
+    const provider = new MemoryMcpOAuthProvider(
+      { redirectUrl: 'http://127.0.0.1:4312/mcp/oauth/callback?serverName=remote' },
+      () => {},
+      undefined,
+      onDiscovery,
+    )
+    expect(registry.list()).toEqual([])
+
+    const state = { authorizationServerUrl: 'https://auth.example' }
+    provider.saveDiscoveryState(state)
+    provider.saveDiscoveryState(state)
+    expect(onDiscovery).toHaveBeenCalledOnce()
+    expect(provider.discoveryState()).toEqual(state)
+    expect(registry.list()).toHaveLength(1)
+  })
+
   it('rejects OAuth configurations that cannot remain available for authorization', async () => {
     await expect(applyMcpClient(new Context(), {
       transport: 'streamable-http',

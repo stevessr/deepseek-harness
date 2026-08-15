@@ -10,7 +10,7 @@
 
 第一批覆盖 shell 执行器（`bash`）、agent 循环的工具调用并行度（`agent-loop`）以及 DeepSeek 搜索提供方（`web-search-deepseek`）。
 
-此包还注册了顶层 **MCP** 设置页面。页面以相同的暂存保存行为编辑设置驱动的 `mcp` 服务列表，支持 stdio 和 Streamable HTTP 传输、OAuth 字段、数组、键值映射、有范围数字控件以及重连策略。Web bundle 组合了 `mcp-client` 管理器并通过 API proxy 暴露其 namespace，因此会显示此页面。
+此包还注册了顶层 **MCP** 设置页面。页面以相同的暂存保存行为编辑设置驱动的 `mcp` 服务列表，支持 stdio 和 Streamable HTTP 传输、自动探测 OAuth 2.0 及可选客户端覆盖项、数组、键值映射、有范围数字控件以及重连策略。Web bundle 组合了 `mcp-client` 管理器并通过 API proxy 暴露其 namespace，因此会显示此页面。
 
 ## 扩展点
 

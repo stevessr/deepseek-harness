@@ -25,7 +25,7 @@ import type { ConnectionHandle, ReconnectConfig } from './connection.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 
 export type { McpOAuthControl, McpOAuthEntry, McpOAuthRegistry, McpOAuthStatus } from './oauth.ts'
-export { MemoryMcpOAuthProvider } from './oauth.ts'
+export { automaticMcpOAuthConfig, MCP_OAUTH_CALLBACK_PATH, MemoryMcpOAuthProvider } from './oauth.ts'
 export type { ConnectionHandle, ConnectionOutcome } from './connection.ts'
 export { resolveReconnectPolicy, startConnection } from './connection.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'

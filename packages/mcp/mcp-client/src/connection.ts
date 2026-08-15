@@ -24,7 +24,7 @@ import { createTransport } from './transport.ts'
 import { syncTools } from './tools.ts'
 import type { ToolBridgeOptions, ToolDisposers } from './tools.ts'
 import type { McpServerConfig } from './index.ts'
-import { ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from './oauth.ts'
+import { automaticMcpOAuthConfig, ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from './oauth.ts'
 import type { McpOAuthControl } from './oauth.ts'
 /** Automatic reconnect policy for one MCP server connection. */
 export interface ReconnectConfig {
@@ -136,12 +136,26 @@ export function startConnection(
   const startupOpts: ToolBridgeOptions = config.failOnStartupError
     ? { ...opts, registrationFailure: 'throw' }
     : opts
-  const oauth = config.transport === 'streamable-http' && config.oauth !== undefined
-    ? new MemoryMcpOAuthProvider(config.oauth, () => { wakeReconnect() }, oauthClientSecret)
+  const automaticOAuth = config.transport === 'streamable-http' && config.oauth === undefined
+    ? automaticMcpOAuthConfig(ctx, config.serverName)
     : undefined
-  const unregisterOAuth = oauth === undefined
+  const oauthConfig = config.transport === 'streamable-http'
+    ? config.oauth ?? automaticOAuth
+    : undefined
+  let unregisterOAuth: (() => void) | undefined
+  const registerOAuth = (): void => {
+    if (oauth === undefined || unregisterOAuth !== undefined) return
+    unregisterOAuth = ensureMcpOAuthRegistry(ctx).register(config.serverName, oauth)
+  }
+  const oauth = oauthConfig === undefined
     ? undefined
-    : ensureMcpOAuthRegistry(ctx).register(config.serverName, oauth)
+    : new MemoryMcpOAuthProvider(
+      oauthConfig,
+      () => { wakeReconnect() },
+      oauthClientSecret,
+      automaticOAuth === undefined ? undefined : registerOAuth,
+    )
+  if (oauth !== undefined && automaticOAuth === undefined) registerOAuth()
 
   let disposed = false
   /** Current generation: the connecting or connected client; undefined during backoff waits and after final failure. */
@@ -199,6 +213,10 @@ export function startConnection(
   }
 
   function scheduleReconnect(): void {
+    if (oauth?.getStatus().authorizationUrl !== undefined) {
+      ctx.logger.info(`${label}: OAuth authorization is pending; waiting for the WebUI callback`)
+      return
+    }
     const lostEstablishedConnection = connectedAt !== undefined
     if (!policy.enabled) {
       const message = lostEstablishedConnection

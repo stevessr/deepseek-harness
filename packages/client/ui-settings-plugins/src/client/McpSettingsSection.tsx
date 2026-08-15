@@ -208,6 +208,7 @@ function OAuthEditor(props: {
   const enabled = oauth !== undefined
   return (
     <div className={css.advanced}>
+      <p className={css.hint}>{props.t('mcpOAuthAutoDetect')}</p>
       <label className={css.checkbox}>
         <input
           type="checkbox"

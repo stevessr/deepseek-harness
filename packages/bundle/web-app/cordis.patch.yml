@@ -103,6 +103,7 @@
     # writes one or more custom server entries under the `mcp` namespace.
     - id: mcp-client-settings
       name: '@deepseek-ai/dsh-mcp-client'
+      inject: [webServer]
       config:
         servers: []
 
