@@ -69,7 +69,7 @@
   flex-direction: column;
   width: min(360px, calc(100vw - 32px));
   max-height: min(360px, calc(100vh - 96px));
-  overflow: hidden;
+  overflow: visible;
   padding: 4px;
   /* Surface tokens match the Menu primitive card (ui-primitives
    * Menu.module.css) so every dropdown reads as the same material. */
@@ -205,35 +205,6 @@
   cursor: pointer;
 }
 
-.provider {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 48px;
-  padding: 7px 8px;
-  border: none;
-  border-radius: 10px;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.provider:hover:not(:disabled),
-.provider:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.providerAction {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .option:hover:not(:disabled),
 .option:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
@@ -338,22 +309,16 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.settingsLayout {
+.settingsRows {
   display: flex;
-  flex: 1 1 auto;
-  gap: 4px;
-  min-height: 224px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.settingsRail {
-  display: flex;
-  flex: 0 0 112px;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
   padding: 2px 0;
+}
+
+.settingsRowWrap {
+  position: relative;
 }
 
 .settingsRow {
@@ -362,7 +327,7 @@
   gap: 4px;
   width: 100%;
   min-height: 54px;
-  padding: 7px 6px;
+  padding: 7px 8px;
   border: none;
   border-radius: 9px;
   outline: none;
@@ -414,19 +379,45 @@
   color: var(--dsw-alias-label-caption);
 }
 
-.settingsPanel {
+/* Context-menu cards use measured fixed coordinates so a card can switch
+ * sides and clamp vertically before it reaches the viewport edge. */
+.settingsFlyout {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
-  min-width: 0;
-  padding: 2px 0 2px 4px;
-  border-left: 1px solid var(--dsw-alias-border-inverted);
+  width: min(256px, calc(100vw - 32px));
+  max-height: min(360px, calc(100vh - 96px));
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-inverted);
+  border-radius: 12px;
+  background: var(--dsw-specific-menu);
+  box-shadow: var(--dsw-shadow-lv3);
+  color: var(--dsw-alias-label-primary);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-.settingsPanelTitle {
+.settingsProviderFlyout {
+  width: min(232px, calc(100vw - 32px));
+}
+
+.settingsModelFlyout {
+  z-index: 3;
+  width: min(280px, calc(100vw - 32px));
+}
+
+.settingsEffortFlyout {
+  width: min(244px, calc(100vw - 32px));
+}
+
+.settingsFlyoutTitle {
   flex: 0 0 auto;
   overflow: hidden;
-  padding: 4px 6px 6px;
+  padding: 5px 8px 4px;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
@@ -435,58 +426,12 @@
   white-space: nowrap;
 }
 
-.settingsPanelBody {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 4px;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.settingsProviderList {
-  flex: 0 0 112px;
-  min-width: 0;
-  overflow-y: auto;
-}
-
-.settingsProviderOption {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px;
-  border: none;
-  border-radius: 8px;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.settingsProviderOption:hover,
-.settingsProviderOption:focus-visible,
-.settingsProviderOptionActive {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.settingsModelPreview {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-y: auto;
-  padding-left: 4px;
-  border-left: 1px solid var(--dsw-alias-border-inverted);
-}
-
-.settingsEffortOptions {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
+.settingsFlyoutList {
   min-height: 0;
   overflow-y: auto;
 }
 
+.settingsProviderOption,
 .settingsEffortOption {
   display: flex;
   align-items: center;
@@ -503,71 +448,146 @@
   cursor: pointer;
 }
 
+.settingsProviderOption:hover:not(:disabled),
+.settingsProviderOption:focus-visible,
+.settingsProviderOptionActive,
 .settingsEffortOption:hover:not(:disabled),
 .settingsEffortOption:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.settingsDescription {
-  flex: 0 0 auto;
-  margin-top: 6px;
-  padding: 7px 8px;
-  border-radius: 8px;
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
-}
-
 .effortBar {
   flex: 0 0 auto;
   margin: 4px 4px 0;
-  padding: 8px 6px 4px;
+  padding: 10px 8px 8px;
   border-top: 1px solid var(--dsw-alias-border-inverted);
 }
 
-.effortBarLabel {
+.effortBarHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 5px;
+}
+
+.effortBarLabel {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
 }
 
-.effortOptions {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-}
-
-.effortOption {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 5px 7px;
-  border: none;
-  border-radius: 7px;
-  outline: none;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
+.effortBarValue {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
   line-height: 18px;
-  cursor: pointer;
-  overflow: hidden;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.effortOption:hover:not(:disabled),
-.effortOption:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover);
+.effortSliderWrap {
+  padding: 2px 2px 0;
 }
 
-.effortSelected {
+.effortSlider {
+  display: block;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  outline: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.effortSlider:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.effortSlider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--dsw-alias-interactive-bg-active) 0 var(--effort-slider-progress),
+    var(--dsw-alias-border-inverted) var(--effort-slider-progress) 100%
+  );
+}
+
+.effortSlider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  appearance: none;
+  border: 2px solid var(--dsw-specific-menu);
+  border-radius: 50%;
+  background: var(--dsw-alias-label-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l3);
+}
+
+.effortSlider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-inverted);
+}
+
+.effortSlider::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
   background: var(--dsw-alias-interactive-bg-active);
+}
+
+.effortSlider::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--dsw-specific-menu);
+  border-radius: 50%;
+  background: var(--dsw-alias-label-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l3);
+}
+
+.effortSlider:focus-visible::-webkit-slider-thumb,
+.effortSlider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 2px var(--dsw-alias-border-l3);
+}
+
+.effortTickLabels {
+  display: grid;
+  grid-template-columns: repeat(var(--effort-slider-count), minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.effortTick {
+  overflow: hidden;
+  color: var(--dsw-alias-label-caption);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.effortTick:first-child {
+  text-align: left;
+}
+
+.effortTick:last-child {
+  text-align: right;
+}
+
+.effortTickSelected {
   color: var(--dsw-alias-label-primary);
   font-weight: 600;
 }
 
-.effortSelected:hover:not(:disabled),
-.effortSelected:focus-visible {
-  background: var(--dsw-alias-interactive-bg-active);
+.effortSliderDescription {
+  margin-top: 5px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
 }

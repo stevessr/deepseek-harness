@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-模型选择插件（浏览器侧）：**两个入口共用一份会话级目录**，由 `ModelDirectoryResolver`（`ctx.modelDirectories`）持有。对于普通会话，`/model` popupSelect 贡献项（经 `ctx.commandUi` 注册）与 composer 的具名 `conversation.input.model` slot 都通过同一个 `ModelDirectory` 实例，经 `session.models` 加载会话的建议目录，并经 `session.selectModel` 提交。第一次打开模型选择器时会列出当前 Provider 的模型和推理强度选项；点击“更多设置”后进入 Provider／模型预览与推理强度布局，鼠标悬停 Provider 显示其模型，悬停推理强度显示可用级别。第一个界面的搜索框过滤当前 Provider 的模型，设置界面过滤 Provider／模型元数据。所选具体模型提供由适配器持有的推理强度名称、说明和默认值。`/model` 应用所选模型的默认推理强度，composer 随后可以选择任一已公布的推理强度。
+模型选择插件（浏览器侧）：**两个入口共用一份会话级目录**，由 `ModelDirectoryResolver`（`ctx.modelDirectories`）持有。对于普通会话，`/model` popupSelect 贡献项（经 `ctx.commandUi` 注册）与 composer 的具名 `conversation.input.model` slot 都通过同一个 `ModelDirectory` 实例，经 `session.models` 加载会话的建议目录，并经 `session.selectModel` 提交。composer 触发器显示当前模型和生效的推理强度。第一次打开模型选择器时会列出当前 Provider 的模型，并以离散拖动条呈现确切模型由适配器提供的推理强度选项；点击“更多设置”后，主卡片保留“Provider 与模型”和“推理强度”两行，悬停任一行会在卡片外打开右键菜单风格的卡片，悬停 Provider 则在旁边打开模型卡片。每张侧卡都会根据文档视口测量，选择有余量的水平侧，并在越出渲染 UI 前限制纵向位置。第一个界面的搜索框过滤当前 Provider 的模型，设置界面过滤 Provider／模型元数据。所选具体模型提供由适配器持有的推理强度名称、说明和默认值。`/model` 应用所选模型的默认推理强度，composer 随后可以选择任一已公布的推理强度。
 
 Host 报告的 `ModelSelection` 是唯一的选择事实，其中包含提供方、模型与推理（reasoning）强度；但只有当该提供方／模型对仍在已公布分组中时才会回显。目录行缺席时，可路由的选择保持不变，但触发器会提示 `Select model`；系统不会合成陈旧行，且在用户选择已公布的模型之前不会显示模型或推理强度选项。目录加载与选择共享一个代次计数器，旧响应不会覆盖新结果；连接重置会丢弃所有常驻目录投影，并在显示前重新拉取 Host 恢复的选择。各提供方的元数据获取失败会内联列出，同时可用分组仍可选择；选择失败会保留先前的选择和目录。
 

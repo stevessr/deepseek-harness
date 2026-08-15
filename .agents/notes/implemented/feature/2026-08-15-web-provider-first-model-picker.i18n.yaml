@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-15-web-provider-first-model-picker.md
-2026-08-15-web-provider-first-model-picker.md: 40f8a34a1abf96e7e76c9639d702985bff45392c
-2026-08-15-web-provider-first-model-picker.zh.md: 42774b103a09535b33da8627cdce6fc1f8e01136
+2026-08-15-web-provider-first-model-picker.md: 973506ced76dcaaf6d30a8712bc6f7e08bfe568c
+2026-08-15-web-provider-first-model-picker.zh.md: 8a1fc4fb971f948e83decbf517e7e796330978b3

@@ -6,12 +6,9 @@
     - menuitemradio "Acme Think" [checked]:
       - text: Acme Think
       - img
-  - group "快捷调整推理强度":
-    - text: 推理强度
-    - menuitemradio "Default" [checked]
-    - menuitemradio "Off"
-    - menuitemradio "High"
-    - menuitemradio "Max"
+  - group "推理强度":
+    - text: 推理强度 Default
+    - slider "快捷调整推理强度": "0"
   - menuitem "更多设置 模型设置":
     - text: 更多设置 模型设置
     - img

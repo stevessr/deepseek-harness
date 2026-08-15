@@ -49,7 +49,7 @@ function state(overrides: Partial<ModelDirectoryState> = {}): ModelDirectoryStat
 afterEach(cleanup)
 
 describe('ModelSelect reasoning effort', () => {
-  it('renders adapter metadata and submits the effort as part of the session selection', async () => {
+  it('shows the current effort in the composer and submits a dragged slider value', async () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state())
     const select = vi.fn(async (selection: ModelSelection) => {
       directory.set(state({ current: selection }))
@@ -67,13 +67,16 @@ describe('ModelSelect reasoning effort', () => {
     const trigger = screen.getByRole('button', {
       name: '选择模型，当前 DeepSeek-V4-Flash，推理等级 High',
     })
+    expect(trigger.textContent).toBe('DeepSeek-V4-Flash · High')
     fireEvent.click(trigger)
     expect(screen.getAllByRole('menuitemradio', { name: /DeepSeek-V4-Flash/ }).length).toBeGreaterThan(0)
-    const effortBar = screen.getByRole('group', { name: '快捷调整推理强度' })
-    expect(within(effortBar).getAllByRole('menuitemradio').map(item => item.textContent))
-      .toEqual(['Off', 'High', 'Max'])
+    const effortBar = screen.getByRole('group', { name: '推理强度' })
+    const slider = within(effortBar).getByRole('slider', { name: '快捷调整推理强度' })
+    expect(slider.getAttribute('aria-valuetext')).toBe('High')
+    expect(slider.getAttribute('max')).toBe('2')
 
-    fireEvent.click(within(effortBar).getByRole('menuitemradio', { name: 'Max' }))
+    fireEvent.change(slider, { target: { value: '2' } })
+    fireEvent.pointerUp(slider)
     await waitFor(() => {
       expect(select).toHaveBeenCalledWith({
         provider: 'deepseek-official',
@@ -81,10 +84,11 @@ describe('ModelSelect reasoning effort', () => {
         reasoningEffort: 'max',
       })
       expect(trigger.getAttribute('aria-label')).toBe('选择模型，当前 DeepSeek-V4-Flash，推理等级 Max')
+      expect(trigger.textContent).toBe('DeepSeek-V4-Flash · Max')
     })
   })
 
-  it('opens more settings with provider model previews and effort choices on hover', () => {
+  it('opens provider/model and effort cards beside more settings on hover', () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state({
       groups: [
         state().groups[0]!,
@@ -103,15 +107,20 @@ describe('ModelSelect reasoning effort', () => {
     fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: /更多设置/ }))
 
-    const providerRow = screen.getByRole('menuitem', { name: /提供方/ })
+    const providerRow = screen.getByRole('menuitem', { name: /提供方与模型/ })
     expect(providerRow).toBeTruthy()
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /OpenAI/ }))
-    expect(screen.getByRole('menuitemradio', { name: 'GPT-5' })).toBeTruthy()
+    fireEvent.mouseEnter(providerRow.parentElement as HTMLElement)
+    const providerFlyout = screen.getByRole('menu', { name: '提供方' })
+    const openAi = within(providerFlyout).getByRole('menuitem', { name: /OpenAI/ })
+    fireEvent.mouseEnter(openAi)
+    const modelFlyout = screen.getByRole('menu', { name: 'OpenAI 的模型' })
+    expect(within(modelFlyout).getByRole('menuitemradio', { name: 'GPT-5' })).toBeTruthy()
 
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /推理强度/ }))
-    const effortPanel = screen.getByRole('group', { name: '推理强度' })
-    expect(within(effortPanel).getAllByRole('menuitemradio')).toHaveLength(3)
-    expect(within(effortPanel).getByRole('menuitemradio', { name: /MaxLargest budget/ })).toBeTruthy()
+    const effortRow = screen.getByRole('menuitem', { name: /推理强度/ })
+    fireEvent.mouseEnter(effortRow.parentElement as HTMLElement)
+    const effortFlyout = screen.getByRole('menu', { name: '推理强度' })
+    expect(within(effortFlyout).getAllByRole('menuitemradio')).toHaveLength(3)
+    expect(within(effortFlyout).getByRole('menuitemradio', { name: /MaxLargest budget/ })).toBeTruthy()
   })
 
   it('shows provider speed tiers and submits their resolved model id', async () => {
@@ -175,9 +184,10 @@ describe('ModelSelect reasoning effort', () => {
     fireEvent.click(screen.getByRole('button', {
       name: '选择模型，当前 Model，推理等级 Default',
     }))
-    const effortBar = screen.getByRole('group', { name: '快捷调整推理强度' })
-    expect(within(effortBar).getAllByRole('menuitemradio').map(item => item.textContent))
-      .toEqual(['Default', 'Standard'])
+    const slider = screen.getByRole('slider', { name: '快捷调整推理强度' })
+    expect(slider.getAttribute('aria-valuetext')).toBe('Default')
+    expect(slider.getAttribute('max')).toBe('1')
+    expect(screen.queryByRole('menuitemradio', { name: 'Standard' })).toBeNull()
   })
 
   it('filters providers and models in more settings', () => {
@@ -202,14 +212,19 @@ describe('ModelSelect reasoning effort', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: /更多设置/ }))
+    const providerRow = screen.getByRole('menuitem', { name: /提供方与模型/ })
+    fireEvent.mouseEnter(providerRow.parentElement as HTMLElement)
     const search = screen.getByRole('searchbox', { name: '搜索提供方或模型' })
     fireEvent.change(search, { target: { value: 'gpt-5' } })
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /OpenAI/ }))
-    expect(screen.getByRole('menuitemradio', { name: 'GPT-5General purpose' })).toBeTruthy()
+    const providerFlyout = screen.getByRole('menu', { name: '提供方' })
+    fireEvent.mouseEnter(within(providerFlyout).getByRole('menuitem', { name: /OpenAI/ }))
+    expect(within(screen.getByRole('menu', { name: 'OpenAI 的模型' }))
+      .getByRole('menuitemradio', { name: 'GPT-5General purpose' })).toBeTruthy()
 
     fireEvent.change(search, { target: { value: 'OpenAI' } })
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /OpenAI/ }))
-    expect(screen.getByRole('menuitemradio', { name: 'GPT-5General purpose' })).toBeTruthy()
+    fireEvent.mouseEnter(within(providerFlyout).getByRole('menuitem', { name: /OpenAI/ }))
+    expect(within(screen.getByRole('menu', { name: 'OpenAI 的模型' }))
+      .getByRole('menuitemradio', { name: 'GPT-5General purpose' })).toBeTruthy()
   })
 
   it('prompts for a selection when the current model is no longer advertised', () => {
