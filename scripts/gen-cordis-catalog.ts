@@ -520,6 +520,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   ManualCompactAgentContext: 'manual compaction service input is owned by packages/compaction/compaction/src/index.ts',
   McpOAuthControl: 'process-local MCP authorization control is owned by packages/mcp/mcp-client/README.md',
   McpOAuthEntry: 'sanitized MCP authorization status is owned by packages/mcp/mcp-client/README.md',
+  McpOAuthServerControl: 'process-local MCP runtime management control is owned by packages/mcp/mcp-client/README.md',
   ClientResponse: 'wire response message is owned by packages/host/apiproxy/src/api/rpc.ts',
   ApprovalRequestId: 'dynamic Plugin approval identity is owned by packages/extensions/cordis-host-runner/src/types.ts',
   CordisErrorDetails: 'Cordis runtime error payload is owned by packages/extensions/cordis-host-runner/src/types.ts',

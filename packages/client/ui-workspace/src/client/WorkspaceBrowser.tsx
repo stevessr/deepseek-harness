@@ -780,8 +780,9 @@ export function WorkspaceBrowser({
       ...workspaces.map(workspace => workspace.workspaceId as string),
     ])
   }, [actions.retainAccountKeys, workspacePhase, workspaces])
-  // The query outlives the tree and the input (both wide-only) so collapsing
-  // does not silently drop an in-progress filter.
+  // Search owns its visible result list. Reset it when the shell enters the
+  // rail so an unmounted input can never leave the sidebar showing stale
+  // search feedback after it becomes wide again.
   const [query, setQuery] = useState('')
   const [searchExpanded, setSearchExpanded] = useState(false)
   const normalizedQuery = sanitizeSearchQuery(query).trim()
@@ -802,6 +803,13 @@ export function WorkspaceBrowser({
   // Rail search = expand + land in the search box: the flag arms before the
   // expand request; once the shell flips wide the input mounts and takes focus.
   const [searchOnExpand, setSearchOnExpand] = useState(false)
+  useEffect(() => {
+    if (wide) return
+    setQuery('')
+    setSearchExpanded(false)
+    setSearchOnExpand(false)
+  }, [wide])
+
   useEffect(() => {
     if (wide && searchOnExpand) {
       const timer = window.setTimeout(() => {
@@ -830,7 +838,7 @@ export function WorkspaceBrowser({
   }, [normalizedQuery, wide, searchExpanded])
 
   useEffect(() => {
-    if (normalizedQuery === '') {
+    if (!wide || !searchExpanded || normalizedQuery === '') {
       setRemoteSearch({ query: '', status: 'idle', items: [], hasMore: false })
       return
     }
@@ -864,7 +872,7 @@ export function WorkspaceBrowser({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [normalizedQuery, searchSessions])
+  }, [normalizedQuery, searchExpanded, searchSessions, wide])
 
   // Rename dialog (browser-owned so it outlives row unmounts during collapse).
   const [renameTarget, setRenameTarget] = useState<{ workspaceId: WorkspaceId; currentTitle: string } | null>(null)
@@ -1106,7 +1114,7 @@ export function WorkspaceBrowser({
       {/* Always-mounted seat keeps the region's flex slot while the list
           itself is wide-only. */}
       <div className={css.listArea}>
-        {wide && (normalizedQuery !== ''
+        {wide && (searchExpanded && normalizedQuery !== ''
           ? (
             <SearchResults
               useSessions={useSessions}

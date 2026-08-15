@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { CallId } from '@deepseek-ai/dsh-llm'
-import type { ReconnectConfig, StdioConfig } from '@deepseek-ai/dsh-mcp-client'
+import type { ReconnectConfig, StdioConfig, StreamableHttpConfig } from '@deepseek-ai/dsh-mcp-client'
 
 // ---- Mock MCP SDK ----
 
@@ -60,6 +60,7 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
 // mocked SDK even through a static import.
 import { apply } from '@deepseek-ai/dsh-mcp-client/src/index.ts'
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from '@deepseek-ai/dsh-mcp-client/src/connection.ts'
+import { ensureMcpOAuthRegistry } from '@deepseek-ai/dsh-mcp-client/src/oauth.ts'
 
 // ---- Helpers ----
 
@@ -103,6 +104,19 @@ function stdioConfig(reconnect?: ReconnectConfig): StdioConfig {
     toolCallTimeoutMs: 60_000,
     failOnStartupError: false,
     ...reconnect === undefined ? {} : { reconnect },
+  }
+}
+
+function httpConfig(): StreamableHttpConfig {
+  return {
+    transport: 'streamable-http',
+    serverName: 'oauth-srv',
+    url: 'https://mcp.example.test',
+    headers: {},
+    oauth: { redirectUrl: 'http://127.0.0.1:4312/mcp/oauth/callback?serverName=oauth-srv' },
+    toolCallTimeoutMs: 60_000,
+    failOnStartupError: false,
+    reconnect: { enabled: false, initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 1 },
   }
 }
 
@@ -170,6 +184,36 @@ describe('reconnect supervisor', () => {
     expect(instances).toHaveLength(2)
   })
 
+  it('lets an OAuth card toggle synchronized tools and manually reconnect after automatic retries are disabled', async () => {
+    ctx.provide('webServer', {
+      host: '127.0.0.1',
+      port: 4312,
+      register: () => () => {},
+    } as never)
+    const config = httpConfig()
+    const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'test reconnect'))
+    await handle.ready
+    const registry = ensureMcpOAuthRegistry(ctx)
+    expect(registry.list()).toEqual([{
+      serverName: 'oauth-srv',
+      status: { configured: true, authorized: false },
+      tools: [{ name: 'mcp__oauth-srv__remote', description: '', enabled: true }],
+    }])
+
+    await registry.setToolEnabled('oauth-srv', 'mcp__oauth-srv__remote', false)
+    expect(ctx.tools.get('mcp__oauth-srv__remote')).toBeUndefined()
+    expect(registry.list()[0]?.tools[0]?.enabled).toBe(false)
+
+    await registry.setToolEnabled('oauth-srv', 'mcp__oauth-srv__remote', true)
+    expect(ctx.tools.get('mcp__oauth-srv__remote')).toBeDefined()
+    expect(registry.list()[0]?.tools[0]?.enabled).toBe(true)
+
+    await registry.reconnect('oauth-srv')
+    await vi.waitFor(() => { expect(instances).toHaveLength(2) })
+    expect(mockConnect).toHaveBeenCalledTimes(2)
+    await handle.dispose()
+  })
+
   it('stops at the failure cap, unregisters the tools, and reports final failure', async () => {
     const { warns, errors } = captureLogs(ctx)
     await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 }))
@@ -194,6 +238,28 @@ describe('reconnect supervisor', () => {
     expect(warns.some(line => line.includes('connection failed; retrying in 4ms (attempt 2/2)'))).toBe(true)
     await sleep(30)
     expect(mockConnect).toHaveBeenCalledTimes(3)
+  })
+
+  it('marks an OAuth card tool disabled after its reconnect budget is exhausted', async () => {
+    ctx.provide('webServer', {
+      host: '127.0.0.1',
+      port: 4312,
+      register: () => () => {},
+    } as never)
+    const config = {
+      ...httpConfig(),
+      reconnect: { enabled: true, initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 1 },
+    }
+    const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'test reconnect'))
+    await handle.ready
+    const registry = ensureMcpOAuthRegistry(ctx)
+    expect(registry.list()[0]?.tools[0]?.enabled).toBe(true)
+
+    mockConnect.mockRejectedValue(new Error('server gone'))
+    instances[0]!.onclose?.()
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__oauth-srv__remote')).toBeUndefined() })
+    expect(registry.list()[0]?.tools[0]?.enabled).toBe(false)
+    await handle.dispose()
   })
 
   it('gives up behind an in-flight re-sync and removes the generation it publishes', async () => {

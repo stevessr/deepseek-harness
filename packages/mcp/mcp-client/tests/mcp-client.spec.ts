@@ -730,7 +730,13 @@ describe('createTransport', () => {
   it('caches discovery and exposes an automatic server only after OAuth is detected', () => {
     const ctx = new Context()
     const registry = ensureMcpOAuthRegistry(ctx)
-    const onDiscovery = vi.fn(() => { registry.register('remote', provider) })
+    const onDiscovery = vi.fn(() => {
+      registry.register('remote', provider, {
+        reconnect: async () => {},
+        listTools: () => [],
+        setToolEnabled: async () => {},
+      })
+    })
     const provider = new MemoryMcpOAuthProvider(
       { redirectUrl: 'http://127.0.0.1:4312/mcp/oauth/callback?serverName=remote' },
       () => {},
@@ -745,18 +751,6 @@ describe('createTransport', () => {
     expect(onDiscovery).toHaveBeenCalledOnce()
     expect(provider.discoveryState()).toEqual(state)
     expect(registry.list()).toHaveLength(1)
-  })
-
-  it('rejects OAuth configurations that cannot remain available for authorization', async () => {
-    await expect(applyMcpClient(new Context(), {
-      transport: 'streamable-http',
-      serverName: 'oauth-srv',
-      url: 'https://mcp.example/rpc',
-      headers: {},
-      oauth: { redirectUrl: 'https://client.example/mcp/oauth/callback' },
-      toolCallTimeoutMs: 60_000,
-      failOnStartupError: true,
-    })).rejects.toThrow(/requires failOnStartupError=false/)
   })
 
   it('requires the credential service for a confidential-client secret reference', async () => {
@@ -847,16 +841,42 @@ describe('createTransport', () => {
       completed.push(code)
       provider.saveTokens({ access_token: 'secret', token_type: 'Bearer' })
     })
-    const unregister = registry.register('remote', provider)
+    const unregister = registry.register('remote', provider, {
+      reconnect: async () => {},
+      listTools: () => [],
+      setToolEnabled: async () => {},
+    })
     expect(registry.list()).toEqual([{
       serverName: 'remote',
       status: { configured: true, authorized: false, authorizationUrl: `https://auth.example/authorize?state=${state}` },
+      tools: [],
     }])
     await registry.completePending(undefined, 'one-time-code', state)
     expect(completed).toEqual(['one-time-code'])
     expect(JSON.stringify(registry.list())).not.toContain('secret')
     unregister()
     expect(registry.list()).toEqual([])
+  })
+
+  it('delegates manual reconnect and tool selection without exposing OAuth secrets', async () => {
+    const ctx = new Context()
+    const registry = ensureMcpOAuthRegistry(ctx)
+    const reconnect = vi.fn(async () => {})
+    const setToolEnabled = vi.fn(async () => {})
+    const provider = new MemoryMcpOAuthProvider({ redirectUrl: 'http://127.0.0.1/callback' }, () => {})
+    registry.register('remote', provider, {
+      reconnect,
+      listTools: () => [{ name: 'mcp__remote__search', description: 'Search', enabled: true }],
+      setToolEnabled,
+    })
+
+    await registry.reconnect('remote')
+    await registry.setToolEnabled('remote', 'mcp__remote__search', false)
+
+    expect(reconnect).toHaveBeenCalledOnce()
+    expect(setToolEnabled).toHaveBeenCalledWith('mcp__remote__search', false)
+    expect(registry.list()[0]?.tools).toEqual([{ name: 'mcp__remote__search', description: 'Search', enabled: true }])
+    expect(JSON.stringify(registry.list())).not.toContain('callback')
   })
 
   it('keeps OAuth tokens and authorization URLs out of the exposed status', async () => {
@@ -913,7 +933,11 @@ describe('createTransport', () => {
       expect(code).toBe('one-time-code')
       provider.saveTokens({ access_token: 'access-secret', token_type: 'Bearer' })
     })
-    registry.register('remote', provider)
+    registry.register('remote', provider, {
+      reconnect: async () => {},
+      listTools: () => [],
+      setToolEnabled: async () => {},
+    })
     expect(routes).toHaveLength(1)
     expect(routes[0]?.path).toBe('/mcp/oauth/callback')
 

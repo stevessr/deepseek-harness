@@ -489,14 +489,6 @@ Host-side registry consumed by the API proxy and WebUI.
 list(): readonly McpOAuthEntry[]
 
 /**
- * Complete one server's pending authorization-code flow.
- * @param serverName - configured MCP server namespace.
- * @param code - one-time authorization code.
- * @param state - callback state bound to the pending flow.
- */
-complete(serverName: string, code: string, state: string): Promise<void>
-
-/**
  * Complete a callback when the redirect omitted serverName and exactly one flow is pending.
  * @param serverName - optional configured server namespace from the callback.
  * @param code - one-time authorization code.
@@ -505,15 +497,30 @@ complete(serverName: string, code: string, state: string): Promise<void>
 completePending(serverName: string | undefined, code: string, state: string): Promise<void>
 
 /**
+ * Request a fresh connection generation for one OAuth-detected server.
+ * @param serverName - configured MCP server namespace.
+ */
+reconnect(serverName: string): Promise<void>
+
+/**
+ * Change whether one synchronized tool is registered for model use.
+ * @param serverName - configured MCP server namespace.
+ * @param toolName - server-qualified public tool name.
+ * @param enabled - whether the tool should be registered.
+ */
+setToolEnabled(serverName: string, toolName: string, enabled: boolean): Promise<void>
+
+/**
  * Register a live server control.
  * @param serverName - configured MCP server namespace.
  * @param control - process-local authorization control.
+ * @param server - process-local reconnect and tool controls.
  * @returns disposer releasing the server namespace.
  */
-register(serverName: string, control: McpOAuthControl): () => void
+register(serverName: string, control: McpOAuthControl, server: McpOAuthServerControl): () => void
 ```
 
-Source: [`packages/mcp/mcp-client/src/oauth.ts:46`](../../packages/mcp/mcp-client/src/oauth.ts)
+Source: [`packages/mcp/mcp-client/src/oauth.ts:93`](../../packages/mcp/mcp-client/src/oauth.ts)
 
 <a id="ctxtools--toolruntime"></a>
 

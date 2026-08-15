@@ -1,4 +1,4 @@
-/** MCP management API: OAuth status and one-time authorization completion. */
+/** MCP management API for OAuth-detected server status and runtime controls. */
 
 import type { RpcRequest, RpcResponse } from './rpc.ts'
 
@@ -12,12 +12,26 @@ export interface McpOAuthView {
   authorizationUrl?: string
   /** Last non-secret OAuth error. */
   error?: string
+  /** Tools from the server's latest successful synchronization. */
+  tools: McpToolView[]
+}
+
+/** One model-facing MCP tool shown in the OAuth management card. */
+export interface McpToolView {
+  /** Server-qualified public tool name. */
+  name: string
+  /** MCP-provided tool description, or an empty string. */
+  description: string
+  /** Whether the tool is currently registered for model use. */
+  enabled: boolean
 }
 
 /** MCP management methods exposed to the WebUI. */
 export interface McpApi {
   /** List OAuth-enabled MCP server statuses without secrets. */
   oauth(request: RpcRequest<{}>): Promise<RpcResponse<{ servers: McpOAuthView[] }>>
-  /** Exchange one callback authorization code; the code is never logged or persisted. */
-  oauthComplete(request: RpcRequest<{ serverName: string; code: string; state: string }>): Promise<RpcResponse<{}>>
+  /** Request a fresh connection generation for one OAuth-detected server. */
+  reconnect(request: RpcRequest<{ serverName: string }>): Promise<RpcResponse<{}>>
+  /** Enable or disable one synchronized MCP tool for model use. */
+  setToolEnabled(request: RpcRequest<{ serverName: string; toolName: string; enabled: boolean }>): Promise<RpcResponse<{}>>
 }

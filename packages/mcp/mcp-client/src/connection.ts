@@ -22,10 +22,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { createTransport } from './transport.ts'
 import { syncTools } from './tools.ts'
-import type { ToolBridgeOptions, ToolDisposers } from './tools.ts'
+import type { McpToolInventoryEntry, ToolBridgeOptions, ToolDisposers, ToolSyncManagement } from './tools.ts'
 import type { McpServerConfig } from './index.ts'
 import { automaticMcpOAuthConfig, ensureMcpOAuthRegistry, MemoryMcpOAuthProvider } from './oauth.ts'
-import type { McpOAuthControl } from './oauth.ts'
+import type { McpOAuthControl, McpOAuthServerControl } from './oauth.ts'
 /** Automatic reconnect policy for one MCP server connection. */
 export interface ReconnectConfig {
   /** Reconnect automatically after a lost connection (default true). */
@@ -143,20 +143,6 @@ export function startConnection(
     ? config.oauth ?? automaticOAuth
     : undefined
   let unregisterOAuth: (() => void) | undefined
-  const registerOAuth = (): void => {
-    if (oauth === undefined || unregisterOAuth !== undefined) return
-    unregisterOAuth = ensureMcpOAuthRegistry(ctx).register(config.serverName, oauth)
-  }
-  const oauth = oauthConfig === undefined
-    ? undefined
-    : new MemoryMcpOAuthProvider(
-      oauthConfig,
-      () => { wakeReconnect() },
-      oauthClientSecret,
-      automaticOAuth === undefined ? undefined : registerOAuth,
-    )
-  if (oauth !== undefined && automaticOAuth === undefined) registerOAuth()
-
   let disposed = false
   /** Current generation: the connecting or connected client; undefined during backoff waits and after final failure. */
   let client: Client | undefined
@@ -171,6 +157,16 @@ export function startConnection(
   let connectedAt: number | undefined
   /** The real error from the first connection attempt, for startup-await diagnostics. */
   let firstAttemptError: unknown
+  /** A user-requested restart takes precedence over the automatic retry policy. */
+  let manualReconnect = false
+  /** Last complete MCP inventory; entries stay available across a reconnect. */
+  let knownTools: readonly McpToolInventoryEntry[] = []
+  /** Process-local tool selection, deliberately not persisted in settings. */
+  const disabledToolNames = new Set<string>()
+  const toolManagement: ToolSyncManagement = {
+    disabledToolNames,
+    onInventory: (tools) => { knownTools = tools },
+  }
 
   /** A generation may act only while it is the current one on a live plugin. */
   const isCurrent = (generation: Client): boolean => !disposed && client === generation
@@ -185,9 +181,42 @@ export function startConnection(
   function enqueueSync(generation: Client, syncOpts: ToolBridgeOptions = opts): Promise<void> {
     const run = syncChain.then(async () => {
       if (!isCurrent(generation)) return
-      disposers = await syncTools(generation, ctx, syncOpts, disposers)
+      disposers = await syncTools(generation, ctx, syncOpts, disposers, toolManagement)
     })
     // The chain tail must survive a failed sync; the enqueuing caller owns reporting.
+    syncChain = run.catch(() => {})
+    return run
+  }
+
+  /** Apply a process-local tool-selection change behind the same swap queue as server re-syncs. */
+  function setToolEnabled(toolName: string, enabled: boolean): Promise<void> {
+    const run = syncChain.then(async () => {
+      if (!knownTools.some(tool => tool.name === toolName)) {
+        throw new Error(`${label}: tool "${toolName}" is not in the synchronized inventory`)
+      }
+      const currentlyEnabled = !disabledToolNames.has(toolName)
+      if (currentlyEnabled === enabled) return
+      if (!enabled) {
+        disabledToolNames.add(toolName)
+        const dispose = disposers.get(toolName)
+        if (dispose !== undefined) {
+          dispose()
+          disposers.delete(toolName)
+        }
+        return
+      }
+      disabledToolNames.delete(toolName)
+      const generation = client
+      // A connecting or disconnected generation will apply this selection when
+      // it finishes its normal initial tool synchronization.
+      if (generation === undefined || connectedAt === undefined || !isCurrent(generation)) return
+      try {
+        disposers = await syncTools(generation, ctx, opts, disposers, toolManagement)
+      } catch (error) {
+        disabledToolNames.add(toolName)
+        throw error
+      }
+    })
     syncChain = run.catch(() => {})
     return run
   }
@@ -197,6 +226,11 @@ export function startConnection(
     if (!isCurrent(generation)) return
     client = undefined
     clientClosed = undefined
+    if (manualReconnect) {
+      manualReconnect = false
+      wakeReconnect()
+      return
+    }
     scheduleReconnect()
   }
 
@@ -259,6 +293,50 @@ export function startConnection(
     failedAttempts = 0
     settling = connectGeneration(false)
   }
+
+  /** Close the live generation, or replace a backoff wait immediately, without overlapping clients. */
+  function requestManualReconnect(): void {
+    if (disposed) return
+    if (reconnectTimer !== undefined) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = undefined
+    }
+    failedAttempts = 0
+    connectedAt = undefined
+    const generation = client
+    if (generation === undefined) {
+      wakeReconnect()
+      return
+    }
+    manualReconnect = true
+    void generation.close().catch(() => {
+      if (!isCurrent(generation)) return
+      manualReconnect = false
+      ctx.logger.warn(`${label}: manual reconnect could not close the current generation`)
+    })
+  }
+
+  const serverControl: McpOAuthServerControl = {
+    reconnect: async () => { requestManualReconnect() },
+    listTools: () => knownTools.map(tool => ({
+      ...tool,
+      enabled: disposers.has(tool.name),
+    })),
+    setToolEnabled,
+  }
+  function registerOAuth(): void {
+    if (oauth === undefined || unregisterOAuth !== undefined) return
+    unregisterOAuth = ensureMcpOAuthRegistry(ctx).register(config.serverName, oauth, serverControl)
+  }
+  const oauth = oauthConfig === undefined
+    ? undefined
+    : new MemoryMcpOAuthProvider(
+      oauthConfig,
+      () => { wakeReconnect() },
+      oauthClientSecret,
+      automaticOAuth === undefined ? undefined : registerOAuth,
+    )
+  if (oauth !== undefined && automaticOAuth === undefined) registerOAuth()
 
   /**
    * One connection attempt: fresh transport + client (the MCP SDK binds a

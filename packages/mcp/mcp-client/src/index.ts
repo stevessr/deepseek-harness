@@ -24,7 +24,9 @@ import type { ConnectionHandle, ReconnectConfig } from './connection.ts'
 // Side-effect type import: declaration-merges `ctx.tools` onto Context.
 import type {} from '@deepseek-ai/dsh-tools'
 
-export type { McpOAuthControl, McpOAuthEntry, McpOAuthRegistry, McpOAuthStatus } from './oauth.ts'
+export type {
+  McpManagedTool, McpOAuthControl, McpOAuthEntry, McpOAuthRegistry, McpOAuthServerControl, McpOAuthStatus,
+} from './oauth.ts'
 export { automaticMcpOAuthConfig, MCP_OAUTH_CALLBACK_PATH, MemoryMcpOAuthProvider } from './oauth.ts'
 export type { ConnectionHandle, ConnectionOutcome } from './connection.ts'
 export { resolveReconnectPolicy, startConnection } from './connection.ts'
@@ -129,10 +131,19 @@ export interface StreamableHttpConfig {
 /** One server entry stored by the WebUI's custom MCP settings page. */
 export type McpServerConfig = StdioConfig | StreamableHttpConfig
 
+/** Streamable HTTP server settings without static OAuth client metadata. */
+export interface ManagedStreamableHttpConfig extends Omit<StreamableHttpConfig, 'oauth'> {
+  /** Explicitly reject the static-only OAuth block in settings-backed entries. */
+  oauth?: never
+}
+
+/** One server entry accepted from the WebUI's settings-backed manager. */
+export type ManagedMcpServerConfig = StdioConfig | ManagedStreamableHttpConfig
+
 /** Settings namespace written by the custom MCP page. */
 export interface McpSettings {
   /** User-managed MCP server entries. */
-  servers: McpServerConfig[]
+  servers: ManagedMcpServerConfig[]
 }
 
 /** Settings namespace used by the WebUI custom MCP page. */
@@ -141,7 +152,7 @@ export const MCP_SETTINGS_NAMESPACE = settingsNamespace('mcp')
 /** A manager-mode plugin config whose servers are sourced from settings. */
 export interface ManagerConfig {
   /** Composition-provided server entries, overridden by the user settings layer. */
-  servers: McpServerConfig[]
+  servers: ManagedMcpServerConfig[]
 }
 
 /** A static one-server config or a settings-backed manager config. */
@@ -189,19 +200,34 @@ const StreamableHttp: z<StreamableHttpConfig> = z.object({
   reconnect: Reconnect,
 })
 
+/** Settings-backed HTTP configuration intentionally rejects OAuth client overrides. */
+const ManagedStreamableHttp: z<ManagedStreamableHttpConfig> = z.object({
+  transport: z.const('streamable-http'),
+  serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+  url: z.string().required(),
+  headers: z.dict(String).default({}),
+  oauth: z.never(),
+  toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
+  failOnStartupError: z.boolean().default(false),
+  reconnect: Reconnect,
+})
+
 /** Schema for one MCP server entry. */
 export const McpServerConfigSchema: z<McpServerConfig> = z.union([Stdio, StreamableHttp])
 
+/** Schema for one settings-backed MCP server entry. */
+export const ManagedMcpServerConfigSchema: z<ManagedMcpServerConfig> = z.union([Stdio, ManagedStreamableHttp])
+
 /** Schema for the settings-backed server collection. */
 export const McpSettingsSchema: z<McpSettings> = z.object({
-  servers: z.array(McpServerConfigSchema).default([]),
+  servers: z.array(ManagedMcpServerConfigSchema).default([]),
 })
 
 /** Plugin config schema: one static server or a settings-backed collection. */
 export const Config = z.union([
   Stdio,
   StreamableHttp,
-  z.object({ servers: z.array(McpServerConfigSchema).required() }),
+  z.object({ servers: z.array(ManagedMcpServerConfigSchema).required() }),
 ]) as unknown as z<Config>
 
 function assertHttpUrl(value: string, path: string): void {
@@ -237,9 +263,6 @@ function validateServerConfig(config: McpServerConfig, path = `mcp-client(${conf
   assertHttpUrl(config.oauth.redirectUrl, `${path}: oauth.redirectUrl`)
   if (config.oauth.clientSecretEnv !== undefined && config.oauth.clientId === undefined) {
     throw new Error(`${path}: oauth.clientSecretEnv requires oauth.clientId`)
-  }
-  if (config.failOnStartupError) {
-    throw new Error(`${path}: OAuth requires failOnStartupError=false so authorization can complete after activation`)
   }
 }
 
@@ -284,10 +307,15 @@ async function startConfiguredConnection(ctx: Context, config: McpServerConfig):
   return startConnection(ctx, config, reconnect, oauthClientSecret)
 }
 
+/** OAuth-capable HTTP connections keep activation responsive while authorization waits for the user. */
+function defersInitialReadiness(config: McpServerConfig, connection: ConnectionHandle): boolean {
+  return config.transport === 'streamable-http' && connection.oauth !== undefined
+}
+
 /** Settings-backed supervisor for all servers edited from the WebUI. */
 class SettingsMcpManager {
   private readonly connections = new Map<string, ConnectionHandle>()
-  private readonly configs = new Map<string, McpServerConfig>()
+  private readonly configs = new Map<string, ManagedMcpServerConfig>()
   private readonly reservations = new Map<string, () => void>()
   private tail: Promise<void> = Promise.resolve()
 
@@ -300,7 +328,7 @@ class SettingsMcpManager {
    * @returns settlement after removed or replaced connections are closed and
    * newly requested connections are started.
    */
-  replace(servers: readonly McpServerConfig[]): Promise<void> {
+  replace(servers: readonly ManagedMcpServerConfig[]): Promise<void> {
     this.tail = this.tail.then(async () => {
       const desired = new Map(servers.map(server => [server.serverName, server]))
       for (const [serverName, connection] of this.connections) {
@@ -316,18 +344,28 @@ class SettingsMcpManager {
       for (const server of servers) {
         if (this.connections.has(server.serverName)) continue
         let release: (() => void) | undefined
+        let connection: ConnectionHandle | undefined
         try {
           release = reserveServerName(this.ctx, server.serverName)
-          const connection = await startConfiguredConnection(this.ctx, server)
-          const outcome = await connection.ready
-          if (outcome.error !== undefined && server.failOnStartupError) {
-            await connection.dispose()
-            throw new Error(`mcp-client(${server.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })
-          }
+          connection = await startConfiguredConnection(this.ctx, server)
+          // Track a deferred OAuth connection before its first transport
+          // attempt settles so a settings edit or plugin teardown can always
+          // dispose it while authorization is pending.
           this.connections.set(server.serverName, connection)
           this.configs.set(server.serverName, server)
           this.reservations.set(server.serverName, release)
+          if (defersInitialReadiness(server, connection)) continue
+          const outcome = await connection.ready
+          if (outcome.error !== undefined && server.failOnStartupError) {
+            throw new Error(`mcp-client(${server.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })
+          }
         } catch (error) {
+          if (connection !== undefined) {
+            this.connections.delete(server.serverName)
+            this.configs.delete(server.serverName)
+            this.reservations.delete(server.serverName)
+            try { await connection.dispose() } catch { /* failed connection cleanup is best effort */ }
+          }
           release?.()
           this.ctx.logger.error(`mcp-client(${server.serverName}): failed to start settings server: %s`, String(error))
         }
@@ -404,11 +442,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return () => connection.dispose()
   }, 'mcp-client.connection')
 
-  // Block plugin activation on the initial connection + tool discovery so
-  // Cordis consumers observe the tools immediately after the fiber activates.
-  // When failOnStartupError is true, a failed initial attempt rejects the
-  // fiber (Cordis rolls it back); otherwise the error is logged and the
-  // supervisor enters its reconnect loop.
+  // OAuth-capable HTTP connections must leave the Host and WebUI available
+  // while discovery or user authorization is pending. Other transports retain
+  // the normal first-generation startup settlement semantics.
+  if (defersInitialReadiness(config, connection)) return
   const outcome = await connection.ready
   if (outcome.error !== undefined && config.failOnStartupError) {
     throw new Error(`mcp-client(${config.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })

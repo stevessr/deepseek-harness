@@ -61,7 +61,9 @@ import {
   credentialsDescribeValueSchema, credentialsSetValueSchema, credentialsUnsetValueSchema,
 } from '../api/credentials.schema.ts'
 import { llmDiscoverModelsValueSchema, llmModelsValueSchema, llmProvidersValueSchema } from '../api/llm.schema.ts'
-import { mcpOauthCompleteValueSchema, mcpOauthValueSchema } from '../api/mcp.schema.ts'
+import {
+  mcpOauthValueSchema, mcpReconnectValueSchema, mcpSetToolEnabledValueSchema,
+} from '../api/mcp.schema.ts'
 import {
   subagentHistoryValueSchema,
   subagentInterruptValueSchema,
@@ -159,7 +161,8 @@ export interface IApiClient {
   }
   mcp: {
     oauth(payload: RequestPayload<'mcp.oauth'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.oauth'>>>
-    oauthComplete(payload: RequestPayload<'mcp.oauthComplete'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.oauthComplete'>>>
+    reconnect(payload: RequestPayload<'mcp.reconnect'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.reconnect'>>>
+    setToolEnabled(payload: RequestPayload<'mcp.setToolEnabled'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.setToolEnabled'>>>
   }
   llm: {
     providers(payload: RequestPayload<'llm.providers'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'llm.providers'>>>
@@ -228,7 +231,8 @@ const UNARY_VALUE_SCHEMAS: { [K in keyof RpcMethodMap]: z.ZodType<Wire<ResponseV
   'llm.models': llmModelsValueSchema,
   'llm.discoverModels': llmDiscoverModelsValueSchema,
   'mcp.oauth': mcpOauthValueSchema,
-  'mcp.oauthComplete': mcpOauthCompleteValueSchema,
+  'mcp.reconnect': mcpReconnectValueSchema,
+  'mcp.setToolEnabled': mcpSetToolEnabledValueSchema,
 }
 
 /** Default timeout for bounded unary calls (rpc-compare 2026-07-19: a hung host must not leave callers pending forever). */
@@ -502,7 +506,8 @@ export abstract class AbstractApiClient implements IApiClient {
   }
   readonly mcp: IApiClient['mcp'] = {
     oauth: (payload, signal) => this.callUnary('mcp.oauth', payload, signal),
-    oauthComplete: (payload, signal) => this.callUnary('mcp.oauthComplete', payload, signal),
+    reconnect: (payload, signal) => this.callUnary('mcp.reconnect', payload, signal),
+    setToolEnabled: (payload, signal) => this.callUnary('mcp.setToolEnabled', payload, signal),
   }
 
   readonly llm: IApiClient['llm'] = {

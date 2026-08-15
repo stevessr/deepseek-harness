@@ -126,7 +126,8 @@ function scriptedApi(overrides: {
     },
     mcp: {
       oauth: r => ok(r, { servers: [] }),
-      oauthComplete: r => ok(r, {}),
+      reconnect: r => ok(r, {}),
+      setToolEnabled: r => ok(r, {}),
       ...overrides.mcp,
     },
     llm: {

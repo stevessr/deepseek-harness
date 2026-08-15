@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-15-webui-oauth-notifications.md
-2026-08-15-webui-oauth-notifications.md: de9fa596ea4f44f218c5662e881eb32481bcafdd
-2026-08-15-webui-oauth-notifications.zh.md: 368c337493f281a8d72d7a067dbbb52955b1101c
+2026-08-15-webui-oauth-notifications.md: 1ae2e20254a938e05b17c7e66c5029efad4f6dc9
+2026-08-15-webui-oauth-notifications.zh.md: 9e28b623e331f13c512a1eaab95fdd54341fd23a

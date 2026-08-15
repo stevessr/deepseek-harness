@@ -250,6 +250,39 @@ describe('McpSettingsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: en.mcpAddHttp }))
     expect(add).toHaveBeenCalledWith('streamable-http')
   })
+
+  it('does not expose OAuth client overrides on an HTTP server', () => {
+    const store = createSnapshotStore<McpSettingsState>({
+      available: true,
+      writable: true,
+      dirty: false,
+      invalid: false,
+      saving: false,
+      failed: false,
+      servers: [{
+        transport: 'streamable-http',
+        serverName: 'remote',
+        url: 'https://mcp.example.test',
+        headers: {},
+        toolCallTimeoutMs: 60_000,
+        failOnStartupError: false,
+        reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 },
+      }],
+    })
+    const props = {
+      t,
+      useMcpSettings: bindSnapshotSelector(store),
+      add: vi.fn(),
+      edit: vi.fn(),
+      remove: vi.fn(),
+      save: vi.fn(),
+      discard: vi.fn(),
+    } as unknown as McpSettingsSectionProps
+    render(<McpSettingsSection {...props} />)
+
+    expect(screen.queryByText('Set OAuth 2.0 client overrides')).toBeNull()
+    expect(screen.queryByText('OAuth 2.0 is detected automatically after the server requests authentication.')).toBeNull()
+  })
 })
 
 describe('BashCard', () => {
@@ -374,40 +407,50 @@ describe('BashCard', () => {
 })
 
 describe('McpOAuthCard', () => {
-  it('hides itself when the host exposes no OAuth-enabled servers', () => {
-    const store = createSnapshotStore<McpOAuthCardState>({ loading: false, unavailable: false, servers: [] })
+  it('does not render an empty loading card before background discovery finds a server', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({ loading: true, unavailable: false, servers: [] })
     const props = {
       t,
       useMcpOAuthCard: bindSnapshotSelector(store),
       refresh: vi.fn(),
-      complete: vi.fn(),
+      reconnect: vi.fn(),
+      setToolEnabled: vi.fn(),
     } as unknown as McpOAuthCardProps
     render(<McpOAuthCard {...props} />)
     expect(screen.queryByText(en.mcpOAuthTitle)).toBeNull()
   })
 
-  it('opens authorization and clears the callback code before sending it', () => {
+  it('opens or copies authorization, reconnects, and manages synchronized tools', () => {
     const store = createSnapshotStore<McpOAuthCardState>({
       loading: false,
       unavailable: false,
-      servers: [{ serverName: 'remote', authorized: false, authorizationUrl: 'https://auth.example/start?state=callback-state' }],
+      servers: [{
+        serverName: 'remote',
+        authorized: false,
+        authorizationUrl: 'https://auth.example/start?state=callback-state',
+        tools: [{ name: 'mcp__remote__search', description: 'Search the remote service', enabled: true }],
+      }],
     })
-    const complete = vi.fn()
+    const reconnect = vi.fn()
+    const setToolEnabled = vi.fn()
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     const props = {
       t,
       useMcpOAuthCard: bindSnapshotSelector(store),
       refresh: vi.fn(),
-      complete,
+      reconnect,
+      setToolEnabled,
     } as unknown as McpOAuthCardProps
     render(<McpOAuthCard {...props} />)
-    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthAuthorize }))
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthOpenAuthorization }))
     expect(open).toHaveBeenCalledWith('https://auth.example/start?state=callback-state', '_blank', 'noopener,noreferrer')
-    const input = screen.getByLabelText(en.mcpOAuthCode)
-    fireEvent.change(input, { target: { value: 'one-time-code' } })
-    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthComplete }))
-    expect(complete).toHaveBeenCalledWith('remote', 'one-time-code', 'callback-state')
-    expect(input).toHaveProperty('value', '')
+    expect(screen.getByRole('button', { name: en.mcpOAuthCopyAuthorization })).toBeTruthy()
+    expect(screen.queryByLabelText(/authorization code/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthReconnect }))
+    expect(reconnect).toHaveBeenCalledWith('remote')
+    fireEvent.click(screen.getByText(en.mcpOAuthTools))
+    fireEvent.click(screen.getByLabelText(`${en.mcpOAuthToolEnabled} mcp__remote__search`))
+    expect(setToolEnabled).toHaveBeenCalledWith('remote', 'mcp__remote__search', false)
     open.mockRestore()
   })
 })

@@ -3,15 +3,6 @@
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
 
-/** MCP OAuth settings edited by the browser form. */
-export interface McpOAuthDraft {
-  redirectUrl: string
-  clientName?: string
-  clientId?: string
-  clientSecretEnv?: string
-  scopes: string[]
-}
-
 /** One stdio or Streamable HTTP server edited by the browser form. */
 export interface McpServerDraft {
   transport: 'stdio' | 'streamable-http'
@@ -22,7 +13,6 @@ export interface McpServerDraft {
   cwd?: string
   url?: string
   headers?: Record<string, string>
-  oauth?: McpOAuthDraft
   toolCallTimeoutMs: number
   failOnStartupError: boolean
   reconnect: {
@@ -130,19 +120,6 @@ export function validateMcpServers(servers: readonly McpServerDraft[]): boolean 
         if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
       } catch {
         return false
-      }
-      if (server.oauth !== undefined) {
-        try {
-          const redirect = new URL(server.oauth.redirectUrl)
-          if (redirect.protocol !== 'http:' && redirect.protocol !== 'https:') return false
-        } catch {
-          return false
-        }
-        if (server.oauth.clientSecretEnv !== undefined
-          && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(server.oauth.clientSecretEnv)) return false
-        if (server.oauth.clientSecretEnv !== undefined
-          && (server.oauth.clientId === undefined || server.oauth.clientId.trim() === '')) return false
-        if (server.failOnStartupError) return false
       }
     }
     if (!validNumber(server.toolCallTimeoutMs, 1, 2_147_483_647)) return false

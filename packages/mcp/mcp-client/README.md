@@ -31,7 +31,7 @@ One plugin instance per MCP server in `cordis.yml`:
 
 The model sees `mcp__github__create_issue`, `mcp__web__search`, … — the same server-qualified shape Claude Code and Codex use. HMR hot-swaps: editing the entry triggers disconnect + reconnect without process restart; an unchanged `serverName` reproduces identical tool names.
 
-The settings-backed manager uses the same `McpServerConfig` entries as static composition. Saving the WebUI list reconciles added, edited, and removed connections without restarting the Host. The manager registers the `mcp` settings namespace only when the settings service is composed; an empty list keeps the manager loaded without opening a connection.
+The settings-backed manager uses `ManagedMcpServerConfig` entries: the same transport fields as static composition except `oauth`. Saving the WebUI list reconciles added, edited, and removed connections without restarting the Host. The manager registers the `mcp` settings namespace only when the settings service is composed; an empty list keeps the manager loaded without opening a connection.
 
 ## Config
 
@@ -45,7 +45,7 @@ The settings-backed manager uses the same `McpServerConfig` entries as static co
 | `cwd` | stdio | no | Working directory for the child process |
 | `url` | http | yes | MCP server URL |
 | `headers` | http | no | Extra headers (e.g. auth tokens) |
-| `oauth` | http | no | Optional client metadata overrides; OAuth is auto-detected from an HTTP authentication challenge when the WebServer is present |
+| `oauth` | static http only | no | Optional static client metadata; OAuth is auto-detected from an HTTP authentication challenge when the WebServer is present and settings-backed entries reject this field |
 | `toolCallTimeoutMs` | both | no | Timeout per `callTool` invocation (default 60000) |
 | `failOnStartupError` | both | no | Reject plugin activation when initial connection or tool synchronization fails (default `false`) |
 | `reconnect.enabled` | both | no | Reconnect automatically after a lost connection (default `true`) |
@@ -53,7 +53,7 @@ The settings-backed manager uses the same `McpServerConfig` entries as static co
 | `reconnect.maxDelayMs` | both | no | Backoff ceiling in ms; also the uptime after which the attempt budget resets (default 30000) |
 | `reconnect.maxAttempts` | both | no | Consecutive failed attempts per outage before giving up for good (default 10) |
 
-For settings-backed composition, use `config: { servers: [] }`. The WebUI writes the complete `servers` array; each entry uses the transport fields above plus OAuth and reconnect options. Static one-server entries and the manager form are mutually exclusive per plugin row.
+For settings-backed composition, use `config: { servers: [] }`. The WebUI writes the complete `servers` array; each entry uses the transport fields above except `oauth`, plus reconnect options. Static one-server entries and the manager form are mutually exclusive per plugin row.
 
 ## Tool naming
 
@@ -66,13 +66,13 @@ Every MCP tool has two names: the raw MCP name (sent on the wire in `tools/call`
 
 ## Behavior
 
-- On connect: plugin activation awaits `listTools()` and registers each tool via `ctx.tools.register()` under its public name before the composition starts its first turn. Initial connection, discovery, or registration failure is always logged; it rejects activation when `failOnStartupError` is true and otherwise activates with no tools.
+- On connect: plugin activation awaits `listTools()` and registers each tool via `ctx.tools.register()` under its public name before the composition starts its first turn. OAuth-capable HTTP connections instead register their supervisor immediately and continue discovery or user authorization in the background, so pending OAuth never blocks Host or Web UI activation. Initial connection, discovery, or registration failure is always logged; non-OAuth activation rejects when `failOnStartupError` is true and otherwise activates with no tools.
 - Listens for `notifications/tools/list_changed` → re-syncs; a fetch-phase failure keeps the previous generation registered, while a registration conflict rolls back the attempted generation and leaves no tools from that server.
 - Tool execute: `client.callTool({ name: rawName, arguments }, { signal })` with timeout + abort support—the public name is never sent to the server.
 - Canonical success is `{ content: JsonValue[], structuredContent? }`; complete JSON MCP blocks survive for programmatic callers. A supported advertised `outputSchema` validates `structuredContent`; unsupported schema vocabulary falls back to unconstrained `JsonValue`.
 - Native/model rendering keeps the existing text projection: text blocks join with newlines while image, audio, resource, and unsupported blocks become placeholders.
 - On disconnect/crash: the supervisor restarts the original server config with exponential backoff (`reconnect.initialDelayMs` doubling up to `reconnect.maxDelayMs`) and re-runs discovery on success — the recovered generation replaces the previous one, so tools neither duplicate nor leak. During the outage the last good generation stays registered; calls against it fail until recovery.
-- Reconnection is budgeted per outage: after `reconnect.maxAttempts` consecutive failures the server's tools are unregistered and reconnection stops until an HMR reload or Host restart. A connection that survives past `maxDelayMs` resets the budget, so an occasionally-crashing server recovers indefinitely while a crash-looping one — even with briefly successful connects — still exhausts the cap instead of restarting forever.
+- Reconnection is budgeted per outage: after `reconnect.maxAttempts` consecutive failures the server's tools are unregistered and reconnection stops until an HMR reload or Host restart. An OAuth-managed HTTP server also exposes a WebUI manual reconnect control, which resets the budget and starts a new generation without changing its settings. A connection that survives past `maxDelayMs` resets the budget, so an occasionally-crashing server recovers indefinitely while a crash-looping one — even with briefly successful connects — still exhausts the cap instead of restarting forever.
 - Reconnect states are user-visible in logs: reconnecting (warn, with attempt count and delay), recovered (info), final failure and disabled-loss (error). Disposal cancels any pending reconnect. With `reconnect.enabled: false`, a lost connection keeps tools registered but failing until a reload — the manual-recovery behavior.
 
 ## Services consumed
@@ -83,9 +83,9 @@ Every MCP tool has two names: the raw MCP name (sent on the wire in `tools/call`
 
 ## OAuth 2.0 for Streamable HTTP
 
-Every Streamable HTTP connection probes OAuth automatically when the WebServer is available: the MCP SDK receives an in-memory OAuth provider, sends the first request without a token, and only starts RFC 9728/RFC 8414 discovery after the server returns an authentication challenge. Public servers therefore do not need an OAuth checkbox. The generated loopback redirect is `http://127.0.0.1:<bound-port>/mcp/oauth/callback?serverName=<name>`; a remote WebUI deployment can override it with `oauth.redirectUrl`. The optional `oauth` config supplies client name, pre-registered client ID, credential reference for a client secret, and scopes, rather than enabling detection. A secret reference requires a client ID and resolves through `ctx.credentials`; client registration, discovery state, PKCE, and token state remain process-local. Static `headers` remain supported and are sent alongside OAuth requests. OAuth entries require `failOnStartupError: false` so the plugin and its Web UI remain available while the first authorization is pending. The custom MCP settings page shows the automatic-detection status and exposes these optional overrides without returning secrets to the browser.
+Every Streamable HTTP connection probes OAuth automatically when the WebServer is available: the MCP SDK receives an in-memory OAuth provider, sends the first request without a token, and only starts RFC 9728/RFC 8414 discovery after the server returns an authentication challenge. Public servers therefore do not need an OAuth checkbox. The generated loopback redirect is `http://127.0.0.1:<bound-port>/mcp/oauth/callback?serverName=<name>`. Static composition may set `oauth` to supply a redirect URL, client name, pre-registered client ID, credential reference for a client secret, and scopes; the settings-backed manager rejects that field and the custom MCP page has no OAuth override controls. A secret reference requires a client ID and resolves through `ctx.credentials`; client registration, discovery state, PKCE, and token state remain process-local. Static `headers` remain supported and are sent alongside OAuth requests. OAuth-capable HTTP activation is deferred regardless of `failOnStartupError`, allowing the Host and Web UI to load while discovery or authorization is pending.
 
-The effect-scoped callback is `/mcp/oauth/callback`. It requires the authorization code and matching OAuth state, accepts an optional server name, completes exactly one pending flow when the name is omitted, then wakes the connection supervisor to reconnect. The Web UI opens the pending authorization URL and can submit the returned code with the same state. Callback responses are fixed text with `no-store` caching and never echo codes, tokens, verifiers, or client secrets. The optional Host bridge and settings card disappear cleanly when no OAuth-enabled HTTP client is composed.
+The effect-scoped callback is `/mcp/oauth/callback`. It requires the authorization code and matching OAuth state, accepts an optional server name, completes exactly one pending flow when the name is omitted, then wakes the connection supervisor to reconnect. The Host completes this callback internally; the browser never submits an authorization code. Once discovery identifies an OAuth server, its Plugin configuration card can open or copy the pending authorization URL, request a manual reconnect, and enable or disable tools from the latest successful synchronization. Tool selection is process-local and resets when the connection is disposed or the Host restarts. Callback responses are fixed text with `no-store` caching and never echo codes, tokens, verifiers, or client secrets. The optional Host bridge and card disappear cleanly when no OAuth-enabled HTTP client is active.
 
 ## Model Experience
 
@@ -93,7 +93,7 @@ The effect-scoped callback is `/mcp/oauth/callback`. It requires the authorizati
 
 #### What the model sees
 
-After initial discovery succeeds, each advertised MCP tool appears as a native tool named `mcp__<serverName>__<rawName>` (or its deterministic normalized form), with the server-provided description and input schema. A successful re-sync — including the one after an automatic reconnect — replaces the generation; plugin disposal or an exhausted reconnect budget removes it.
+After initial discovery succeeds, each enabled MCP tool appears as a native tool named `mcp__<serverName>__<rawName>` (or its deterministic normalized form), with the server-provided description and input schema. A successful re-sync — including the one after an automatic reconnect — replaces the generation; plugin disposal or an exhausted reconnect budget removes it. An OAuth card can disable one synchronized tool without changing server configuration; reenabling it re-syncs the current generation.
 
 #### Token effect
 
@@ -120,7 +120,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 ## Known Limitations and Deferred Work
 
 - **Tools are the only bridged MCP capability** — Resources and Prompts have no harness consumer and are deferred.
-- **Startup timeout is inherited from the MCP SDK** — DSH does not yet expose a connection/discovery timeout. Each initialize or paginated `tools/list` request uses the SDK's 60-second default, so an unresponsive server or cursor chain can delay both activation and teardown while the initial synchronization settles.
+- **Startup timeout is inherited from the MCP SDK** — DSH does not yet expose a connection/discovery timeout. Each initialize or paginated `tools/list` request uses the SDK's 60-second default, so an unresponsive non-OAuth server or cursor chain can delay activation and any server can delay teardown while initial synchronization settles; OAuth-capable HTTP servers defer activation instead.
 - **Reconnect triggers on transport close** — a crashed stdio child fires it; Streamable HTTP failures surface per request and through the SDK transport's own SSE-stream recovery, so an unreachable HTTP server is retried per call rather than respawned by the supervisor.
 - **Native non-text rendering is lossy** — image, audio, and resource payloads become placeholders in model context even though the execution-local canonical value preserves their JSON blocks. Richer Native multimedia projection is deferred.
 - **Unsupported MCP output schemas are not enforced** — `structuredContent` falls back to `JsonValue` when the advertised schema uses vocabulary outside the harness subset.

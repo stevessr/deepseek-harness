@@ -893,19 +893,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'detached, secret-free statuses ordered by server name.',
       },
       {
-        signature: 'complete(serverName: string, code: string, state: string): Promise<void>',
-        description: 'Complete one server\'s pending authorization-code flow.',
-        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'code', description: 'one-time authorization code.' }, { name: 'state', description: 'callback state bound to the pending flow.' }],
-      },
-      {
         signature: 'completePending(serverName: string | undefined, code: string, state: string): Promise<void>',
         description: 'Complete a callback when the redirect omitted serverName and exactly one flow is pending.',
         parameters: [{ name: 'serverName', description: 'optional configured server namespace from the callback.' }, { name: 'code', description: 'one-time authorization code.' }, { name: 'state', description: 'callback state bound to the pending flow.' }],
       },
       {
-        signature: 'register(serverName: string, control: McpOAuthControl): () => void',
+        signature: 'reconnect(serverName: string): Promise<void>',
+        description: 'Request a fresh connection generation for one OAuth-detected server.',
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }],
+      },
+      {
+        signature: 'setToolEnabled(serverName: string, toolName: string, enabled: boolean): Promise<void>',
+        description: 'Change whether one synchronized tool is registered for model use.',
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'toolName', description: 'server-qualified public tool name.' }, { name: 'enabled', description: 'whether the tool should be registered.' }],
+      },
+      {
+        signature: 'register(serverName: string, control: McpOAuthControl, server: McpOAuthServerControl): () => void',
         description: 'Register a live server control.',
-        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'control', description: 'process-local authorization control.' }],
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'control', description: 'process-local authorization control.' }, { name: 'server', description: 'process-local reconnect and tool controls.' }],
         returns: 'disposer releasing the server namespace.',
       },
     ],
@@ -3395,12 +3400,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ManualCompactAgentContext extends CompactionAgentContext {\n    runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;\n}',
   },
   {
+    name: 'McpManagedTool',
+    declaration: 'export interface McpManagedTool {\n    name: string;\n    description: string;\n    enabled: boolean;\n}',
+  },
+  {
     name: 'McpOAuthControl',
     declaration: 'export interface McpOAuthControl {\n    getStatus(): McpOAuthStatus;\n    subscribe(listener: () => void): () => void;\n    completeAuthorization(code: string, state: string): Promise<void>;\n}',
   },
   {
     name: 'McpOAuthEntry',
-    declaration: 'export interface McpOAuthEntry {\n    serverName: string;\n    status: McpOAuthStatus;\n}',
+    declaration: 'export interface McpOAuthEntry {\n    serverName: string;\n    status: McpOAuthStatus;\n    tools: readonly McpManagedTool[];\n}',
+  },
+  {
+    name: 'McpOAuthServerControl',
+    declaration: 'export interface McpOAuthServerControl {\n    reconnect(): Promise<void>;\n    listTools(): readonly McpManagedTool[];\n    setToolEnabled(toolName: string, enabled: boolean): Promise<void>;\n}',
   },
   {
     name: 'McpOAuthStatus',

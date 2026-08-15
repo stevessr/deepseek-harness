@@ -2945,7 +2945,8 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     },
     mcp: {
       oauth: request => ok(request, { servers: [] }),
-      oauthComplete: request => ok(request, {}),
+      reconnect: request => ok(request, {}),
+      setToolEnabled: request => ok(request, {}),
     },
     llm: {
       providers: request => ok(request, {
@@ -3134,7 +3135,8 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'llm.models': return this.api.llm.models(request)
       case 'llm.discoverModels': return this.api.llm.discoverModels(request, signal)
       case 'mcp.oauth': return this.api.mcp.oauth(request)
-      case 'mcp.oauthComplete': return this.api.mcp.oauthComplete(request)
+      case 'mcp.reconnect': return this.api.mcp.reconnect(request)
+      case 'mcp.setToolEnabled': return this.api.mcp.setToolEnabled(request)
     }
   }
 

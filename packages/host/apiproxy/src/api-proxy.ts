@@ -1926,9 +1926,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return { code: 'internal', message: 'credentials service is absent: this deployment does not mount a credential provider (e.g. @deepseek-ai/dsh-credentials-local) in its composition', details: {} }
   }
 
-  /** Missing-service report for an optional MCP OAuth deployment. */
+  /** Missing-service report for an optional MCP OAuth management deployment. */
   function mcpOAuthAbsent(): RpcError {
-    return { code: 'internal', message: 'MCP OAuth is unavailable: this deployment has no OAuth-enabled MCP HTTP client', details: {} }
+    return { code: 'internal', message: 'MCP OAuth management is unavailable: this deployment has no OAuth-enabled MCP HTTP client', details: {} }
   }
 
   /** Map one redacted settings descriptor to its wire view. */
@@ -3382,19 +3382,38 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             authorized: entry.status.authorized,
             ...entry.status.authorizationUrl === undefined ? {} : { authorizationUrl: entry.status.authorizationUrl },
             ...entry.status.error === undefined ? {} : { error: entry.status.error },
+            tools: entry.tools.map(tool => ({ ...tool })),
           })),
         }))
       },
-      async oauthComplete(request) {
+      async reconnect(request) {
         const registry = ctx.get('mcpOAuth')
         if (registry === undefined) return err(request, mcpOAuthAbsent())
         try {
-          await registry.complete(request.payload.serverName, request.payload.code, request.payload.state)
+          await registry.reconnect(request.payload.serverName)
         } catch {
           return err(request, {
             code: 'internal',
-            message: 'MCP OAuth authorization failed',
+            message: 'MCP server reconnection failed',
             details: { serverName: request.payload.serverName },
+          })
+        }
+        return ok(request, {})
+      },
+      async setToolEnabled(request) {
+        const registry = ctx.get('mcpOAuth')
+        if (registry === undefined) return err(request, mcpOAuthAbsent())
+        try {
+          await registry.setToolEnabled(
+            request.payload.serverName,
+            request.payload.toolName,
+            request.payload.enabled,
+          )
+        } catch {
+          return err(request, {
+            code: 'internal',
+            message: 'MCP tool update failed',
+            details: { serverName: request.payload.serverName, toolName: request.payload.toolName },
           })
         }
         return ok(request, {})

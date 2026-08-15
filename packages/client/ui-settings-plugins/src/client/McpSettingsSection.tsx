@@ -14,17 +14,6 @@ export type McpSettingsSectionProps =
 
 type Copy = (key: PluginsSettingsLocaleKey) => string
 
-function setOptionalOAuthString(
-  oauth: NonNullable<McpServerDraft['oauth']>,
-  key: 'clientName' | 'clientId' | 'clientSecretEnv',
-  value: string,
-) {
-  const next = { ...oauth }
-  if (value === '') Reflect.deleteProperty(next, key)
-  else next[key] = value
-  return next
-}
-
 function Field(props: {
   label: string
   hint?: string
@@ -198,75 +187,6 @@ function KeyValueInput(props: {
   )
 }
 
-function OAuthEditor(props: {
-  server: McpServerDraft
-  disabled: boolean
-  t: Copy
-  edit: (patch: McpServerPatch) => void
-}) {
-  const oauth = props.server.oauth
-  const enabled = oauth !== undefined
-  return (
-    <div className={css.advanced}>
-      <p className={css.hint}>{props.t('mcpOAuthAutoDetect')}</p>
-      <label className={css.checkbox}>
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={props.disabled}
-          onChange={(event) => {
-            props.edit({ oauth: event.target.checked
-              ? { redirectUrl: '', scopes: [] }
-              : undefined, ...(event.target.checked ? { failOnStartupError: false } : {}) })
-          }}
-        />
-        <span>{props.t('mcpEnableOAuth')}</span>
-      </label>
-      {oauth === undefined ? null : (
-        <div className={css.grid}>
-          <Field label={props.t('mcpRedirectUrl')}>
-            <TextInput
-              value={oauth.redirectUrl}
-              disabled={props.disabled}
-              onChange={(redirectUrl) => { props.edit({ oauth: { ...oauth, redirectUrl } }) }}
-            />
-          </Field>
-          <Field label={props.t('mcpClientName')}>
-            <TextInput
-              value={oauth.clientName ?? ''}
-              disabled={props.disabled}
-              onChange={(clientName) => { props.edit({ oauth: setOptionalOAuthString(oauth, 'clientName', clientName) }) }}
-            />
-          </Field>
-          <Field label={props.t('mcpClientId')}>
-            <TextInput
-              value={oauth.clientId ?? ''}
-              disabled={props.disabled}
-              onChange={(clientId) => { props.edit({ oauth: setOptionalOAuthString(oauth, 'clientId', clientId) }) }}
-            />
-          </Field>
-          <Field label={props.t('mcpClientSecretEnv')}>
-            <TextInput
-              value={oauth.clientSecretEnv ?? ''}
-              disabled={props.disabled}
-              onChange={(clientSecretEnv) => { props.edit({ oauth: setOptionalOAuthString(oauth, 'clientSecretEnv', clientSecretEnv) }) }}
-            />
-          </Field>
-          <Field label={props.t('mcpScopes')}>
-            <ArrayInput
-              values={oauth.scopes}
-              disabled={props.disabled}
-              placeholder={props.t('mcpArrayPlaceholder')}
-              removeLabel={value => `${props.t('mcpRemoveValue')} ${value}`}
-              onChange={(scopes) => { props.edit({ oauth: { ...oauth, scopes } }) }}
-            />
-          </Field>
-        </div>
-      )}
-    </div>
-  )
-}
-
 function ServerCard(props: {
   server: McpServerDraft
   disabled: boolean
@@ -301,7 +221,7 @@ function ServerCard(props: {
             onChange={(event) => {
               const transport = event.target.value as McpServerDraft['transport']
               props.onEdit(transport === 'stdio'
-                ? { transport, command: '', args: [], env: {}, cwd: '', url: undefined, headers: undefined, oauth: undefined }
+                ? { transport, command: '', args: [], env: {}, cwd: '', url: undefined, headers: undefined }
                 : { transport, url: '', headers: {}, command: undefined, args: undefined, env: undefined, cwd: undefined })
             }}
           >
@@ -366,9 +286,6 @@ function ServerCard(props: {
                 onChange={(headers) => { props.onEdit({ headers }) }}
               />
             </Field>
-            <div className={css.fullWidth}>
-              <OAuthEditor server={server} disabled={props.disabled} t={t} edit={props.onEdit} />
-            </div>
           </>
         )}
         <Field label={t('mcpTimeout')}>
@@ -384,7 +301,7 @@ function ServerCard(props: {
           <input
             type="checkbox"
             checked={server.failOnStartupError}
-            disabled={props.disabled || server.oauth !== undefined}
+            disabled={props.disabled}
             onChange={(event) => { props.onEdit({ failOnStartupError: event.target.checked }) }}
           />
           <span>{t('mcpFailOnStartup')}</span>

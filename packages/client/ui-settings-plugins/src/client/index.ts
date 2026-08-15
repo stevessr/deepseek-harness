@@ -55,9 +55,9 @@ export type { AgentLoopCardFace, AgentLoopCardState } from './agent-loop-card-co
 export type { BashCardFace, BashCardState } from './bash-card-controller.ts'
 export type { WebSearchCardFace, WebSearchCardState } from './web-search-card-controller.ts'
 export type {
-  McpOAuthAuthorizationNotice, McpOAuthCardFace, McpOAuthCardState, McpOAuthServerState,
+  McpOAuthAuthorizationNotice, McpOAuthCardFace, McpOAuthCardState, McpOAuthServerState, McpOAuthToolState,
 } from './mcp-oauth-card-controller.ts'
-export type { McpOAuthDraft, McpServerDraft, McpSettingsDocument, McpSettingsFace, McpSettingsState } from './mcp-settings-controller.ts'
+export type { McpServerDraft, McpSettingsDocument, McpSettingsFace, McpSettingsState } from './mcp-settings-controller.ts'
 export type { McpSettingsSectionProps } from './McpSettingsSection.tsx'
 
 /** Dictionary namespace owned by this plugin. */

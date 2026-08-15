@@ -76,7 +76,8 @@ export interface RpcMethodMap {
   'llm.models': LlmApi['models']
   'llm.discoverModels': LlmApi['discoverModels']
   'mcp.oauth': McpApi['oauth']
-  'mcp.oauthComplete': McpApi['oauthComplete']
+  'mcp.reconnect': McpApi['reconnect']
+  'mcp.setToolEnabled': McpApi['setToolEnabled']
 }
 
 /** Business request payload of method K (reaches through the RpcRequest narrow form to payload). */

@@ -56,7 +56,9 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
 
 // vi.mock is hoisted above static imports, so the module under test sees the
 // mocked SDK even through a static import.
-import { apply, name, inject, Config as ConfigSchema } from '@deepseek-ai/dsh-mcp-client/src/index.ts'
+import {
+  apply, name, inject, Config as ConfigSchema, McpSettingsSchema,
+} from '@deepseek-ai/dsh-mcp-client/src/index.ts'
 
 // ---- Helpers ----
 
@@ -185,6 +187,17 @@ describe('mcp-client plugin module exports', () => {
     const resolved = ConfigSchema({ servers: [] })
     expect(resolved).toEqual({ servers: [] })
     expect(() => ConfigSchema({} as never)).toThrow()
+  })
+
+  it('rejects OAuth client overrides in settings-backed server collections', () => {
+    const managedHttp = {
+      transport: 'streamable-http',
+      serverName: 'remote',
+      url: 'https://mcp.example.test',
+      oauth: { redirectUrl: 'https://client.example/callback' },
+    }
+    expect(() => ConfigSchema({ servers: [managedHttp] } as never)).toThrow()
+    expect(() => McpSettingsSchema({ servers: [managedHttp] } as never)).toThrow()
   })
 })
 
@@ -434,6 +447,66 @@ describe('apply (plugin lifecycle)', () => {
 
     expect(mockConnect).toHaveBeenCalled()
     expect(ctx.tools.get('mcp__web__remote')).toBeDefined()
+  })
+
+  it('activates an OAuth-capable HTTP client before its first connection settles', async () => {
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers()
+    mockConnect.mockImplementation(async () => { await gate.promise })
+    ctx.provide('webServer', {
+      host: '127.0.0.1',
+      port: 4312,
+      register: () => () => {},
+    } as never)
+
+    let activated = false
+    const activation = apply(ctx, {
+      transport: 'streamable-http',
+      serverName: 'oauth-web',
+      url: 'https://mcp.example.test',
+      headers: {},
+      toolCallTimeoutMs: 60_000,
+      failOnStartupError: true,
+    }).then(() => { activated = true })
+
+    await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(activated).toBe(true) })
+    expect(ctx.tools.get('mcp__oauth-web__remote')).toBeUndefined()
+
+    gate.resolve()
+    await activation
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__oauth-web__remote')).toBeDefined() })
+    await ctx.fiber.dispose()
+  })
+
+  it('activates the settings manager before an OAuth-capable HTTP server settles', async () => {
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers()
+    mockConnect.mockImplementation(async () => { await gate.promise })
+    ctx.provide('webServer', {
+      host: '127.0.0.1',
+      port: 4312,
+      register: () => () => {},
+    } as never)
+
+    let activated = false
+    const activation = apply(ctx, {
+      servers: [{
+        transport: 'streamable-http',
+        serverName: 'managed-oauth-web',
+        url: 'https://mcp.example.test',
+        headers: {},
+        toolCallTimeoutMs: 60_000,
+        failOnStartupError: true,
+      }],
+    }).then(() => { activated = true })
+
+    await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(activated).toBe(true) })
+    expect(ctx.tools.get('mcp__managed-oauth-web__remote')).toBeUndefined()
+
+    gate.resolve()
+    await activation
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__managed-oauth-web__remote')).toBeDefined() })
+    await ctx.fiber.dispose()
   })
 
   it('loads the settings-backed manager without opening a connection for an empty collection', async () => {

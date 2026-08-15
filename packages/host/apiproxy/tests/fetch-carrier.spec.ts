@@ -286,7 +286,10 @@ function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFra
       async oauth(request) {
         return { rpcId: request.rpcId, result: { ok: true, value: { servers: [] } } }
       },
-      async oauthComplete(request) {
+      async reconnect(request) {
+        return { rpcId: request.rpcId, result: { ok: true, value: {} } }
+      },
+      async setToolEnabled(request) {
         return { rpcId: request.rpcId, result: { ok: true, value: {} } }
       },
     },

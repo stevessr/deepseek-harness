@@ -226,7 +226,8 @@ export class FakeApiClient implements IApiClient {
 
   readonly mcp: IApiClient['mcp'] = {
     oauth: payload => this.record('mcp.oauth', payload, Promise.resolve(ok({ servers: [] }))),
-    oauthComplete: payload => this.record('mcp.oauthComplete', payload, Promise.resolve(ok({}))),
+    reconnect: payload => this.record('mcp.reconnect', payload, Promise.resolve(ok({}))),
+    setToolEnabled: payload => this.record('mcp.setToolEnabled', payload, Promise.resolve(ok({}))),
   }
 
   /** When true, streams never fire onOpen (misbehaving-carrier material for the handshake timeout guard). */

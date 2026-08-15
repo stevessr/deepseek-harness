@@ -40,8 +40,7 @@
         - text: https://mcp.example.test
       - text: HTTP 请求头
       - button "HTTP 请求头": 添加键值对
-      - checkbox "使用 OAuth 2.0"
-      - text: 使用 OAuth 2.0 工具调用超时（毫秒）
+      - text: 工具调用超时（毫秒）
       - spinbutton "工具调用超时（毫秒）": "60000"
       - checkbox "首次连接失败时阻止启动"
       - text: 首次连接失败时阻止启动

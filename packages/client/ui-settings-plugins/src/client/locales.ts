@@ -17,13 +17,13 @@ export type PluginsSettingsLocaleKey =
   | 'mcpNav' | 'mcpTitle' | 'mcpIntro' | 'mcpUnavailable' | 'mcpInvalid' | 'mcpSaveFailed' | 'mcpEmpty'
   | 'mcpAddStdio' | 'mcpAddHttp' | 'mcpDelete' | 'mcpUnnamed' | 'mcpServerName' | 'mcpTransport'
   | 'mcpStdio' | 'mcpHttp' | 'mcpCommand' | 'mcpArguments' | 'mcpEnvironment' | 'mcpWorkingDirectory'
-  | 'mcpUrl' | 'mcpHeaders' | 'mcpOAuthAutoDetect' | 'mcpEnableOAuth' | 'mcpRedirectUrl' | 'mcpClientName' | 'mcpClientId'
-  | 'mcpClientSecretEnv' | 'mcpScopes' | 'mcpArrayPlaceholder' | 'mcpRemoveValue' | 'mcpKeyPlaceholder'
+  | 'mcpUrl' | 'mcpHeaders' | 'mcpArrayPlaceholder' | 'mcpRemoveValue' | 'mcpKeyPlaceholder'
   | 'mcpValuePlaceholder' | 'mcpAddKeyValue' | 'mcpTimeout' | 'mcpFailOnStartup' | 'mcpReconnect'
   | 'mcpReconnectEnabled' | 'mcpInitialDelay' | 'mcpMaxDelay' | 'mcpMaxAttempts'
-  | 'mcpOAuthTitle' | 'mcpOAuthDescription' | 'mcpOAuthDetected' | 'mcpOAuthRefresh' | 'mcpOAuthAuthorize'
-  | 'mcpOAuthCode' | 'mcpOAuthComplete' | 'mcpOAuthAuthorized' | 'mcpOAuthPending'
-  | 'mcpOAuthUnavailable' | 'mcpOAuthFailed' | 'mcpOAuthNoServers'
+  | 'mcpOAuthTitle' | 'mcpOAuthDetected' | 'mcpOAuthRefresh' | 'mcpOAuthReconnect'
+  | 'mcpOAuthOpenAuthorization' | 'mcpOAuthCopyAuthorization' | 'mcpOAuthCopied'
+  | 'mcpOAuthTools' | 'mcpOAuthNoTools' | 'mcpOAuthToolEnabled'
+  | 'mcpOAuthAuthorized' | 'mcpOAuthPending' | 'mcpOAuthUnavailable' | 'mcpOAuthFailed'
   | 'webSearchTitle' | 'webSearchDescription'
   | 'webSearchApiKey' | 'webSearchApiKeyHint' | 'webSearchApiKeySet' | 'webSearchApiKeyUnset'
   | 'webSearchBaseUrl' | 'webSearchBaseUrlHint' | 'webSearchMaxUses' | 'webSearchMaxUsesHint'
@@ -105,13 +105,6 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   mcpWorkingDirectory: 'Working directory',
   mcpUrl: 'MCP URL',
   mcpHeaders: 'HTTP headers',
-  mcpOAuthAutoDetect: 'OAuth 2.0 is detected automatically after the server requests authentication.',
-  mcpEnableOAuth: 'Set OAuth 2.0 client overrides',
-  mcpRedirectUrl: 'Redirect URL',
-  mcpClientName: 'OAuth client name',
-  mcpClientId: 'OAuth client ID',
-  mcpClientSecretEnv: 'Client secret credential reference',
-  mcpScopes: 'OAuth scopes',
   mcpArrayPlaceholder: 'Add a value',
   mcpRemoveValue: 'Remove',
   mcpKeyPlaceholder: 'Key',
@@ -125,19 +118,21 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   mcpMaxDelay: 'Maximum delay (ms)',
   mcpMaxAttempts: 'Maximum attempts',
   mcpOAuthTitle: 'MCP OAuth',
-  mcpOAuthDescription: 'Authorize Streamable HTTP MCP servers without storing OAuth secrets.',
   mcpOAuthDetected: 'OAuth 2.0 authorization is required for {serverName}. Open the MCP OAuth card to continue.',
   mcpOAuthRefresh: 'Refresh status',
-  mcpOAuthAuthorize: 'Open authorization',
-  mcpOAuthCode: 'Authorization code',
-  mcpOAuthComplete: 'Complete authorization',
+  mcpOAuthReconnect: 'Reconnect',
+  mcpOAuthOpenAuthorization: 'Open authorization',
+  mcpOAuthCopyAuthorization: 'Copy authorization link',
+  mcpOAuthCopied: 'Copied',
+  mcpOAuthTools: 'MCP tools',
+  mcpOAuthNoTools: 'No tools have been synchronized yet.',
+  mcpOAuthToolEnabled: 'Enable for model use',
   mcpOAuthAuthorized: 'Authorized',
   mcpOAuthPending: 'Authorization is required.',
   mcpOAuthUnavailable: 'OAuth status is unavailable.',
   webSearchMaxUses: 'Max searches per request',
   webSearchMaxUsesHint: 'How many times one request may search before it must answer.',
   mcpOAuthFailed: 'Authorization failed. Start a new authorization attempt.',
-  mcpOAuthNoServers: 'No OAuth-enabled MCP server is configured.',
   webSearchBaseUrlHint: 'Leave blank to use the provider default.',
 }
 
@@ -212,13 +207,6 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   mcpWorkingDirectory: '工作目录',
   mcpUrl: 'MCP 地址',
   mcpHeaders: 'HTTP 请求头',
-  mcpOAuthAutoDetect: '服务要求认证时会自动探测 OAuth 2.0；无需手动勾选。',
-  mcpEnableOAuth: '设置 OAuth 2.0 客户端覆盖项',
-  mcpRedirectUrl: '回调地址',
-  mcpClientName: 'OAuth 客户端名称',
-  mcpClientId: 'OAuth 客户端 ID',
-  mcpClientSecretEnv: '客户端密钥凭据引用',
-  mcpScopes: 'OAuth 作用域',
   mcpArrayPlaceholder: '添加值',
   mcpRemoveValue: '移除',
   mcpKeyPlaceholder: '键',
@@ -232,17 +220,19 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   mcpMaxDelay: '最大延迟（毫秒）',
   mcpMaxAttempts: '最大尝试次数',
   mcpOAuthTitle: 'MCP OAuth',
-  mcpOAuthDescription: '为 Streamable HTTP MCP 提供方授权；OAuth 密钥不会被保存。',
   mcpOAuthDetected: '{serverName} 需要 OAuth 2.0 授权。请打开 MCP OAuth 卡片继续操作。',
   mcpOAuthRefresh: '刷新状态',
-  mcpOAuthAuthorize: '打开授权页面',
-  mcpOAuthCode: '授权码',
-  mcpOAuthComplete: '完成授权',
+  mcpOAuthReconnect: '手动重连',
+  mcpOAuthOpenAuthorization: '打开验证',
+  mcpOAuthCopyAuthorization: '复制验证链接',
+  mcpOAuthCopied: '已复制',
+  mcpOAuthTools: 'MCP 工具',
+  mcpOAuthNoTools: '尚未同步 MCP 工具。',
+  mcpOAuthToolEnabled: '启用供模型使用',
   mcpOAuthAuthorized: '已授权',
   mcpOAuthPending: '需要完成授权。',
   mcpOAuthUnavailable: '无法读取 OAuth 状态。',
   mcpOAuthFailed: '授权失败，请重新发起授权。',
-  mcpOAuthNoServers: '没有配置启用 OAuth 的 MCP 提供方。',
   webSearchDescription: 'DeepSeek 搜索提供方。',
   webSearchApiKey: 'API Key',
   webSearchApiKeyHint: '不写入设置文件。留空表示保持当前密钥。',

@@ -635,22 +635,34 @@ describe('credentials domain', () => {
 })
 
 describe('MCP domain', () => {
-  it('exposes sanitized MCP OAuth status and never forwards callback secrets', async () => {
+  it('exposes sanitized MCP OAuth status with reconnect and tool controls', async () => {
     const ctx = await harness()
     const seen: string[] = []
     const registry: McpOAuthRegistry = {
-      list: () => [{ serverName: 'remote', status: { configured: true, authorized: false, authorizationUrl: 'https://auth.example/start' } }],
-      complete: async (serverName, code, state) => { seen.push(`${serverName}:${code}:${state}`) },
+      list: () => [{
+        serverName: 'remote',
+        status: { configured: true, authorized: false, authorizationUrl: 'https://auth.example/start' },
+        tools: [{ name: 'mcp__remote__search', description: 'Search', enabled: true }],
+      }],
       completePending: async () => {},
+      reconnect: async (serverName) => { seen.push(`reconnect:${serverName}`) },
+      setToolEnabled: async (serverName, toolName, enabled) => { seen.push(`${serverName}:${toolName}:${String(enabled)}`) },
       register: () => () => {},
     }
     ctx.reflect.provide('mcpOAuth', registry)
     const api = createApiProxy(ctx, DEFAULTS)
     const status = expectOk(await api.mcp.oauth(request({})))
-    expect(status).toEqual({ servers: [{ serverName: 'remote', authorized: false, authorizationUrl: 'https://auth.example/start' }] })
-    const completion = expectOk(await api.mcp.oauthComplete(request({ serverName: 'remote', code: 'one-time-code', state: 'callback-state' })))
-    expect(completion).toEqual({})
-    expect(seen).toEqual(['remote:one-time-code:callback-state'])
+    expect(status).toEqual({
+      servers: [{
+        serverName: 'remote', authorized: false, authorizationUrl: 'https://auth.example/start',
+        tools: [{ name: 'mcp__remote__search', description: 'Search', enabled: true }],
+      }],
+    })
+    expectOk(await api.mcp.reconnect(request({ serverName: 'remote' })))
+    expectOk(await api.mcp.setToolEnabled(request({
+      serverName: 'remote', toolName: 'mcp__remote__search', enabled: false,
+    })))
+    expect(seen).toEqual(['reconnect:remote', 'remote:mcp__remote__search:false'])
   })
 })
 describe('llm domain', () => {

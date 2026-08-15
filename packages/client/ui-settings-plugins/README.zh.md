@@ -10,7 +10,7 @@
 
 第一批覆盖 shell 执行器（`bash`）、agent 循环的工具调用并行度（`agent-loop`）以及 DeepSeek 搜索提供方（`web-search-deepseek`）。
 
-此包还注册了顶层 **MCP** 设置页面。页面以相同的暂存保存行为编辑设置驱动的 `mcp` 服务列表，支持 stdio 和 Streamable HTTP 传输、自动探测 OAuth 2.0 及可选客户端覆盖项、数组、键值映射、有范围数字控件以及重连策略。Host 探测到 OAuth challenge 时，即使设置页面未打开，外壳也会显示全局通知。Web bundle 组合了 `mcp-client` 管理器并通过 API proxy 暴露其 namespace，因此会显示此页面。
+此包还注册了顶层 **MCP** 设置页面。页面以相同的暂存保存行为编辑设置驱动的 `mcp` 服务列表，支持 stdio 和 Streamable HTTP 传输、数组、键值映射、有范围数字控件以及重连策略。OAuth 客户端元数据只属于静态组装，设置驱动的列表会拒绝它，因此此页面没有 OAuth 覆盖项控件。Host 探测到 OAuth challenge 时，“插件配置”标签页会得到一张卡片，用于打开或复制验证链接、手动重连服务以及启用或停用已同步工具；该选择仅保存在进程内，Host 重启后会重置。即使设置关闭，外壳也会显示全局通知。状态轮询在浏览器插件挂载后才启动，绝不会延迟设置页面或其余 Web UI 的加载。Web bundle 组合了 `mcp-client` 管理器并通过 API proxy 暴露其 namespace，因此会显示此页面和卡片。
 
 ## 扩展点
 

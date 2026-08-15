@@ -3,6 +3,16 @@
 import type { IApiClient } from '@deepseek-ai/dsh-client-connection/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
 
+/** One synchronized model-facing MCP tool. */
+export interface McpOAuthToolState {
+  /** Server-qualified public tool name. */
+  name: string
+  /** MCP-provided description, or an empty string. */
+  description: string
+  /** Whether the tool is registered for model use. */
+  enabled: boolean
+}
+
 /** One OAuth-enabled MCP server's sanitized status. */
 export interface McpOAuthServerState {
   /** Stable server namespace. */
@@ -13,18 +23,22 @@ export interface McpOAuthServerState {
   authorizationUrl?: string
   /** Fixed, non-secret failure message. */
   error?: string
+  /** Tools from the server's latest successful synchronization. */
+  tools: readonly McpOAuthToolState[]
 }
 
 /** Snapshot rendered by the MCP OAuth card. */
 export interface McpOAuthCardState {
-  /** Whether the initial or latest status request is in flight. */
+  /** Whether the latest status request is in flight. */
   loading: boolean
   /** Whether the latest status request failed. */
   unavailable: boolean
   /** Sanitized OAuth server statuses. */
   servers: readonly McpOAuthServerState[]
-  /** Server currently exchanging a callback code. */
-  completingServer?: string
+  /** Server whose connection generation is being restarted. */
+  reconnectingServer?: string
+  /** Tool whose model-use selection is being updated. */
+  updatingTool?: { serverName: string; toolName: string }
 }
 
 /** Registration-side face for the card slot. */
@@ -34,8 +48,10 @@ export interface McpOAuthCardFace {
   }
   /** Re-read all OAuth statuses from the host. */
   refresh: () => void
-  /** Complete a callback code without retaining it in the controller. */
-  complete: (serverName: string, code: string, state: string) => void
+  /** Request a fresh connection generation for one server. */
+  reconnect: (serverName: string) => void
+  /** Enable or disable one server-provided tool for model use. */
+  setToolEnabled: (serverName: string, toolName: string, enabled: boolean) => void
 }
 
 /** Callback raised when the Host reports a server waiting for authorization. */
@@ -47,7 +63,7 @@ const STATUS_POLL_MS = 2500
 /** Maintains sanitized OAuth status and emits authorization notices. */
 export class McpOAuthCardController {
   private readonly store = createSnapshotStore<McpOAuthCardState>({
-    loading: true,
+    loading: false,
     unavailable: false,
     servers: [],
   })
@@ -57,15 +73,13 @@ export class McpOAuthCardController {
   private polling = false
 
   /**
-   * @param api - host API client used for status and code completion.
+   * @param api - host API client used for status and runtime actions.
    * @param onAuthorizationRequired - raised once per newly discovered unauthorized server.
    */
   constructor(
     private readonly api: Pick<IApiClient, 'mcp'>,
     private readonly onAuthorizationRequired: McpOAuthAuthorizationNotice = () => {},
-  ) {
-    void this.read()
-  }
+  ) {}
 
   /**
    * Return the sanitized status controls consumed by the renderer.
@@ -75,26 +89,21 @@ export class McpOAuthCardController {
     return {
       hooks: { mcpOAuthCard: this.store },
       refresh: () => { void this.read() },
-      complete: (serverName, code, state) => { void this.completeAuthorization(serverName, code, state) },
+      reconnect: (serverName) => { void this.reconnect(serverName) },
+      setToolEnabled: (serverName, toolName, enabled) => { void this.setToolEnabled(serverName, toolName, enabled) },
     }
   }
 
   /**
-   * Start background status polling and return its disposer.
+   * Start deferred background status polling and return its disposer. The first
+   * request runs on a timer rather than during plugin construction, so OAuth
+   * status can never delay Settings or the rest of the Web UI from mounting.
    * @returns disposer that stops the polling timer.
    */
   startPolling(): () => void {
     if (this.polling) return () => { this.stopPolling() }
     this.polling = true
-    const schedule = (): void => {
-      if (!this.polling) return
-      this.pollTimer = setTimeout(() => {
-        this.pollTimer = undefined
-        if (!this.polling) return
-        void this.read().finally(schedule)
-      }, STATUS_POLL_MS)
-    }
-    schedule()
+    this.schedulePoll(0)
     return () => { this.stopPolling() }
   }
 
@@ -104,6 +113,15 @@ export class McpOAuthCardController {
     this.generation += 1
   }
 
+  private schedulePoll(delayMs: number): void {
+    if (!this.polling) return
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = undefined
+      if (!this.polling) return
+      void this.read().finally(() => { this.schedulePoll(STATUS_POLL_MS) })
+    }, delayMs)
+  }
+
   private async read(): Promise<void> {
     const generation = ++this.generation
     this.store.set({ ...this.store.getSnapshot(), loading: true, unavailable: false })
@@ -111,27 +129,53 @@ export class McpOAuthCardController {
       const response = await this.api.mcp.oauth({})
       if (generation !== this.generation) return
       if (!response.result.ok) {
-        this.announcedUnauthorizedServers.clear()
-        this.store.set({ loading: false, unavailable: true, servers: [] })
+        this.store.set({ ...this.store.getSnapshot(), loading: false, unavailable: true })
         return
       }
       this.announceUnauthorizedServers(response.result.value.servers)
-      this.store.set({ loading: false, unavailable: false, servers: response.result.value.servers })
+      this.store.set({
+        ...this.store.getSnapshot(),
+        loading: false,
+        unavailable: false,
+        servers: response.result.value.servers,
+      })
     } catch {
       if (generation === this.generation) {
-        this.announcedUnauthorizedServers.clear()
-        this.store.set({ loading: false, unavailable: true, servers: [] })
+        this.store.set({ ...this.store.getSnapshot(), loading: false, unavailable: true })
       }
     }
   }
 
-  private async completeAuthorization(serverName: string, code: string, state: string): Promise<void> {
-    if (code.length === 0 || state.length === 0) return
-    this.store.set({ ...this.store.getSnapshot(), completingServer: serverName })
+  private async reconnect(serverName: string): Promise<void> {
+    this.store.set({ ...this.store.getSnapshot(), reconnectingServer: serverName })
     try {
-      await this.api.mcp.oauthComplete({ serverName, code, state })
+      await this.api.mcp.reconnect({ serverName })
+    } catch {
+      // The following status read owns visible failure state; a slot action is fire-and-forget.
     } finally {
-      // The code is not copied into state; refresh is the only post-exchange read.
+      const current = this.store.getSnapshot()
+      if (current.reconnectingServer === serverName) {
+        const { reconnectingServer: _reconnectingServer, ...withoutAction } = current
+        this.store.set(withoutAction)
+      }
+      await this.read()
+    }
+  }
+
+  private async setToolEnabled(serverName: string, toolName: string, enabled: boolean): Promise<void> {
+    const updatingTool = { serverName, toolName }
+    this.store.set({ ...this.store.getSnapshot(), updatingTool })
+    try {
+      await this.api.mcp.setToolEnabled({ serverName, toolName, enabled })
+    } catch {
+      // The following status read owns visible failure state; a slot action is fire-and-forget.
+    } finally {
+      const current = this.store.getSnapshot()
+      const isCurrent = current.updatingTool?.serverName === serverName && current.updatingTool.toolName === toolName
+      if (isCurrent) {
+        const { updatingTool: _updatingTool, ...withoutAction } = current
+        this.store.set(withoutAction)
+      }
       await this.read()
     }
   }

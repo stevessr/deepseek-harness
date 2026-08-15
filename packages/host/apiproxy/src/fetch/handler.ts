@@ -64,7 +64,9 @@ import {
   credentialsDescribeRequestSchema, credentialsSetRequestSchema, credentialsUnsetRequestSchema,
 } from '../api/credentials.schema.ts'
 import { llmDiscoverModelsRequestSchema, llmModelsRequestSchema, llmProvidersRequestSchema } from '../api/llm.schema.ts'
-import { mcpOauthCompleteRequestSchema, mcpOauthRequestSchema } from '../api/mcp.schema.ts'
+import {
+  mcpOauthRequestSchema, mcpReconnectRequestSchema, mcpSetToolEnabledRequestSchema,
+} from '../api/mcp.schema.ts'
 import {
   subagentHistoryRequestSchema,
   subagentInterruptRequestSchema,
@@ -142,7 +144,8 @@ const UNARY_ROUTES: UnaryRoutes = {
   'llm.models': { schema: llmModelsRequestSchema, invoke: (api, r) => api.llm.models(r) },
   'llm.discoverModels': { schema: llmDiscoverModelsRequestSchema, invoke: (api, r, signal) => api.llm.discoverModels(r, signal) },
   'mcp.oauth': { schema: mcpOauthRequestSchema, invoke: (api, r) => api.mcp.oauth(r) },
-  'mcp.oauthComplete': { schema: mcpOauthCompleteRequestSchema, invoke: (api, r) => api.mcp.oauthComplete(r) },
+  'mcp.reconnect': { schema: mcpReconnectRequestSchema, invoke: (api, r) => api.mcp.reconnect(r) },
+  'mcp.setToolEnabled': { schema: mcpSetToolEnabledRequestSchema, invoke: (api, r) => api.mcp.setToolEnabled(r) },
 }
 
 /** Route lookup that narrows an arbitrary path segment to a map key (single cast point for the string→key refinement). */

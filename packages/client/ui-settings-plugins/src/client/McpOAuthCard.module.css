@@ -13,55 +13,31 @@
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
-.headText {
+.name {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.name {
   font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
   color: var(--dsw-alias-label-primary);
 }
 
-.description,
-.message,
-.error {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .refresh,
-.authorize,
-.complete {
+.action {
   appearance: none;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 8px;
   padding: 5px 10px;
   font: inherit;
   font-size: 12px;
+  line-height: 1.4;
   cursor: pointer;
-}
-
-.refresh,
-.authorize {
   background: none;
   color: var(--dsw-alias-label-secondary);
 }
 
-.complete {
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
-}
-
 .refresh:disabled,
-.authorize:disabled,
-.complete:disabled {
+.action:disabled {
   opacity: .4;
   cursor: default;
 }
@@ -75,6 +51,9 @@
 .message,
 .error {
   margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .error {
@@ -83,7 +62,7 @@
 
 .server {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   padding: 10px 0;
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
@@ -106,30 +85,57 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.authorized {
-  color: var(--dsw-alias-label-secondary);
+.serverActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 8px;
-  align-items: center;
-}
-
-.label {
-  grid-column: 1 / -1;
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.input {
+.tools {
   min-width: 0;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  padding: 6px 8px;
-  font: inherit;
+}
+
+.tools > summary {
+  cursor: pointer;
   font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.toolList {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tool {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.toolLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
+}
+
+.toolName,
+.toolDescription {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toolName {
+  font-size: 13px;
+}
+
+.toolDescription {
+  padding-left: 24px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-tertiary);
 }
