@@ -136,6 +136,23 @@ function scriptedApi(overrides: {
       discoverModels: err,
       ...overrides.llm,
     },
+    cost: {
+      summary: r => ok(r, {
+        rows: [],
+        totals: {
+          costUsd: 0, inputTokens: 0, outputTokens: 0,
+          cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0,
+        },
+      }),
+      pricing: r => ok(r, {
+        fetchedAt: null, sourceStatus: 'error', sourceError: null,
+        defaults: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, models: [],
+      }),
+      refresh: r => ok(r, {
+        fetchedAt: null, sourceStatus: 'error', sourceError: null,
+        defaults: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, models: [],
+      }),
+    },
     respond: overrides.respond ?? (() => Promise.resolve({ accepted: false as const, reason: 'not-pending' as const })),
     downloads: { sessionLog: async () => new Response('stub', { status: 404 }) },
   }

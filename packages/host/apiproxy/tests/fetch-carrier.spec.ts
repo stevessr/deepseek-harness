@@ -282,6 +282,47 @@ function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFra
         return { rpcId: request.rpcId, result: { ok: true, value: { models: [] } } }
       },
     },
+    cost: {
+      async summary(request) {
+        return {
+          rpcId: request.rpcId,
+          result: {
+            ok: true,
+            value: {
+              rows: [],
+              totals: {
+                costUsd: 0, inputTokens: 0, outputTokens: 0,
+                cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0,
+              },
+            },
+          },
+        }
+      },
+      async pricing(request) {
+        return {
+          rpcId: request.rpcId,
+          result: {
+            ok: true,
+            value: {
+              fetchedAt: null, sourceStatus: 'error', sourceError: null,
+              defaults: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, models: [],
+            },
+          },
+        }
+      },
+      async refresh(request) {
+        return {
+          rpcId: request.rpcId,
+          result: {
+            ok: true,
+            value: {
+              fetchedAt: null, sourceStatus: 'error', sourceError: null,
+              defaults: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, models: [],
+            },
+          },
+        }
+      },
+    },
     mcp: {
       async oauth(request) {
         return { rpcId: request.rpcId, result: { ok: true, value: { servers: [] } } }

@@ -277,6 +277,27 @@ export class FakeApiClient implements IApiClient {
     discoverModels: payload => this.record('llm.discoverModels', payload, Promise.resolve(ok({ models: [] }))),
   }
 
+  readonly cost: IApiClient['cost'] = {
+    summary: payload => this.record('cost.summary', payload, Promise.resolve(ok({
+      rows: [],
+      totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 },
+    }))),
+    pricing: payload => this.record('cost.pricing', payload, Promise.resolve(ok({
+      fetchedAt: null,
+      sourceStatus: 'error' as const,
+      sourceError: null,
+      defaults: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      models: [],
+    }))),
+    refresh: payload => this.record('cost.refresh', payload, Promise.resolve(ok({
+      fetchedAt: null,
+      sourceStatus: 'error' as const,
+      sourceError: null,
+      defaults: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      models: [],
+    }))),
+  }
+
   readonly mcp: IApiClient['mcp'] = {
     oauth: payload => this.record('mcp.oauth', payload, Promise.resolve(ok({ servers: [] }))),
     reconnect: payload => this.record('mcp.reconnect', payload, Promise.resolve(ok({}))),
