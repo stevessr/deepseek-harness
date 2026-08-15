@@ -45,7 +45,8 @@ describe('MCP OAuth card controller', () => {
         .mockImplementationOnce(() => ok([server({ authorizationUrl: 'https://auth.example/two' })]))
         .mockImplementationOnce(() => ok([
           server({ authorizationUrl: 'https://auth.example/two' }),
-          { serverName: 'second', authorized: false, tools: [] },
+          { serverName: 'second', authorized: false, authorizationUrl: 'https://auth.example/second', tools: [] },
+          { serverName: 'waiting', authorized: false, tools: [] },
           { serverName: 'authorized', authorized: true, tools: [] },
         ]))
       const notice = vi.fn()
@@ -58,6 +59,9 @@ describe('MCP OAuth card controller', () => {
       expect(notice).toHaveBeenCalledOnce()
       await vi.advanceTimersByTimeAsync(2500)
       expect(notice).toHaveBeenLastCalledWith('second')
+      // A server that still lacks an authorization URL has no button to
+      // offer, so it raises no notice.
+      expect(notice).not.toHaveBeenCalledWith('waiting')
       stop()
       controller.dispose()
     } finally {

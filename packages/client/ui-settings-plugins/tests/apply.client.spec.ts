@@ -41,7 +41,10 @@ async function bench() {
 function declareRoot(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
-    children: { 'settings.section': { kind: 'list', scope: 'root' } },
+    children: {
+      'settings.section': { kind: 'list', scope: 'root' },
+      'shell.overlay': { kind: 'list', scope: 'root' },
+    },
   } as never, () => null)
 }
 
@@ -77,6 +80,17 @@ describe('ui-settings-plugins apply', () => {
 
     expect(slots.entries('settings.plugin.item').map(entry => entry.options.id))
       .toEqual(['bash', 'agent-loop', 'llm-retry', 'web-search', 'mcp-oauth'])
+  })
+
+  it('registers the frame-wide OAuth authorization banner into the shell overlay', async () => {
+    const { ctx, slots } = await bench()
+    declareRoot(slots)
+
+    await ctx.plugin({ inject: [...inject], apply }).await()
+
+    const overlays = slots.entries('shell.overlay')
+    expect(overlays.map(entry => entry.options.id)).toEqual(['mcp-oauth'])
+    expect(overlays[0]!.options).toMatchObject({ order: 100 })
   })
 
   it('injects a live tab projection, a card count, and one business face per card', async () => {
@@ -156,6 +170,7 @@ describe('ui-settings-plugins apply', () => {
     await fiber.dispose()
 
     expect(slots.entries('settings.section')).toHaveLength(0)
+    expect(slots.entries('shell.overlay')).toHaveLength(0)
     expect(slots.spec('settings.plugins.tab')).toBeUndefined()
     expect(slots.spec('settings.plugin.item')).toBeUndefined()
   })

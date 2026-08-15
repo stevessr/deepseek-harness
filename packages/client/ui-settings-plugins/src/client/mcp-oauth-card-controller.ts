@@ -54,7 +54,7 @@ export interface McpOAuthCardFace {
   setToolEnabled: (serverName: string, toolName: string, enabled: boolean) => void
 }
 
-/** Callback raised when the Host reports a server waiting for authorization. */
+/** Callback raised once the Host reports a server with an authorization URL ready to open. */
 export type McpOAuthAuthorizationNotice = (serverName: string) => void
 
 /** Poll cadence for OAuth status transitions that happen outside the settings page. */
@@ -74,7 +74,7 @@ export class McpOAuthCardController {
 
   /**
    * @param api - host API client used for status and runtime actions.
-   * @param onAuthorizationRequired - raised once per newly discovered unauthorized server.
+   * @param onAuthorizationRequired - raised once per server whose authorization URL becomes available.
    */
   constructor(
     private readonly api: Pick<IApiClient, 'mcp'>,
@@ -183,7 +183,9 @@ export class McpOAuthCardController {
   private announceUnauthorizedServers(servers: readonly McpOAuthServerState[]): void {
     const next = new Set<string>()
     for (const server of servers) {
-      if (server.authorized) continue
+      // The notice accompanies the frame-wide authorize button, so it fires
+      // only once a URL the user can actually open exists.
+      if (server.authorized || server.authorizationUrl === undefined) continue
       next.add(server.serverName)
       if (!this.announcedUnauthorizedServers.has(server.serverName)) {
         this.onAuthorizationRequired(server.serverName)

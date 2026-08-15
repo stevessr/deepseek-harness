@@ -5,7 +5,7 @@
  * unavailable, and the save footer that decides when staged edits are written.
  */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-web-react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
@@ -23,6 +23,8 @@ import { WebSearchCard } from '../src/client/WebSearchCard.tsx'
 import type { WebSearchCardProps } from '../src/client/WebSearchCard.tsx'
 import { McpOAuthCard } from '../src/client/McpOAuthCard.tsx'
 import type { McpOAuthCardProps } from '../src/client/McpOAuthCard.tsx'
+import { McpOAuthBanner } from '../src/client/McpOAuthBanner.tsx'
+import type { McpOAuthBannerProps } from '../src/client/McpOAuthBanner.tsx'
 import type { AgentLoopCardState } from '../src/client/agent-loop-card-controller.ts'
 import type { BashCardState } from '../src/client/bash-card-controller.ts'
 import type { CardFieldState, CardShell } from '../src/client/card-form.ts'
@@ -452,6 +454,70 @@ describe('McpOAuthCard', () => {
     fireEvent.click(screen.getByLabelText(`${en.mcpOAuthToolEnabled} mcp__remote__search`))
     expect(setToolEnabled).toHaveBeenCalledWith('remote', 'mcp__remote__search', false)
     open.mockRestore()
+  })
+})
+
+describe('McpOAuthBanner', () => {
+  const pending = (serverName: string): McpOAuthCardState['servers'][number] => ({
+    serverName,
+    authorized: false,
+    authorizationUrl: `https://auth.example/start?server=${serverName}`,
+    tools: [],
+  })
+
+  it('stays quiet while no server has a pending authorization URL', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({
+      loading: false,
+      unavailable: false,
+      servers: [
+        { serverName: 'authorized', authorized: true, tools: [] },
+        { serverName: 'waiting', authorized: false, tools: [] },
+      ],
+    })
+    const props = {
+      t,
+      useMcpOAuthCard: bindSnapshotSelector(store),
+    } as unknown as McpOAuthBannerProps
+    render(<McpOAuthBanner {...props} />)
+    expect(screen.queryByText(en.mcpOAuthBannerText.replace('{serverName}', 'waiting'))).toBeNull()
+  })
+
+  it('offers one authorize button per pending server and opens the authorization URL', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({
+      loading: false,
+      unavailable: false,
+      servers: [pending('remote'), pending('second')],
+    })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const props = {
+      t,
+      useMcpOAuthCard: bindSnapshotSelector(store),
+    } as unknown as McpOAuthBannerProps
+    render(<McpOAuthBanner {...props} />)
+    expect(screen.getAllByRole('button', { name: en.mcpOAuthOpenAuthorization })).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: en.mcpOAuthOpenAuthorization })[1]!)
+    expect(open).toHaveBeenCalledWith('https://auth.example/start?server=second', '_blank', 'noopener,noreferrer')
+    open.mockRestore()
+  })
+
+  it('disappears once the server reports authorized', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({
+      loading: false,
+      unavailable: false,
+      servers: [pending('remote')],
+    })
+    const props = {
+      t,
+      useMcpOAuthCard: bindSnapshotSelector(store),
+    } as unknown as McpOAuthBannerProps
+    render(<McpOAuthBanner {...props} />)
+    expect(screen.getByRole('button', { name: en.mcpOAuthOpenAuthorization })).toBeTruthy()
+
+    act(() => {
+      store.set({ loading: false, unavailable: false, servers: [{ ...pending('remote'), authorized: true }] })
+    })
+
+    expect(screen.queryByRole('button', { name: en.mcpOAuthOpenAuthorization })).toBeNull()
   })
 })
 

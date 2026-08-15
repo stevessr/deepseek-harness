@@ -20,7 +20,7 @@ export type PluginsSettingsLocaleKey =
   | 'mcpUrl' | 'mcpHeaders' | 'mcpArrayPlaceholder' | 'mcpRemoveValue' | 'mcpKeyPlaceholder'
   | 'mcpValuePlaceholder' | 'mcpAddKeyValue' | 'mcpTimeout' | 'mcpFailOnStartup' | 'mcpReconnect'
   | 'mcpReconnectEnabled' | 'mcpInitialDelay' | 'mcpMaxDelay' | 'mcpMaxAttempts'
-  | 'mcpOAuthTitle' | 'mcpOAuthDetected' | 'mcpOAuthRefresh' | 'mcpOAuthReconnect'
+  | 'mcpOAuthTitle' | 'mcpOAuthDetected' | 'mcpOAuthBannerText' | 'mcpOAuthRefresh' | 'mcpOAuthReconnect'
   | 'mcpOAuthOpenAuthorization' | 'mcpOAuthCopyAuthorization' | 'mcpOAuthCopied'
   | 'mcpOAuthTools' | 'mcpOAuthNoTools' | 'mcpOAuthToolEnabled'
   | 'mcpOAuthAuthorized' | 'mcpOAuthPending' | 'mcpOAuthUnavailable' | 'mcpOAuthFailed'
@@ -118,7 +118,8 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   mcpMaxDelay: 'Maximum delay (ms)',
   mcpMaxAttempts: 'Maximum attempts',
   mcpOAuthTitle: 'MCP OAuth',
-  mcpOAuthDetected: 'OAuth 2.0 authorization is required for {serverName}. Open the MCP OAuth card to continue.',
+  mcpOAuthDetected: 'OAuth 2.0 authorization is required for {serverName}. Click the authorize button in the top banner to continue.',
+  mcpOAuthBannerText: '{serverName} needs OAuth authorization before its tools can run.',
   mcpOAuthRefresh: 'Refresh status',
   mcpOAuthReconnect: 'Reconnect',
   mcpOAuthOpenAuthorization: 'Open authorization',
@@ -220,7 +221,8 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   mcpMaxDelay: '最大延迟（毫秒）',
   mcpMaxAttempts: '最大尝试次数',
   mcpOAuthTitle: 'MCP OAuth',
-  mcpOAuthDetected: '{serverName} 需要 OAuth 2.0 授权。请打开 MCP OAuth 卡片继续操作。',
+  mcpOAuthDetected: '{serverName} 需要 OAuth 2.0 授权。请点击页面顶部提示条中的“打开验证”按钮。',
+  mcpOAuthBannerText: '{serverName} 需要完成 OAuth 授权后才能使用其工具。',
   mcpOAuthRefresh: '刷新状态',
   mcpOAuthReconnect: '手动重连',
   mcpOAuthOpenAuthorization: '打开验证',

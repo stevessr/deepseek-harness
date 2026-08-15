@@ -35,6 +35,7 @@ import { RetryCardController, RETRY_NS } from './retry-card-controller.ts'
 import { WebSearchCard } from './WebSearchCard.tsx'
 import { AGENT_LOOP_NS, AgentLoopCardController } from './agent-loop-card-controller.ts'
 import { McpOAuthCard } from './McpOAuthCard.tsx'
+import { McpOAuthBanner } from './McpOAuthBanner.tsx'
 import { McpOAuthCardController } from './mcp-oauth-card-controller.ts'
 import { McpSettingsSection } from './McpSettingsSection.tsx'
 import { McpSettingsController } from './mcp-settings-controller.ts'
@@ -168,6 +169,17 @@ export function apply(ctx: ClientContext): void {
     }),
     children: { 'settings.plugin.item': { kind: 'list', scope: 'root' } },
   }, ConfigurablePluginsTab))
+
+  // Authorization is host-wide, so the action must be reachable from every
+  // page: the frame-wide banner offers the button while the settings card
+  // (below) owns reconnect and tool management. Both share one controller.
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay',
+    id: 'mcp-oauth',
+    order: 100,
+    locale: NS,
+    inject: () => mcpOAuth.inject(),
+  }, McpOAuthBanner))
 
   ctx.slots.inject('settings.plugin.item', function* () {
     yield ctx.slots.register({
