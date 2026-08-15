@@ -227,6 +227,7 @@ export class FakeApiClient implements IApiClient {
   readonly cost: IApiClient['cost'] = {
     summary: payload => this.record('cost.summary', payload, Promise.resolve(ok({
       rows: [],
+      buckets: [],
       totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 },
     }))),
     pricing: payload => this.record('cost.pricing', payload, Promise.resolve(ok({

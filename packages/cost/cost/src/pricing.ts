@@ -42,7 +42,8 @@ export function profileOfEntry(entry: ModelsDevEntry, defaults: PricingProfile):
   const input = entry.cost.input
   const output = entry.cost.output
   if (input === undefined && output === undefined) return defaults
-  const resolvedInput = input ?? (output === undefined ? defaults.input : output / DEFAULT_OUTPUT_INPUT_RATIO)
+  // Output is defined here: the both-undefined case returned the defaults above.
+  const resolvedInput = input ?? (output as number) / DEFAULT_OUTPUT_INPUT_RATIO
   const resolvedOutput = output ?? resolvedInput * DEFAULT_OUTPUT_INPUT_RATIO
   return {
     input: resolvedInput,
@@ -69,11 +70,12 @@ export function manualPriceFor(
   // Own-key check: override keys are user-authored strings, so prototype
   // names must read as absent, not as inherited values.
   if (Object.hasOwn(manualPrices, model)) return manualPrices[model]
-  const target = model.split('/').at(-1) ?? model
+  // A split always yields at least one segment; the last one is the suffix key.
+  const target = model.split('/').at(-1) as string
   const matches = Object.keys(manualPrices).filter(key => key.split('/').at(-1) === target)
   if (matches.length !== 1) return undefined
-  const matched = matches[0]
-  return matched === undefined ? undefined : manualPrices[matched]
+  const matched = matches[0] as string
+  return manualPrices[matched]
 }
 
 /**
@@ -117,7 +119,11 @@ export function resolvePrice(
   return { model, profile: defaults, source: 'default' }
 }
 
-/** Project one resolved price onto its flat configuration-surface row. */
+/**
+ * Project one resolved price onto its flat configuration-surface row.
+ * @param resolved - the resolved model price.
+ * @returns the price row consumed by configuration surfaces.
+ */
 export function toPricingRow(resolved: ResolvedPrice): PricingRow {
   return {
     model: resolved.model,
@@ -154,7 +160,7 @@ export function resolvePricingRows(
     if (seen.has(model)) continue
     rows.push(toPricingRow(resolvePrice(model, manualPrices, catalog, defaults)))
   }
-  rows.sort((left, right) => left.model < right.model ? -1 : left.model > right.model ? 1 : 0)
+  rows.sort((left, right) => left.model.localeCompare(right.model))
   return rows
 }
 

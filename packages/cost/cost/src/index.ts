@@ -1,8 +1,10 @@
 /**
  * Model-spend accounting for the DeepSeek Harness: the usageCost session
- * projection (whole-log provider usage by model), a models.dev-backed price
- * table with manual overrides and a permanent on-disk catalog cache, and
- * the whole-user spend summary served to the Web settings surface.
+ * projection (whole-log provider usage by model plus per-host-calendar-day
+ * splits), a models.dev-backed price table with manual overrides and a
+ * permanent on-disk catalog cache, and the scoped spend summary served to
+ * the Web settings surface (all / one workspace / one session, day / week /
+ * month series, api / model grouping).
  *
  * Pricing resolution order: a manual override (settings namespace "cost",
  * layered over the composition entry), then the models.dev catalog with
@@ -28,13 +30,27 @@ import type { SessionQueryEngine, SessionRecord } from '@deepseek-ai/dsh-session
 import { fetchModelsDevCatalog, parsePricingCatalogCache } from './models-dev.ts'
 import { computeCostUsd, resolvePrice, resolvePricingRows } from './pricing.ts'
 import { usageCostProjectionDefinition } from './projection.ts'
+import { bucketKeyOf, dayStartOf, nextBucketKey } from './calendar.ts'
 import type {
-  Config as CostConfig, CostSummary, CostSummaryRow, ModelUsage, PricingCatalog, PricingProfile, PricingSnapshot,
+  CostConfig, CostSeriesBucket, CostSeriesGroup, CostSummary, CostSummaryRow,
+  CostUsageQuery, CostUsageTotals, ModelUsage, PriceSource, PricingCatalog, PricingProfile,
+  PricingSnapshot, UsageCostProjection,
 } from './types.ts'
 
 export type * from './types.ts'
 export { fetchModelsDevCatalog, isOfficialPricingSource, parseModelsDevCatalog, parsePricingCatalogCache } from './models-dev.ts'
 export { usageCostProjectionDefinition } from './projection.ts'
+export {
+  EPOCH_DAY_KEY,
+  bucketKeyOf,
+  dayKeyOf,
+  dayStartOf,
+  monthStartKey,
+  nextBucketKey,
+  nextDayKey,
+  parseDayKey,
+  weekStartKey,
+} from './calendar.ts'
 export {
   CACHE_READ_INPUT_RATIO,
   CACHE_WRITE_INPUT_RATIO,
@@ -59,6 +75,8 @@ export const DEFAULT_PRICES: PricingProfile = Object.freeze({
 export const DEFAULT_PRICING_URL = 'https://models.dev/api.json'
 /** Catalog fetch deadline in milliseconds. */
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000
+/** Default upper bound on the summary time series' bucket count. */
+export const DEFAULT_MAX_SERIES_BUCKETS = 366
 
 const pricingProfileSchema = s.object({
   input: s.number().min(0).required(),
@@ -67,12 +85,13 @@ const pricingProfileSchema = s.object({
   cacheWrite: s.number().min(0).required(),
 })
 
-/** Loader validation for the pricing policy and the manual override table. */
+/** Loader validation for the pricing policy, the manual override table, and the series cap. */
 export const Config: s<CostConfig> = s.object({
   pricingUrl: s.string().default(DEFAULT_PRICING_URL),
   fetchTimeoutMs: s.number().step(1).min(1).default(DEFAULT_FETCH_TIMEOUT_MS),
   defaults: pricingProfileSchema.default(DEFAULT_PRICES),
   prices: s.dict(pricingProfileSchema).default({}),
+  maxSeriesBuckets: s.number().step(1).min(1).max(3660).default(DEFAULT_MAX_SERIES_BUCKETS),
 })
 
 /** The settings namespace holding user-authored manual overrides. */
@@ -88,10 +107,40 @@ interface ResolvedConfig {
   fetchTimeoutMs: number
   defaults: PricingProfile
   prices: Record<string, PricingProfile>
+  maxSeriesBuckets: number
 }
 
-/** One merged per-model usage accumulator while summing sessions. */
+/** One merged usage accumulator while summing sessions and buckets. */
 interface UsageTotals extends ModelUsage {}
+
+/** All-zero usage base for totals views (never aliased outward). */
+const ZERO_USAGE: UsageTotals = Object.freeze({
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  calls: 0,
+})
+
+/** Merge one usage record onto a totals base (a fresh accumulator each call). */
+function mergeUsage(base: UsageTotals | undefined, usage: ModelUsage): UsageTotals {
+  if (base === undefined) {
+    return {
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadTokens: usage.cacheReadTokens,
+      cacheWriteTokens: usage.cacheWriteTokens,
+      calls: usage.calls,
+    }
+  }
+  return {
+    inputTokens: base.inputTokens + usage.inputTokens,
+    outputTokens: base.outputTokens + usage.outputTokens,
+    cacheReadTokens: base.cacheReadTokens + usage.cacheReadTokens,
+    cacheWriteTokens: base.cacheWriteTokens + usage.cacheWriteTokens,
+    calls: base.calls + usage.calls,
+  }
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -111,14 +160,12 @@ function resolveConfig(config: CostConfig): ResolvedConfig {
     fetchTimeoutMs: config.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
     defaults: { ...DEFAULT_PRICES, ...config.defaults },
     prices: config.prices ?? {},
+    maxSeriesBuckets: config.maxSeriesBuckets ?? DEFAULT_MAX_SERIES_BUCKETS,
   }
 }
 
-/** Usage accumulator keyed by model id (the projection state shape). */
-type ModelUsageAcc = { models: Record<string, ModelUsage> }
-
 /** The usageCost value of one projection snapshot; absent reads as no usage. */
-function usageOf(snapshot: ProjectionSnapshot): ModelUsageAcc {
+function usageOf(snapshot: ProjectionSnapshot): UsageCostProjection {
   return snapshot.values['usageCost'] ?? { models: {} }
 }
 
@@ -137,6 +184,7 @@ export class CostService extends Service {
   private readonly defaults: PricingProfile
   private readonly pricingUrl: string
   private readonly fetchTimeoutMs: number
+  private readonly maxSeriesBuckets: number
   /** Authoritative manual-price source: settings scope when attached, entry config otherwise. */
   private sectionSource: () => CostSettingsSection
   private catalog: PricingCatalog | null = null
@@ -154,6 +202,7 @@ export class CostService extends Service {
     this.defaults = { ...resolved.defaults }
     this.pricingUrl = resolved.pricingUrl
     this.fetchTimeoutMs = resolved.fetchTimeoutMs
+    this.maxSeriesBuckets = resolved.maxSeriesBuckets
     this.sectionSource = () => ({ prices: resolved.prices })
 
     installSettingsSection(ctx, COST_SETTINGS_NS, s.object({
@@ -203,73 +252,150 @@ export class CostService extends Service {
   }
 
   /**
-   * Aggregate whole-user spend: list every session through the session-query
-   * seam, read each one's usageCost projection (live snapshot, cached
+   * Scoped usage report: list every session through the session-query seam,
+   * keep the ones the scope selects (all, one workspace's cwd, or one
+   * session), read each one's usageCost projection (live snapshot, cached
    * checkpoint, cold fold, or a direct stored-log fold without a cache
-   * service), merge by model, and price each model with the active table.
-   * Rows sort by spend, most expensive first.
+   * service), and price each model with the active table. Rows and series
+   * groups follow the dimension (provider route or model id); series buckets
+   * follow the granularity over host-local calendar days, newest first, and
+   * only buckets with recorded usage appear.
+   * @param query - scope, granularity, dimension, and optional bucket limit.
    * @param signal - optional cancellation for the corpus listing.
-   * @returns the spend summary.
-   * @throws when the session-query or session-projection seam is absent.
+   * @returns the scoped summary.
+   * @throws when the session-query or session-projection seam is absent, or
+   *   a workspace/session scope misses its target.
    */
-  async summary(signal?: AbortSignal): Promise<CostSummary> {
+  async summary(query: CostUsageQuery, signal?: AbortSignal): Promise<CostSummary> {
     const sessionQuery = this.ctx.get('sessionQuery')
     const projections = this.ctx.get('sessionProjections')
     if (sessionQuery === undefined || projections === undefined) {
       throw new Error('cost: the spend summary requires the session-query and session-projection seams')
     }
+    this.assertSummaryQuery(query)
     const records = await sessionQuery.listSessions(signal)
-    const totals = new Map<string, UsageTotals>()
-    for (const record of records) {
-      const usageCost = await this.usageCostOf(record, projections, sessionQuery, signal)
-      for (const [model, usage] of Object.entries(usageCost.models)) {
-        const previous = totals.get(model)
-        totals.set(model, previous === undefined
-          ? { ...usage }
-          : {
-            inputTokens: previous.inputTokens + usage.inputTokens,
-            outputTokens: previous.outputTokens + usage.outputTokens,
-            cacheReadTokens: previous.cacheReadTokens + usage.cacheReadTokens,
-            cacheWriteTokens: previous.cacheWriteTokens + usage.cacheWriteTokens,
-            calls: previous.calls + usage.calls,
-          })
-      }
-    }
     await this.ensureLoaded(signal)
     const manual = this.manualPrices()
-    const rows: CostSummaryRow[] = []
-    for (const [model, usage] of totals) {
+
+    // Merged whole-scope totals per model (its provider route rides along),
+    // plus per-series-bucket usage per model, so pricing stays per model.
+    const modelTotals = new Map<string, { usage: UsageTotals; provider: string }>()
+    const bucketUsage = new Map<string, Map<string, UsageTotals>>()
+    for (const record of records) {
+      if (!this.recordInScope(record, query)) continue
+      const usageCost = await this.usageCostOf(record, projections, sessionQuery, signal)
+      for (const [model, entry] of Object.entries(usageCost.models)) {
+        const previous = modelTotals.get(model)
+        modelTotals.set(model, {
+          usage: mergeUsage(previous?.usage, entry),
+          provider: previous?.provider ?? entry.provider,
+        })
+        for (const [dayKey, dayUsage] of Object.entries(entry.days)) {
+          const bucketKey = bucketKeyOf(dayKey, query.granularity)
+          let bucket = bucketUsage.get(bucketKey)
+          if (bucket === undefined) {
+            bucket = new Map()
+            bucketUsage.set(bucketKey, bucket)
+          }
+          bucket.set(model, mergeUsage(bucket.get(model), dayUsage))
+        }
+      }
+    }
+
+    const groupKeyOf = (model: string): string => {
+      if (query.dimension === 'model') return model
+      // The provider route rides the merged model totals; every model with
+      // usage carries one.
+      return modelTotals.get(model)?.provider ?? model
+    }
+
+    // Whole-scope rows: dimension groups priced per model, then merged.
+    const rowUsage = new Map<string, UsageTotals>()
+    const rowCost = new Map<string, number>()
+    const rowSource = new Map<string, PriceSource>()
+    for (const [model, { usage }] of modelTotals) {
       const price = resolvePrice(model, manual, this.catalog, this.defaults)
-      rows.push({
-        model,
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.outputTokens,
-        cacheReadTokens: usage.cacheReadTokens,
-        cacheWriteTokens: usage.cacheWriteTokens,
-        calls: usage.calls,
-        costUsd: computeCostUsd(usage, price.profile),
-        source: price.source,
-      })
+      const key = groupKeyOf(model)
+      rowUsage.set(key, mergeUsage(rowUsage.get(key), usage))
+      rowCost.set(key, (rowCost.get(key) ?? 0) + computeCostUsd(usage, price.profile))
+      if (query.dimension === 'model') rowSource.set(key, price.source)
     }
+    const rows: CostSummaryRow[] = [...rowUsage.keys()].map(key => ({
+      key,
+      ...rowUsage.get(key) as UsageTotals,
+      costUsd: rowCost.get(key) as number,
+      ...query.dimension === 'model' ? { source: rowSource.get(key) as PriceSource } : {},
+    }))
     rows.sort((left, right) =>
-      right.costUsd - left.costUsd || (left.model < right.model ? -1 : left.model > right.model ? 1 : 0))
-    const totalsView = {
-      costUsd: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      calls: 0,
-    }
+      right.costUsd - left.costUsd || left.key.localeCompare(right.key))
+
+    // Series buckets: newest first, capped at the configured bound.
+    const cap = Math.min(query.limit ?? this.maxSeriesBuckets, this.maxSeriesBuckets)
+    const ordered = [...bucketUsage.keys()]
+      .sort((left, right) => dayStartOf(left) - dayStartOf(right))
+    const buckets: CostSeriesBucket[] = ordered.slice(-cap).map((bucketKey) => {
+      const byModel = bucketUsage.get(bucketKey) as Map<string, UsageTotals>
+      const groups = new Map<string, { usage: UsageTotals; cost: number }>()
+      for (const [model, usage] of byModel) {
+        const price = resolvePrice(model, manual, this.catalog, this.defaults)
+        const key = groupKeyOf(model)
+        const previousGroup = groups.get(key)
+        groups.set(key, {
+          usage: mergeUsage(previousGroup?.usage, usage),
+          cost: (previousGroup?.cost ?? 0) + computeCostUsd(usage, price.profile),
+        })
+      }
+      const groupRows: CostSeriesGroup[] = [...groups.keys()].map(key => ({
+        key,
+        ...groups.get(key)?.usage as UsageTotals,
+        costUsd: groups.get(key)?.cost as number,
+      }))
+      groupRows.sort((left, right) =>
+        right.costUsd - left.costUsd || left.key.localeCompare(right.key))
+      const totals: CostUsageTotals = { ...ZERO_USAGE, costUsd: 0 }
+      for (const group of groupRows) {
+        totals.costUsd += group.costUsd
+        totals.inputTokens += group.inputTokens
+        totals.outputTokens += group.outputTokens
+        totals.cacheReadTokens += group.cacheReadTokens
+        totals.cacheWriteTokens += group.cacheWriteTokens
+        totals.calls += group.calls
+      }
+      return {
+        start: dayStartOf(bucketKey),
+        end: dayStartOf(nextBucketKey(bucketKey, query.granularity)),
+        groups: groupRows,
+        totals,
+      }
+    }).reverse()
+
+    const totals: CostUsageTotals = { ...ZERO_USAGE, costUsd: 0 }
     for (const row of rows) {
-      totalsView.costUsd += row.costUsd
-      totalsView.inputTokens += row.inputTokens
-      totalsView.outputTokens += row.outputTokens
-      totalsView.cacheReadTokens += row.cacheReadTokens
-      totalsView.cacheWriteTokens += row.cacheWriteTokens
-      totalsView.calls += row.calls
+      totals.costUsd += row.costUsd
+      totals.inputTokens += row.inputTokens
+      totals.outputTokens += row.outputTokens
+      totals.cacheReadTokens += row.cacheReadTokens
+      totals.cacheWriteTokens += row.cacheWriteTokens
+      totals.calls += row.calls
     }
-    return { rows, totals: totalsView }
+    return { rows, buckets, totals }
+  }
+
+  /** Fail loud on a scope that misses the target it needs to select. */
+  private assertSummaryQuery(query: CostUsageQuery): void {
+    if (query.scope === 'workspace' && (query.workspacePath === undefined || query.workspacePath === '')) {
+      throw new Error('cost: workspace scope requires a non-empty workspacePath')
+    }
+    if (query.scope === 'session' && query.sessionId === undefined) {
+      throw new Error('cost: session scope requires a sessionId')
+    }
+  }
+
+  /** Whether one listed session belongs to the requested scope. */
+  private recordInScope(record: SessionRecord, query: CostUsageQuery): boolean {
+    if (query.scope === 'all') return true
+    if (query.scope === 'workspace') return record.header.cwd === query.workspacePath
+    return record.header.id === query.sessionId
   }
 
   /** Read one listed session's usageCost through the available ladders. */
@@ -278,7 +404,7 @@ export class CostService extends Service {
     projections: SessionProjectionRegistry,
     sessionQuery: SessionQueryEngine,
     signal?: AbortSignal,
-  ): Promise<ModelUsageAcc> {
+  ): Promise<UsageCostProjection> {
     if (record.live) {
       const session = this.ctx.get('sessions')?.get(record.header.id)
       if (session !== undefined) {
@@ -374,7 +500,11 @@ export class CostService extends Service {
     try {
       text = await readFile(this.cachePath(), 'utf8')
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      // A missing file reads as absent; a non-directory ancestor also means
+      // no cache file can exist at the path, so both read as absent and the
+      // first-need fetch repopulates (its cache write then fails on its own).
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null
       throw error
     }
     let document: unknown

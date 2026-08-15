@@ -549,6 +549,40 @@ export interface Config {
 
 来源：[`packages/extensions/cordis-host-runner/src/index.ts:88`](../packages/extensions/cordis-host-runner/src/index.ts)
 
+<a id="deepseek-aidsh-cost"></a>
+
+## `@deepseek-ai/dsh-cost`
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface CostConfig {
+  /** models.dev catalog endpoint. */
+  pricingUrl?: string
+  /** Catalog fetch deadline in milliseconds. */
+  fetchTimeoutMs?: number
+  /** Fallback profile for models the catalog cannot price. */
+  defaults?: PricingProfile
+  /** Manual per-model overrides; the settings namespace layers on top of these. */
+  prices?: Record<string, PricingProfile>
+  /** Upper bound on summary series buckets (day/week/month) the service returns. */
+  maxSeriesBuckets?: number
+}
+
+/** One model's billing profile, in USD per one million tokens. */
+export interface PricingProfile {
+  /** Un-cached input tokens, USD per 1M. */
+  input: number
+  /** Output tokens, USD per 1M. */
+  output: number
+  /** Cached input read tokens, USD per 1M. */
+  cacheRead: number
+  /** Cached input write tokens, USD per 1M. */
+  cacheWrite: number
+}
+```
+
+来源：[`packages/cost/cost/src/types.ts:225`](../packages/cost/cost/src/types.ts)
+
 <a id="deepseek-aidsh-credentials-local"></a>
 
 ## `@deepseek-ai/dsh-credentials-local`
@@ -3094,6 +3128,7 @@ export interface Config {
 - `@deepseek-ai/dsh-client-ui-permission-presets`（[`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-plan`（[`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-settings`（[`packages/client/ui-settings/src/index.ts`](../packages/client/ui-settings/src/index.ts)）
+- `@deepseek-ai/dsh-client-ui-settings-cost`（[`packages/client/ui-settings-cost/src/index.ts`](../packages/client/ui-settings-cost/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-settings-general`（[`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-settings-models`（[`packages/client/ui-settings-models/src/index.ts`](../packages/client/ui-settings-models/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-settings-plugin-inventory`（[`packages/client/ui-settings-plugin-inventory/src/index.ts`](../packages/client/ui-settings-plugin-inventory/src/index.ts)）

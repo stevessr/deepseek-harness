@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-cost",
-  "description": "Model-spend accounting: the usageCost session projection plus a models.dev-backed price table with manual overrides and a permanent catalog cache",
+  "description": "Model-spend accounting: the usageCost session projection (per-model and per-day) plus a models.dev-backed price table with manual overrides, a permanent catalog cache, and the scoped day/week/month api/model spend summary",
   "version": "0.1.0-rc.5",
   "publishConfig": {
     "access": "public"

@@ -123,6 +123,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns isolated per-session replay folds; pressure consumers share immutable revisioned measurements.',
   },
   {
+    key: 'cost',
+    pkg: 'cost',
+    title: 'Token usage accounting and pricing',
+    mode: 'core',
+    consumers: ['apiproxy'],
+    note: 'Folds provider-reported usage into a per-model and per-host-day projection, then resolves prices for scoped summaries.',
+  },
+  {
     key: 'toolResultPruner',
     pkg: 'compaction-tool-result-pruner',
     title: 'Model-free tool-result pruning',

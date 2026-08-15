@@ -16,7 +16,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import CostService from '@deepseek-ai/dsh-cost'
+import CostService, { dayKeyOf } from '@deepseek-ai/dsh-cost'
 import { createMessage } from '@deepseek-ai/dsh-llm'
 
 let root: string | undefined
@@ -59,7 +59,7 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
 }
 
 describe('real Loader composition', () => {
-  it('loads the shipped cost YAML shape and serves whole-log usage by model', async () => {
+  it('loads the shipped cost YAML shape and serves whole-log usage by model with day splits', async () => {
     const loaded = await loadYaml([
       "- name: '@deepseek-ai/dsh-session'",
       "- name: '@deepseek-ai/dsh-session-projection'",
@@ -87,10 +87,17 @@ describe('real Loader composition', () => {
     }, { surfaceOp: 'append', sourceEventSeqs: [] })
     session.append('step/end', { turn: 1, step: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const usageEvent = session.events.findLast(event => event.type === 'assistant/message')
+    expect(usageEvent).toBeDefined()
+    const dayKey = dayKeyOf((usageEvent as { time: number }).time)
     expect(loaded.sessionProjections.snapshot(session).values.usageCost).toEqual({
       models: {
         'composed-model': {
           inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1,
+          provider: 'mock',
+          days: {
+            [dayKey]: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+          },
         },
       },
     })

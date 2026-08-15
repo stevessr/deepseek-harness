@@ -139,6 +139,7 @@ function scriptedApi(overrides: {
     cost: {
       summary: r => ok(r, {
         rows: [],
+        buckets: [],
         totals: {
           costUsd: 0, inputTokens: 0, outputTokens: 0,
           cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0,

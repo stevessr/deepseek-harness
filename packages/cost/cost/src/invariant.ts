@@ -16,13 +16,14 @@ export const inject = ['invariants']
 
 /**
  * No runtime invariant: the package owns a pure projection fold whose wire
- * payload is schema-validated by the projection registry at every snapshot
- * and change-feed emission, a pure price-resolution pipeline covered by unit
- * specs, and one catalog cache file written only through an atomic replace
- * after a parse the same ingestion validates on read. The event relations
- * the fold relies on (assistant/message carrying the committed step's
- * usage) are owned and runtime-checked by the agent loop and the session
- * surface, not here.
+ * payload (per-model totals plus per-day splits) is schema-validated by the
+ * projection registry at every snapshot and change-feed emission, a pure
+ * price-resolution and calendar-bucketing pipeline covered by unit specs,
+ * and one catalog cache file written only through an atomic replace after a
+ * parse the same ingestion validates on read. The event relations the fold
+ * relies on (assistant/message carrying the committed step's usage) are
+ * owned and runtime-checked by the agent loop and the session surface, not
+ * here.
  */
 const install: InvariantInstaller = () => {}
 

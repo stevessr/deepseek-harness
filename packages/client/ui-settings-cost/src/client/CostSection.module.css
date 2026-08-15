@@ -176,3 +176,43 @@
   line-height: 18px;
   color: var(--dsw-alias-label-secondary);
 }
+
+.selectorRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.selectorLabel {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  min-width: 56px;
+}
+
+.segmented {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.seriesScroll {
+  overflow-x: auto;
+}
+
+.seriesCell {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.seriesCost {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.seriesDash {
+  color: var(--dsw-alias-label-tertiary);
+}

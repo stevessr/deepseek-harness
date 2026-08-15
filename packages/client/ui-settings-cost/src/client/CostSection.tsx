@@ -1,17 +1,27 @@
 /**
- * Cost settings section: whole-user spend totals, the per-model usage table,
- * and the models.dev price table with a refresh action and a manual price
- * editor. Every mutation writes through the wire; the page re-renders from
- * pushed invalidations or the post-apply reload.
+ * Cost settings section: whole-user spend totals, the per-group usage table
+ * over the 全部/工作区/会话 scope and the api/模型 dimension selectors, the
+ * day/week/month usage time series, and the models.dev price table with a
+ * refresh action and a manual price editor. Every mutation writes through
+ * the wire; the page re-renders from pushed invalidations or the post-apply
+ * reload.
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { PriceSource, PricingProfile, PricingRow } from '@deepseek-ai/dsh-cost/client'
-import type { IApiClient } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, IconPlusOutline16, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import type {
+  CostSeriesBucket, CostUsageDimension, CostUsageGranularity,
+  CostUsageScope, PriceSource, PricingProfile, PricingRow,
+} from '@deepseek-ai/dsh-cost/client'
+import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { SessionListState, WorkspaceListState } from '@deepseek-ai/dsh-client-runtime/client'
+import { Button, IconPlusOutline16, Input, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-web-react'
-import { CostSettingsStore, formatTokens, formatUsd } from './store.ts'
+import {
+  CostSettingsStore, DEFAULT_COST_SELECTION, formatBucketLabel, formatTokens, formatUsd,
+  type CostUsageSelection,
+} from './store.ts'
 import type { CostSettingsState } from './store.ts'
 import type { en } from './locales.ts'
 import styles from './CostSection.module.css'
@@ -25,14 +35,13 @@ export interface CostSectionInjected {
   controller: CostSettingsStore
   /** uSES subscription hook bound to the store. */
   useSnapshot: SnapshotSelectorHook<CostSettingsState>
-  /** Wire faces the page reads and the editor writes through. */
-  api: Pick<IApiClient, 'cost' | 'settings'>
-  /** Section copy. */
-  t: CostT
 }
 
-/** Props delivered by the slot outlet: the inject face spread flat. */
-export type CostSectionProps = Partial<CostSectionInjected>
+/** Props delivered by the slot outlet through the four framework shares. */
+export type CostSectionProps =
+  PropsRuntime<'settings.section'>
+  & PropsLocale<'settings.cost'>
+  & InjectFace<CostSectionInjected>
 
 /** One labeled figure in the summary strip. */
 function StatCell({ label, value }: { label: string; value: string }): ReactNode {
@@ -60,6 +69,102 @@ function ModelCell({ row }: { row: PricingRow }): ReactNode {
     <span className={styles['modelCell']}>
       <span>{named ? row.name : row.model}</span>
       {named && <span className={styles['modelId']}>{row.model}</span>}
+    </span>
+  )
+}
+
+/** One selectable option of a segmented selector. */
+interface SegmentOption {
+  value: string
+  label: string
+}
+
+/** One labeled segmented selector row. */
+function SegmentedRow({ label, options, value, onSelect }: {
+  label: string
+  options: readonly SegmentOption[]
+  value: string
+  onSelect: (value: string) => void
+}): ReactNode {
+  return (
+    <div className={styles['selectorRow']}>
+      <span className={styles['selectorLabel']}>{label}</span>
+      <div className={styles['segmented']} role="group" aria-label={label}>
+        {options.map(option => (
+          <Button
+            key={option.value}
+            size="sm"
+            variant={option.value === value ? 'primary' : 'ghost'}
+            aria-pressed={option.value === value}
+            onClick={() => { if (option.value !== value) onSelect(option.value) }}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** One labeled dropdown picker over menu entries. */
+function Picker({ label, items, selectedId, onSelect, t }: {
+  label: string
+  items: readonly { id: string; label: string }[]
+  selectedId: string | undefined
+  onSelect: (id: string) => void
+  t: CostT
+}): ReactNode {
+  const [open, setOpen] = useState(false)
+  const selected = items.find(item => item.id === selectedId)
+  return (
+    <div className={styles['selectorRow']}>
+      <span className={styles['selectorLabel']}>{label}</span>
+      <Menu
+        open={open}
+        align="start"
+        anchor={(
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={() => { setOpen(previous => !previous) }}
+          >
+            {selected?.label ?? t('pickerEmpty')}
+          </Button>
+        )}
+        items={items.map(item => ({ id: item.id, label: item.label }))}
+        selectedId={selectedId}
+        onSelect={(id) => { setOpen(false); onSelect(id) }}
+        onClose={() => { setOpen(false) }}
+      />
+    </div>
+  )
+}
+
+/** Resolve the workspace/session target of one selection from the list defaults. */
+function resolveSelection(
+  selection: CostUsageSelection,
+  defaultWorkspacePath: string | undefined,
+  defaultSessionId: SessionId | undefined,
+): CostUsageSelection | null {
+  if (selection.scope === 'all') return selection
+  if (selection.scope === 'workspace') {
+    const workspacePath = selection.workspacePath ?? defaultWorkspacePath
+    return workspacePath === undefined ? null : { ...selection, workspacePath }
+  }
+  const sessionId = selection.sessionId ?? defaultSessionId
+  return sessionId === undefined ? null : { ...selection, sessionId }
+}
+
+/** One group cell of the usage series table: token volume and spend. */
+function SeriesCell({ bucket, groupKey }: { bucket: CostSeriesBucket; groupKey: string }): ReactNode {
+  const group = bucket.groups.find(candidate => candidate.key === groupKey)
+  if (group === undefined) return <span className={styles['seriesDash']}>–</span>
+  return (
+    <span className={styles['seriesCell']}>
+      <span>{formatTokens(group.inputTokens + group.outputTokens + group.cacheReadTokens + group.cacheWriteTokens)}</span>
+      <span className={styles['seriesCost']}>{formatUsd(group.costUsd)}</span>
     </span>
   )
 }
@@ -190,18 +295,26 @@ function PriceEditorModal(props: PriceEditorModalProps): ReactNode {
 
 /**
  * Render the Cost section content column.
- * @param props - slot-delivered injected dependencies.
+ * @param props - slot-delivered injected dependencies and the runtime share.
  * @returns the section, or null while the shell has not injected yet.
  */
 export function CostSection(props: CostSectionProps): ReactNode {
-  const { controller, useSnapshot, api, t } = props
-  if (controller === undefined || useSnapshot === undefined || api === undefined || t === undefined) return null
-  return <Loaded injected={{ controller, useSnapshot, api, t }} />
+  const { controller, useSnapshot, t } = props
+  if (controller === undefined || useSnapshot === undefined || t === undefined) return null
+  return <Loaded injected={{ controller, useSnapshot }} runtime={props} t={t} />
 }
 
-function Loaded({ injected }: { injected: CostSectionInjected }): ReactNode {
-  const { controller, t } = injected
+function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runtime: CostSectionProps; t: CostT }): ReactNode {
+  const { controller } = injected
   const state = injected.useSnapshot(snapshot => snapshot)
+  useEffect(() => {
+    if (state.status === 'idle') void controller.load()
+  }, [controller, state.status])
+  const useSessions = runtime.useSessions
+  const useWorkspaces = runtime.useWorkspaces
+  const sessions: SessionListState | undefined = useSessions === undefined ? undefined : useSessions(s => s)
+  const workspaces: WorkspaceListState | undefined = useWorkspaces === undefined ? undefined : useWorkspaces(s => s)
+  const [selection, setSelection] = useState<CostUsageSelection>(() => controller.store.getSnapshot().query ?? DEFAULT_COST_SELECTION)
   const [editingModel, setEditingModel] = useState<string | undefined>(undefined)
   const [adding, setAdding] = useState(false)
   const [writeFailure, setWriteFailure] = useState<string | undefined>(undefined)
@@ -209,8 +322,8 @@ function Loaded({ injected }: { injected: CostSectionInjected }): ReactNode {
   const [savePending, setSavePending] = useState(false)
   const [refreshPending, setRefreshPending] = useState(false)
 
-  if (state.status === 'idle') void controller.load()
   if (state.status === 'error') {
+    /* v8 ignore next -- an error status always carries text; the fallback satisfies the nullable type */
     const errorText = state.error ?? ''
     return (
       <div className={styles['section']}>
@@ -222,6 +335,24 @@ function Loaded({ injected }: { injected: CostSectionInjected }): ReactNode {
 
   const summary = state.summary
   const pricing = state.pricing
+
+  // The scope's default targets: the current session's workspace and the
+  // current session, falling back to the first listed entity.
+  const currentCwd = sessions?.current === undefined ? undefined : sessions.byId[sessions.current]?.cwd
+  const workspaceItems = (workspaces?.items ?? []).map(workspace => ({ id: workspace.path, label: workspace.title }))
+  const defaultWorkspacePath = workspaceItems.find(item => item.id === currentCwd)?.id ?? workspaceItems[0]?.id
+  const sessionItems = (sessions?.ids ?? []).map(id => sessions?.byId[id]).filter(summary => summary !== undefined)
+    .map(summary => ({ id: summary.id, label: summary.displayTitle }))
+  const defaultSessionId = (sessions?.current !== undefined ? sessions.byId[sessions.current]?.id : undefined)
+    ?? sessionItems[0]?.id
+  const resolved = resolveSelection(selection, defaultWorkspacePath, defaultSessionId)
+  const scopeEmpty = resolved === null
+
+  const applySelection = (next: CostUsageSelection): void => {
+    setSelection(next)
+    const nextResolved = resolveSelection(next, defaultWorkspacePath, defaultSessionId)
+    if (nextResolved !== null) void controller.load(nextResolved)
+  }
 
   const openAdd = (): void => {
     setAdding(true)
@@ -266,10 +397,8 @@ function Loaded({ injected }: { injected: CostSectionInjected }): ReactNode {
   const fetchedLine = pricing === null || pricing.fetchedAt === null
     ? t('neverFetched')
     : t('fetchedAt').replace('{time}', new Date(pricing.fetchedAt).toLocaleString())
-  const editingRow = editingModel === undefined
-    ? undefined
-    : pricing?.models.find(row => row.model === editingModel)
-  const editorOpen = adding || (editingModel !== undefined && editingRow !== undefined)
+  const editorOpen = adding || editingModel !== undefined
+  const seriesColumns = summary === null ? [] : summary.rows.map(row => row.key)
 
   return (
     <div className={styles['section']}>
@@ -287,41 +416,127 @@ function Loaded({ injected }: { injected: CostSectionInjected }): ReactNode {
         </div>
       )}
 
+      <SegmentedRow
+        label={t('scopeLabel')}
+        options={[
+          { value: 'all', label: t('scopeAll') },
+          { value: 'workspace', label: t('scopeWorkspace') },
+          { value: 'session', label: t('scopeSession') },
+        ]}
+        value={selection.scope}
+        onSelect={(value) => { applySelection({ ...selection, scope: value as CostUsageScope }) }}
+      />
+      {selection.scope === 'workspace' && (
+        <Picker
+          label={t('workspacePicker')}
+          items={workspaceItems}
+          selectedId={resolved?.workspacePath}
+          onSelect={(id) => { applySelection({ ...selection, workspacePath: id }) }}
+          t={t}
+        />
+      )}
+      {selection.scope === 'session' && (
+        <Picker
+          label={t('sessionPicker')}
+          items={sessionItems}
+          selectedId={resolved?.sessionId}
+          onSelect={(id) => { applySelection({ ...selection, sessionId: id as SessionId }) }}
+          t={t}
+        />
+      )}
+      <SegmentedRow
+        label={t('granularityLabel')}
+        options={[
+          { value: 'day', label: t('granularityDay') },
+          { value: 'week', label: t('granularityWeek') },
+          { value: 'month', label: t('granularityMonth') },
+        ]}
+        value={selection.granularity}
+        onSelect={(value) => { applySelection({ ...selection, granularity: value as CostUsageGranularity }) }}
+      />
+      <SegmentedRow
+        label={t('dimensionLabel')}
+        options={[
+          { value: 'api', label: t('dimensionApi') },
+          { value: 'model', label: t('dimensionModel') },
+        ]}
+        value={selection.dimension}
+        onSelect={(value) => { applySelection({ ...selection, dimension: value as CostUsageDimension }) }}
+      />
+
       {savedNotice && <p className={styles['saved']}>{t('saved')}</p>}
       {writeFailure !== undefined && <p className={styles['error']}>{writeFailure}</p>}
 
       <h2 className={styles['subtitle']}>{t('usageTitle')}</h2>
-      {summary === null || summary.rows.length === 0
-        ? <p className={styles['empty']}>{t('usageEmpty')}</p>
-        : (
-          <table className={styles['table']}>
-            <thead>
-              <tr>
-                <th>{t('model')}</th>
-                <th>{t('calls')}</th>
-                <th>{t('inputTokens')}</th>
-                <th>{t('outputTokens')}</th>
-                <th>{t('cacheReadTokens')}</th>
-                <th>{t('cacheWriteTokens')}</th>
-                <th>{t('cost')}</th>
-                <th>{t('source')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {summary.rows.map(row => (
-                <tr key={row.model}>
-                  <td>{row.model}</td>
-                  <td>{formatTokens(row.calls)}</td>
-                  <td>{formatTokens(row.inputTokens)}</td>
-                  <td>{formatTokens(row.outputTokens)}</td>
-                  <td>{formatTokens(row.cacheReadTokens)}</td>
-                  <td>{formatTokens(row.cacheWriteTokens)}</td>
-                  <td>{formatUsd(row.costUsd)}</td>
-                  <td><SourceBadge source={row.source} t={t} /></td>
+      {scopeEmpty
+        ? <p className={styles['empty']}>{selection.scope === 'workspace' ? t('workspaceEmpty') : t('sessionEmpty')}</p>
+        : summary === null || summary.rows.length === 0
+          ? <p className={styles['empty']}>{t('usageEmpty')}</p>
+          : (
+            <table className={styles['table']}>
+              <thead>
+                <tr>
+                  <th>{t('group')}</th>
+                  <th>{t('calls')}</th>
+                  <th>{t('inputTokens')}</th>
+                  <th>{t('outputTokens')}</th>
+                  <th>{t('cacheReadTokens')}</th>
+                  <th>{t('cacheWriteTokens')}</th>
+                  <th>{t('cost')}</th>
+                  {selection.dimension === 'model' && <th>{t('source')}</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {summary.rows.map(row => (
+                  <tr key={row.key}>
+                    <td>{row.key}</td>
+                    <td>{formatTokens(row.calls)}</td>
+                    <td>{formatTokens(row.inputTokens)}</td>
+                    <td>{formatTokens(row.outputTokens)}</td>
+                    <td>{formatTokens(row.cacheReadTokens)}</td>
+                    <td>{formatTokens(row.cacheWriteTokens)}</td>
+                    <td>{formatUsd(row.costUsd)}</td>
+                    {selection.dimension === 'model' && (
+                      <td>{row.source === undefined ? '' : <SourceBadge source={row.source} t={t} />}</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+      <h2 className={styles['subtitle']}>{t('seriesTitle')}</h2>
+      {summary === null || summary.buckets.length === 0
+        ? <p className={styles['empty']}>{t('seriesEmpty')}</p>
+        : (
+          <div className={styles['seriesScroll']}>
+            <table className={styles['table']}>
+              <thead>
+                <tr>
+                  <th>{t('seriesBucket')}</th>
+                  {seriesColumns.map(key => <th key={key}>{key}</th>)}
+                  <th>{t('seriesTotal')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.buckets.map(bucket => (
+                  <tr key={bucket.start}>
+                    <td>{formatBucketLabel(bucket.start, bucket.end, selection.granularity)}</td>
+                    {seriesColumns.map(key => (
+                      <td key={key}><SeriesCell bucket={bucket} groupKey={key} /></td>
+                    ))}
+                    <td>
+                      <span className={styles['seriesCell']}>
+                        <span>{formatTokens(bucket.totals.inputTokens + bucket.totals.outputTokens
+                          + bucket.totals.cacheReadTokens + bucket.totals.cacheWriteTokens)}</span>
+                        <span className={styles['seriesCost']}>{formatUsd(bucket.totals.costUsd)}</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
       <div className={styles['pricingHead']}>

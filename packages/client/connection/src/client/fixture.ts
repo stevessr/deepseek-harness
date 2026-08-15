@@ -886,27 +886,93 @@ interface FixtureModelUsage {
   calls: number
 }
 
+/** One model's projection entry: merged usage, provider route, and per-day splits. */
+interface FixtureModelUsageEntry extends FixtureModelUsage {
+  provider: string
+  days: Record<string, FixtureModelUsage>
+}
+
 /** Guard one provider-reported token count; invalid values fold as absent. */
 function guardedTokens(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 }
 
+/** Local calendar day key of an epoch-ms instant ("YYYY-MM-DD", host-browser calendar). */
+function fixtureDayKey(time: number): string {
+  const date = new Date(time)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+}
+
+/** Add one usage record onto a totals base. */
+function addFixtureUsage(base: FixtureModelUsage | undefined, usage: FixtureModelUsage): FixtureModelUsage {
+  if (base === undefined) return { ...usage }
+  return {
+    inputTokens: base.inputTokens + usage.inputTokens,
+    outputTokens: base.outputTokens + usage.outputTokens,
+    cacheReadTokens: base.cacheReadTokens + usage.cacheReadTokens,
+    cacheWriteTokens: base.cacheWriteTokens + usage.cacheWriteTokens,
+    calls: base.calls + usage.calls,
+  }
+}
+
+/** The first day key of the series bucket containing a day key. */
+function fixtureBucketKey(dayKey: string, granularity: 'day' | 'week' | 'month'): string {
+  const fields = fixtureDayFields(dayKey)
+  if (granularity === 'day') return dayKey
+  if (granularity === 'month') return fields.year + '-' + String(fields.month).padStart(2, '0') + '-01'
+  const date = new Date(fields.year, fields.month - 1, fields.day)
+  date.setDate(date.getDate() - (date.getDay() + 6) % 7)
+  return fixtureDayKey(date.getTime())
+}
+
+/** Local-midnight epoch ms of a day key. */
+function fixtureDayStart(dayKey: string): number {
+  const fields = fixtureDayFields(dayKey)
+  return new Date(fields.year, fields.month - 1, fields.day).getTime()
+}
+
+/** The first day key of the next bucket after a bucket key. */
+function fixtureNextBucketKey(bucketKey: string, granularity: 'day' | 'week' | 'month'): string {
+  const fields = fixtureDayFields(bucketKey)
+  const date = new Date(fields.year, fields.month - 1, fields.day)
+  if (granularity === 'day') date.setDate(date.getDate() + 1)
+  else if (granularity === 'week') date.setDate(date.getDate() + 7)
+  else date.setMonth(date.getMonth() + 1)
+  return fixtureDayKey(date.getTime())
+}
+
+/** Calendar fields of a "YYYY-MM-DD" day key (fixture-produced keys are always valid). */
+function fixtureDayFields(dayKey: string): { year: number; month: number; day: number } {
+  const [year, month, day] = dayKey.split('-')
+  return { year: Number(year), month: Number(month), day: Number(day) }
+}
+
 /** Fixture parallel of dsh-cost's usageCost projection fold. */
-function usageCostOf(log: readonly SessionEvent[]): { models: Record<string, FixtureModelUsage> } {
-  const models: Record<string, FixtureModelUsage> = {}
+function usageCostOf(log: readonly SessionEvent[]): { models: Record<string, FixtureModelUsageEntry> } {
+  const models: Record<string, FixtureModelUsageEntry> = {}
   for (const event of log) {
     if (event.type !== 'assistant/message') continue
     const usage = event.data.usage
     if (usage === undefined) continue
-    const model = event.data.message.source.model
+    const source = event.data.message.source
+    const model = source.model
+    const step: FixtureModelUsage = {
+      inputTokens: guardedTokens(usage.inputTokens),
+      outputTokens: guardedTokens(usage.outputTokens),
+      cacheReadTokens: guardedTokens(usage.cacheReadTokens),
+      cacheWriteTokens: guardedTokens(usage.cacheWriteTokens),
+      calls: 1,
+    }
     const previous = Object.hasOwn(models, model) ? models[model] : undefined
-    const base = previous ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 }
+    const dayKey = Number.isFinite(event.time) && event.time >= 0 ? fixtureDayKey(event.time) : fixtureDayKey(0)
     models[model] = {
-      inputTokens: base.inputTokens + guardedTokens(usage.inputTokens),
-      outputTokens: base.outputTokens + guardedTokens(usage.outputTokens),
-      cacheReadTokens: base.cacheReadTokens + guardedTokens(usage.cacheReadTokens),
-      cacheWriteTokens: base.cacheWriteTokens + guardedTokens(usage.cacheWriteTokens),
-      calls: base.calls + 1,
+      ...addFixtureUsage(previous, step),
+      provider: previous?.provider ?? source.provider,
+      days: {
+        ...previous?.days,
+        [dayKey]: addFixtureUsage(previous?.days[dayKey], step),
+      },
     }
   }
   return { models }
@@ -3021,39 +3087,90 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     },
     cost: {
       summary: (request) => {
-        const totals = new Map<string, FixtureModelUsage>()
-        for (const log of logs.values()) {
-          for (const [model, usage] of Object.entries(usageCostOf(log).models)) {
-            const previous = totals.get(model)
-            totals.set(model, previous === undefined
-              ? { ...usage }
-              : {
-                inputTokens: previous.inputTokens + usage.inputTokens,
-                outputTokens: previous.outputTokens + usage.outputTokens,
-                cacheReadTokens: previous.cacheReadTokens + usage.cacheReadTokens,
-                cacheWriteTokens: previous.cacheWriteTokens + usage.cacheWriteTokens,
-                calls: previous.calls + usage.calls,
-              })
+        const query = request.payload
+        const priced = (usage: FixtureModelUsage): number =>
+          // The fixture prices with the shipped defaults (USD per 1M tokens).
+          (usage.inputTokens * 15 + usage.outputTokens * 75
+            + usage.cacheReadTokens * 5 + usage.cacheWriteTokens * 10) / 1_000_000
+        const modelTotals = new Map<string, { usage: FixtureModelUsage; provider: string }>()
+        const bucketUsage = new Map<string, Map<string, FixtureModelUsage>>()
+        for (const [id, log] of logs) {
+          const session = sessions.find(candidate => candidate.sessionId === id)
+          if (query.scope === 'workspace' && session?.cwd !== query.workspacePath) continue
+          if (query.scope === 'session' && id !== query.sessionId) continue
+          for (const [model, entry] of Object.entries(usageCostOf(log).models)) {
+            const previous = modelTotals.get(model)
+            modelTotals.set(model, {
+              usage: addFixtureUsage(previous?.usage, entry),
+              provider: previous?.provider ?? entry.provider,
+            })
+            for (const [dayKey, dayUsage] of Object.entries(entry.days)) {
+              const bucketKey = fixtureBucketKey(dayKey, query.granularity)
+              let bucket = bucketUsage.get(bucketKey)
+              if (bucket === undefined) {
+                bucket = new Map()
+                bucketUsage.set(bucketKey, bucket)
+              }
+              bucket.set(model, addFixtureUsage(bucket.get(model), dayUsage))
+            }
           }
         }
-        const rows = [...totals.entries()].map(([model, usage]) => ({
-          model,
-          ...usage,
-          // The fixture prices with the shipped defaults (USD per 1M tokens).
-          costUsd: (usage.inputTokens * 15 + usage.outputTokens * 75
-            + usage.cacheReadTokens * 5 + usage.cacheWriteTokens * 10) / 1_000_000,
-          source: 'default' as const,
+        const groupKeyOf = (model: string): string =>
+          query.dimension === 'model' ? model : (modelTotals.get(model)?.provider ?? model)
+        const rowUsage = new Map<string, FixtureModelUsage>()
+        const rowCost = new Map<string, number>()
+        for (const [model, { usage }] of modelTotals) {
+          const key = groupKeyOf(model)
+          rowUsage.set(key, addFixtureUsage(rowUsage.get(key), usage))
+          rowCost.set(key, (rowCost.get(key) ?? 0) + priced(usage))
+        }
+        const rows = [...rowUsage.keys()].map(key => ({
+          key,
+          ...rowUsage.get(key) as FixtureModelUsage,
+          costUsd: rowCost.get(key) as number,
+          ...query.dimension === 'model' ? { source: 'default' as const } : {},
         }))
         rows.sort((left, right) =>
-          right.costUsd - left.costUsd || (left.model < right.model ? -1 : left.model > right.model ? 1 : 0))
-        const totalsView = {
-          costUsd: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          cacheReadTokens: 0,
-          cacheWriteTokens: 0,
-          calls: 0,
-        }
+          right.costUsd - left.costUsd || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+        const cap = Math.min(query.limit ?? 366, 366)
+        const buckets = [...bucketUsage.keys()]
+          .sort((left, right) => fixtureDayStart(left) - fixtureDayStart(right))
+          .slice(-cap)
+          .map((bucketKey) => {
+            const groups = new Map<string, { usage: FixtureModelUsage; cost: number }>()
+            for (const [model, usage] of bucketUsage.get(bucketKey) as Map<string, FixtureModelUsage>) {
+              const key = groupKeyOf(model)
+              const previousGroup = groups.get(key)
+              groups.set(key, {
+                usage: addFixtureUsage(previousGroup?.usage, usage),
+                cost: (previousGroup?.cost ?? 0) + priced(usage),
+              })
+            }
+            const groupRows = [...groups.keys()].map(key => ({
+              key,
+              ...groups.get(key)?.usage as FixtureModelUsage,
+              costUsd: groups.get(key)?.cost as number,
+            }))
+            groupRows.sort((left, right) =>
+              right.costUsd - left.costUsd || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+            const totals = { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 }
+            for (const group of groupRows) {
+              totals.costUsd += group.costUsd
+              totals.inputTokens += group.inputTokens
+              totals.outputTokens += group.outputTokens
+              totals.cacheReadTokens += group.cacheReadTokens
+              totals.cacheWriteTokens += group.cacheWriteTokens
+              totals.calls += group.calls
+            }
+            return {
+              start: fixtureDayStart(bucketKey),
+              end: fixtureDayStart(fixtureNextBucketKey(bucketKey, query.granularity)),
+              groups: groupRows,
+              totals,
+            }
+          })
+          .reverse()
+        const totalsView = { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 }
         for (const row of rows) {
           totalsView.costUsd += row.costUsd
           totalsView.inputTokens += row.inputTokens
@@ -3062,7 +3179,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
           totalsView.cacheWriteTokens += row.cacheWriteTokens
           totalsView.calls += row.calls
         }
-        return ok(request, { rows, totals: totalsView })
+        return ok(request, { rows, buckets, totals: totalsView })
       },
       pricing: request => ok(request, fixturePricing()),
       refresh: request => ok(request, fixturePricing()),

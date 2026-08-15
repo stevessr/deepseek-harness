@@ -1,0 +1,44 @@
+# @deepseek-ai/dsh-client-ui-settings-cost
+
+English | [中文](README.zh.md)
+
+Browser settings plugin for scoped token-use and spend reporting. It registers the Cost section in `settings.section`, reads `cost.summary` and `cost.pricing` through the connection API, and writes manual model prices through the settings namespace owned by `@deepseek-ai/dsh-cost`.
+
+## Usage report
+
+The section presents Chinese controls for:
+
+- `全部`, `工作区`, and `会话` scope. Workspace reports match a selected workspace directory; session reports match a selected session id. The current session's workspace or id is the default target when available.
+- `天`, `周`, and `月` calendar buckets.
+- `API` and `模型` grouping. API rows use the provider route; model rows use the provider model id.
+
+The summary table shows input, output, cache-read, cache-write, calls, and secondary spend. The timeline table shows token volume and spend for each returned bucket and group. A scoped query carries a fixed presentation limit: 30 day buckets or 12 week/month buckets. The host retains whole-scope rows and totals when that limit trims the timeline.
+
+The session and workspace target lists come from the framework's `useSessions` and `useWorkspaces` hooks. If a requested scope has no target, the page explains the missing session or workspace instead of sending an invalid query. The selected scope, target, granularity, and dimension live for the mounted page and are not persisted as user settings.
+
+## Price editor
+
+The price table shows the catalog, fallback, estimated, and manual source for each resolved model. A writable loopback settings provider enables add, edit, and reset actions. Writes carry the current namespace revision; successful writes reload the usage and pricing snapshot. Read-only deployments keep the report available and hide write controls. Price fields are non-negative USD values per one million tokens.
+
+## Model Experience
+
+### Request context and condition
+
+#### What the model sees
+
+The page displays the host's `cost.summary` result and does not participate in model request assembly.
+
+#### Token effect
+
+None. The page displays usage already persisted by the host and sends no model-facing text.
+
+#### KV Cache effect
+
+None. Changing selectors or manual price settings does not alter a model prompt prefix or provider cache reuse.
+
+## Known Limitations and Deferred Work
+
+- The page uses the host's calendar timezone and does not offer a timezone selector.
+- The timeline is a table rather than a chart and displays only periods returned by the host summary.
+- Selection state is mounted-page state; a reload or remount returns to 全部 / 天 / 模型.
+- The browser depends on the host session and workspace lists for target pickers; an unavailable list cannot be reconstructed from the cost response alone.

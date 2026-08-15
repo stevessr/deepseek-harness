@@ -514,11 +514,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the pricing surface after the refresh settles.',
       },
       {
-        signature: 'async summary(signal?: AbortSignal): Promise<CostSummary>',
-        description: 'Aggregate whole-user spend: list every session through the session-query seam, read each one\'s usageCost projection (live snapshot, cached checkpoint, cold fold, or a direct stored-log fold without a cache service), merge by model, and price each model with the active table. Rows sort by spend, most expensive first.',
-        parameters: [{ name: 'signal', description: 'optional cancellation for the corpus listing.' }],
-        returns: 'the spend summary.',
-        throws: ['when the session-query or session-projection seam is absent.'],
+        signature: 'async summary(query: CostUsageQuery, signal?: AbortSignal): Promise<CostSummary>',
+        description: 'Scoped usage report: list every session through the session-query seam, keep the ones the scope selects (all, one workspace\'s cwd, or one session), read each one\'s usageCost projection (live snapshot, cached checkpoint, cold fold, or a direct stored-log fold without a cache service), and price each model with the active table. Rows and series groups follow the dimension (provider route or model id); series buckets follow the granularity over host-local calendar days, newest first, and only buckets with recorded usage appear.',
+        parameters: [{ name: 'query', description: 'scope, granularity, dimension, and optional bucket limit.' }, { name: 'signal', description: 'optional cancellation for the corpus listing.' }],
+        returns: 'the scoped summary.',
+        throws: ['when the session-query or session-projection seam is absent, or a workspace/session scope misses its target.'],
       },
     ],
   },
@@ -2977,12 +2977,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CordisInspectRequestId = Branded<\'CordisInspectRequestId\'>;',
   },
   {
+    name: 'CostSeriesBucket',
+    declaration: 'export interface CostSeriesBucket {\n    start: number;\n    end: number;\n    groups: readonly CostSeriesGroup[];\n    totals: CostUsageTotals;\n}',
+  },
+  {
+    name: 'CostSeriesGroup',
+    declaration: 'export interface CostSeriesGroup extends ModelUsage {\n    key: string;\n    costUsd: number;\n}',
+  },
+  {
     name: 'CostSummary',
-    declaration: 'export interface CostSummary {\n    rows: readonly CostSummaryRow[];\n    totals: {\n        costUsd: number;\n        inputTokens: number;\n        outputTokens: number;\n        cacheReadTokens: number;\n        cacheWriteTokens: number;\n        calls: number;\n    };\n}',
+    declaration: 'export interface CostSummary {\n    rows: readonly CostSummaryRow[];\n    buckets: readonly CostSeriesBucket[];\n    totals: CostUsageTotals;\n}',
   },
   {
     name: 'CostSummaryRow',
-    declaration: 'export interface CostSummaryRow extends ModelUsage {\n    model: string;\n    costUsd: number;\n    source: PriceSource;\n}',
+    declaration: 'export interface CostSummaryRow extends ModelUsage {\n    key: string;\n    costUsd: number;\n    source?: PriceSource;\n}',
+  },
+  {
+    name: 'CostUsageDimension',
+    declaration: 'export type CostUsageDimension = \'api\' | \'model\';',
+  },
+  {
+    name: 'CostUsageGranularity',
+    declaration: 'export type CostUsageGranularity = \'day\' | \'week\' | \'month\';',
+  },
+  {
+    name: 'CostUsageQuery',
+    declaration: 'export interface CostUsageQuery {\n    scope: CostUsageScope;\n    workspacePath?: string;\n    sessionId?: SessionId;\n    granularity: CostUsageGranularity;\n    dimension: CostUsageDimension;\n    limit?: number;\n}',
+  },
+  {
+    name: 'CostUsageScope',
+    declaration: 'export type CostUsageScope = \'all\' | \'workspace\' | \'session\';',
+  },
+  {
+    name: 'CostUsageTotals',
+    declaration: 'export interface CostUsageTotals extends ModelUsage {\n    costUsd: number;\n}',
   },
   {
     name: 'CreateAgentOptions',

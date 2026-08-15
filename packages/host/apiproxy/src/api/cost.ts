@@ -6,16 +6,19 @@
  */
 
 import type { RpcRequest, RpcResponse } from './rpc.ts'
-import type { CostSummary, PricingSnapshot } from '@deepseek-ai/dsh-cost/client'
+import type { CostSummary, CostUsageQuery, PricingSnapshot } from '@deepseek-ai/dsh-cost/client'
 
 /** Cost-domain unary methods (the map keys cost.* of RpcMethodMap). */
 export interface CostApi {
   /**
-   * Whole-user spend summary: one row per model with recorded usage across
-   * every listed session, most expensive first, plus summed totals. Prices
-   * are read at request time, so a pricing change shows on the next call.
+   * Scoped usage report: one row per dimension group (provider route or
+   * model id) with recorded usage across the selected scope (every session,
+   * one workspace's sessions, or one session), most expensive first, plus a
+   * day/week/month time series over the host's calendar days and the summed
+   * totals. Prices are read at request time, so a pricing change shows on
+   * the next call.
    */
-  summary(request: RpcRequest<{}>, signal?: AbortSignal): Promise<RpcResponse<CostSummary>>
+  summary(request: RpcRequest<CostUsageQuery>, signal?: AbortSignal): Promise<RpcResponse<CostSummary>>
 
   /**
    * Current pricing surface: catalog state plus one resolved row per catalog

@@ -1,17 +1,25 @@
 // @vitest-environment jsdom
-/** Section behavior over a scripted wire face: totals, usage and pricing tables, the refresh action, and the manual price editor. */
+/**
+ * Section behavior over a scripted wire face: totals, usage and series tables
+ * over the scope/granularity/dimension selectors, the refresh action, and the
+ * manual price editor.
+ */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-web-react'
-import type { RpcResponse } from '@deepseek-ai/dsh-api-remotes/client'
+import type { CostUsageQuery } from '@deepseek-ai/dsh-cost/client'
+import type { RpcResponse, SessionId, WorkspaceId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { SessionListState, WorkspaceListState } from '@deepseek-ai/dsh-client-runtime/client'
 import { CostSection } from '../src/client/CostSection.tsx'
-import type { CostSectionInjected } from '../src/client/CostSection.tsx'
+import type { CostSectionProps } from '../src/client/CostSection.tsx'
 import { CostSettingsStore } from '../src/client/store.ts'
 import { zh } from '../src/client/locales.ts'
 
 afterEach(cleanup)
 
-const t: CostSectionInjected['t'] = key => zh[key]
+const t: CostSectionProps['t'] = key => (zh as Record<string, string>)[key] ?? key
+const sid = (raw: string): SessionId => raw as SessionId
+const wid = (raw: string): WorkspaceId => raw as WorkspaceId
 
 let nextRpc = 0
 function ok<T>(value: T): RpcResponse<T> {
@@ -23,7 +31,7 @@ function fail<T>(message: string): RpcResponse<T> {
 
 const SUMMARY = {
   rows: [{
-    model: 'deepseek-chat',
+    key: 'deepseek-chat',
     inputTokens: 1_000_000,
     outputTokens: 500_000,
     cacheReadTokens: 10_000,
@@ -31,6 +39,27 @@ const SUMMARY = {
     calls: 3,
     costUsd: 1.2345,
     source: 'official' as const,
+  }],
+  buckets: [{
+    start: 1_750_000_000_000,
+    end: 1_750_086_400_000,
+    groups: [{
+      key: 'deepseek-chat',
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      cacheReadTokens: 10_000,
+      cacheWriteTokens: 20_000,
+      calls: 3,
+      costUsd: 1.2345,
+    }],
+    totals: {
+      costUsd: 1.2345,
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      cacheReadTokens: 10_000,
+      cacheWriteTokens: 20_000,
+      calls: 3,
+    },
   }],
   totals: {
     costUsd: 1.2345,
@@ -87,9 +116,46 @@ const NAMESPACE = {
   revision: 0,
 }
 
+/** The list feeds backing the global useSessions/useWorkspaces hooks. */
+const SESSIONS: SessionListState = {
+  ids: [sid('fx-alpha')],
+  byId: {
+    [sid('fx-alpha')]: {
+      id: sid('fx-alpha'),
+      displayTitle: 'fixture session',
+      cwd: '/proj/fixture',
+      running: false,
+      blank: false,
+      updatedAt: 1,
+    },
+  },
+  current: sid('fx-alpha'),
+  phase: 'ready',
+  subagentsByParent: {},
+  jobsBySession: {},
+  currentAddress: undefined,
+}
+
+const WORKSPACES: WorkspaceListState = {
+  items: [{
+    workspaceId: wid('fx-ws'),
+    path: '/proj/fixture',
+    title: 'fixture',
+    sessionIds: [sid('fx-alpha')],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }],
+  archivedSessionIds: [],
+  state: 'idle',
+  phase: 'ready',
+  error: null,
+  baselinesReady: true,
+  recentWorkspaceId: wid('fx-ws'),
+}
+
 interface Wire {
   cost: {
-    summary: () => Promise<RpcResponse<typeof SUMMARY>>
+    summary: (payload: CostUsageQuery) => Promise<RpcResponse<typeof SUMMARY>>
     pricing: () => Promise<RpcResponse<typeof PRICING>>
     refresh: () => Promise<RpcResponse<typeof PRICING>>
   }
@@ -104,7 +170,7 @@ function api(overrides: Partial<Wire> = {}): { face: Wire; writes: { update: obj
   const writes: { update: object[]; mutate: object[] } = { update: [], mutate: [] }
   const face: Wire = {
     cost: {
-      summary: () => Promise.resolve(ok(SUMMARY)),
+      summary: _payload => Promise.resolve(ok(SUMMARY)),
       pricing: () => Promise.resolve(ok(PRICING)),
       refresh: () => Promise.resolve(ok(PRICING)),
     },
@@ -124,6 +190,15 @@ function api(overrides: Partial<Wire> = {}): { face: Wire; writes: { update: obj
   return { face, writes }
 }
 
+/** Global runtime hooks fed from the static list fixtures. */
+function runtimeHooks(): Pick<CostSectionProps, 'close' | 'useSessions' | 'useWorkspaces'> {
+  return {
+    close: () => {},
+    useSessions: select => select(SESSIONS),
+    useWorkspaces: select => select(WORKSPACES),
+  }
+}
+
 async function renderSection(face: Wire, store?: CostSettingsStore) {
   const controller = store ?? new CostSettingsStore(face as never)
   await controller.load()
@@ -131,24 +206,34 @@ async function renderSection(face: Wire, store?: CostSettingsStore) {
     <CostSection
       controller={controller}
       useSnapshot={bindSnapshotSelector(controller.store)}
-      api={face as never}
       t={t}
+      {...runtimeHooks()}
     />,
   )
   return { view, controller }
 }
 
 describe('CostSection', () => {
-  it('renders the totals strip, the usage table, and the pricing table', async () => {
+  it('renders the totals strip, the usage table, the series, and the pricing table', async () => {
     const { face } = api()
     await renderSection(face as never)
     expect(screen.getByText('费用统计')).toBeDefined()
     expect(screen.getAllByText('$1.23').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('1.00M').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('500K').length).toBeGreaterThanOrEqual(2)
-    // Usage row (the pricing caption repeats the model id).
-    expect(screen.getAllByText('deepseek-chat').length).toBeGreaterThanOrEqual(2)
+    // Usage row + series column header + pricing rows repeat the model id.
+    expect(screen.getAllByText('deepseek-chat').length).toBeGreaterThanOrEqual(3)
     expect(screen.getAllByText('官方').length).toBeGreaterThan(0)
+    // The selectors and the series bucket.
+    expect(screen.getByText('范围')).toBeDefined()
+    expect(screen.getByText('全部')).toBeDefined()
+    expect(screen.getAllByText('时间').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('天')).toBeDefined()
+    expect(screen.getAllByText('分组').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('API')).toBeDefined()
+    expect(screen.getAllByText('模型').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('用量时间线')).toBeDefined()
+    expect(screen.getByText('合计')).toBeDefined()
     // Pricing rows with display names and source badges.
     expect(screen.getByText('DeepSeek Chat')).toBeDefined()
     expect(screen.getByText('ghost')).toBeDefined()
@@ -157,6 +242,85 @@ describe('CostSection', () => {
     expect(screen.getByText('自定义')).toBeDefined()
     expect(screen.getByText('刷新价格')).toBeDefined()
     expect(screen.getByText('添加自定义价格')).toBeDefined()
+  })
+
+  it('reloads the summary for the selected scope, granularity, and dimension', async () => {
+    const sent: CostUsageQuery[] = []
+    const { face } = api({
+      cost: {
+        summary: (payload) => {
+          sent.push(payload)
+          return Promise.resolve(ok(SUMMARY))
+        },
+        pricing: () => Promise.resolve(ok(PRICING)),
+        refresh: () => Promise.resolve(ok(PRICING)),
+      },
+    })
+    await renderSection(face as never)
+    sent.length = 0
+    await act(async () => {
+      fireEvent.click(screen.getByText('工作区'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByText('周'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByText('API'))
+    })
+    // The workspace scope defaults to the current session's workspace.
+    expect(sent[sent.length - 1]).toEqual({
+      scope: 'workspace', workspacePath: '/proj/fixture', granularity: 'week', dimension: 'api', limit: 12,
+    })
+    // The workspace picker shows the workspace title.
+    expect(screen.getAllByText('fixture').length).toBeGreaterThan(0)
+  })
+
+  it('switches the session scope to the current session', async () => {
+    const sent: CostUsageQuery[] = []
+    const { face } = api({
+      cost: {
+        summary: (payload) => {
+          sent.push(payload)
+          return Promise.resolve(ok(SUMMARY))
+        },
+        pricing: () => Promise.resolve(ok(PRICING)),
+        refresh: () => Promise.resolve(ok(PRICING)),
+      },
+    })
+    await renderSection(face as never)
+    sent.length = 0
+    await act(async () => {
+      fireEvent.click(screen.getByText('会话'))
+    })
+    expect(sent).toEqual([{
+      scope: 'session', sessionId: sid('fx-alpha'), granularity: 'day', dimension: 'model', limit: 30,
+    }])
+    expect(screen.getAllByText('fixture session').length).toBeGreaterThan(0)
+  })
+
+  it('shows the scope empty state when no workspace exists', async () => {
+    const { face } = api()
+    const hooks: Pick<CostSectionProps, 'close' | 'useSessions' | 'useWorkspaces'> = {
+      close: () => {},
+      useSessions: select => select({ ...SESSIONS, byId: {}, current: undefined, ids: [] }),
+      useWorkspaces: select => select({ ...WORKSPACES, items: [] }),
+    }
+    const controller = new CostSettingsStore(face as never)
+    await controller.load()
+    render(
+      <CostSection
+        controller={controller}
+        useSnapshot={bindSnapshotSelector(controller.store)}
+        t={t}
+        close={hooks.close}
+        useSessions={hooks.useSessions}
+        useWorkspaces={hooks.useWorkspaces}
+      />,
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByText('工作区'))
+    })
+    expect(screen.getByText('没有可统计的工作区 — 请先注册一个工作区目录。')).toBeDefined()
   })
 
   it('shows the load failure with a retry path', async () => {

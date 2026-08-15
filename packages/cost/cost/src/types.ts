@@ -11,6 +11,8 @@
  * @module @deepseek-ai/dsh-cost/types
  */
 
+import type { SessionId } from '@deepseek-ai/dsh-session'
+
 // Marks this file a module so the declaration below AUGMENTS the projection
 // table instead of declaring an ambient module.
 export {}
@@ -117,14 +119,24 @@ export interface ModelUsage {
   calls: number
 }
 
+/** One model's whole-log entry: merged usage, its provider route, and per-day splits. */
+export interface UsageCostModelEntry extends ModelUsage {
+  /** Provider route that produced the model's messages (first occurrence wins). */
+  provider: string
+  /** Usage per host-local calendar day, keyed "YYYY-MM-DD". */
+  days: Record<string, ModelUsage>
+}
+
 /**
- * Whole-log usage totals by model, folded from assistant/message usage
+ * Whole-log usage accounting by model, folded from assistant/message usage
  * records. Prices never enter this value: it is pure log-derived accounting
- * that stays correct when the pricing table changes.
+ * that stays correct when the pricing table changes. Day buckets follow the
+ * host machine's calendar days so the summary can group them into day, week,
+ * or month series without re-reading session logs.
  */
 export interface UsageCostProjection {
   /** Totals keyed by provider model id. */
-  models: Record<string, ModelUsage>
+  models: Record<string, UsageCostModelEntry>
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
@@ -134,39 +146,83 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   }
 }
 
-/** One model's merged usage and its spend under the active price. */
-export interface CostSummaryRow extends ModelUsage {
-  /** The pricing key (provider model id). */
-  model: string
-  /** Computed spend in USD at read time. */
-  costUsd: number
-  /** Where the price used for this row came from. */
-  source: PriceSource
+/** Which sessions the usage report aggregates. */
+export type CostUsageScope = 'all' | 'workspace' | 'session'
+
+/** Time bucket size of the usage series. */
+export type CostUsageGranularity = 'day' | 'week' | 'month'
+
+/** Grouping key of the usage rows and series cells. */
+export type CostUsageDimension = 'api' | 'model'
+
+/**
+ * A usage report request: which sessions to aggregate, the time-series
+ * granularity, and the grouping key. Day, week, and month boundaries follow
+ * the host machine's calendar (the GUI runs on the same machine).
+ */
+export interface CostUsageQuery {
+  /** Which sessions to aggregate. */
+  scope: CostUsageScope
+  /** Absolute workspace directory (a session cwd); required with scope "workspace". */
+  workspacePath?: string
+  /** Session id; required with scope "session". */
+  sessionId?: SessionId
+  /** Time-series bucket size. */
+  granularity: CostUsageGranularity
+  /** Grouping key of the usage rows and series cells. */
+  dimension: CostUsageDimension
+  /** Maximum number of series buckets, newest first; omitted uses the service cap. */
+  limit?: number
 }
 
-/** Whole-user spend summary across every listed session. */
+/** Summed token usage and spend. */
+export interface CostUsageTotals extends ModelUsage {
+  /** Spend in USD. */
+  costUsd: number
+}
+
+/** One dimension group inside one series bucket. */
+export interface CostSeriesGroup extends ModelUsage {
+  /** Grouping key: provider route (dimension "api") or model id (dimension "model"). */
+  key: string
+  /** Spend in USD. */
+  costUsd: number
+}
+
+/** One time bucket of the usage series. */
+export interface CostSeriesBucket {
+  /** Bucket start, Unix epoch milliseconds (host-local calendar). */
+  start: number
+  /** Bucket end, exclusive, Unix epoch milliseconds. */
+  end: number
+  /** Per-dimension-group usage in this bucket, most expensive first. */
+  groups: readonly CostSeriesGroup[]
+  /** Bucket totals. */
+  totals: CostUsageTotals
+}
+
+/** One dimension-group row of the whole-scope usage table. */
+export interface CostSummaryRow extends ModelUsage {
+  /** Grouping key: provider route (dimension "api") or model id (dimension "model"). */
+  key: string
+  /** Computed spend in USD at read time. */
+  costUsd: number
+  /** Where the price used for this row came from; present only for dimension "model". */
+  source?: PriceSource
+}
+
+/** Scoped usage report: per-group totals, the time series, and the grand totals. */
 export interface CostSummary {
-  /** One row per model with recorded usage, most expensive first. */
+  /** One row per dimension group across the whole scope, most expensive first. */
   rows: readonly CostSummaryRow[]
-  /** Summed spend and token totals. */
-  totals: {
-    /** Total spend in USD. */
-    costUsd: number
-    /** Summed un-cached input tokens. */
-    inputTokens: number
-    /** Summed output tokens. */
-    outputTokens: number
-    /** Summed cache-read tokens. */
-    cacheReadTokens: number
-    /** Summed cache-write tokens. */
-    cacheWriteTokens: number
-    /** Summed usage-reporting calls. */
-    calls: number
-  }
+  /** The time series, newest bucket first; only buckets with recorded usage appear. */
+  buckets: readonly CostSeriesBucket[]
+  /** Whole-scope spend and token totals. */
+  totals: CostUsageTotals
 }
 
 /** Plugin configuration. */
-export interface Config {
+export interface CostConfig {
   /** models.dev catalog endpoint. */
   pricingUrl?: string
   /** Catalog fetch deadline in milliseconds. */
@@ -175,4 +231,9 @@ export interface Config {
   defaults?: PricingProfile
   /** Manual per-model overrides; the settings namespace layers on top of these. */
   prices?: Record<string, PricingProfile>
+  /** Upper bound on summary series buckets (day/week/month) the service returns. */
+  maxSeriesBuckets?: number
 }
+
+/** Public name of the cost plugin configuration type. */
+export type Config = CostConfig

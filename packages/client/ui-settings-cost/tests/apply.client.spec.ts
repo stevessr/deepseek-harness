@@ -49,11 +49,8 @@ describe('ui-settings-cost apply', () => {
     const injected = (
       entry.inject as unknown as () => import('../src/client/CostSection.tsx').CostSectionInjected
     )()
-    expect(injected.t('nav')).toBe('费用')
-    expect(injected.t('pricingTitle')).toBe('价格表')
     expect(injected.controller).toBeInstanceOf(CostSettingsStore)
     expect(typeof injected.useSnapshot).toBe('function')
-    expect(injected.api).toBeDefined()
 
     const after = await bench()
     await after.ctx.plugin({ inject: [...inject], apply }).await()

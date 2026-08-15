@@ -3385,7 +3385,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         const cost = ctx.get('cost')
         if (cost === undefined) return err(request, costAbsent())
         try {
-          return ok(request, await cost.summary(signal))
+          return ok(request, await cost.summary(request.payload, signal))
         } catch (error: unknown) {
           return err(request, {
             code: 'cost-unavailable',

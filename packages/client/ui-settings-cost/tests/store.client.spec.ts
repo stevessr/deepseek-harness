@@ -1,8 +1,10 @@
 /** Page-store join: summary × pricing × settings describe, with write revisions and reloads. */
 import { describe, expect, it } from 'vitest'
-import type { RpcResponse } from '@deepseek-ai/dsh-api-remotes/client'
+import type { CostUsageQuery } from '@deepseek-ai/dsh-cost/client'
+import type { RpcResponse, SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  COST_SETTINGS_NAMESPACE, CostSettingsStore, formatTokens, formatUsd, messageOf,
+  buildCostUsageQuery, COST_SETTINGS_NAMESPACE, CostSettingsStore, DEFAULT_COST_SELECTION,
+  formatBucketLabel, formatTokens, formatUsd, messageOf, SERIES_LIMIT,
 } from '../src/client/store.ts'
 
 let nextRpc = 0
@@ -15,7 +17,7 @@ function fail<T>(message: string): RpcResponse<T> {
 
 const SUMMARY = {
   rows: [{
-    model: 'deepseek-chat',
+    key: 'deepseek-chat',
     inputTokens: 100,
     outputTokens: 10,
     cacheReadTokens: 0,
@@ -23,6 +25,27 @@ const SUMMARY = {
     calls: 1,
     costUsd: 0.000038,
     source: 'official' as const,
+  }],
+  buckets: [{
+    start: 1_750_000_000_000,
+    end: 1_750_086_400_000,
+    groups: [{
+      key: 'deepseek-chat',
+      inputTokens: 100,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      calls: 1,
+      costUsd: 0.000038,
+    }],
+    totals: {
+      costUsd: 0.000038,
+      inputTokens: 100,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      calls: 1,
+    },
   }],
   totals: {
     costUsd: 0.000038,
@@ -61,7 +84,7 @@ const NAMESPACE = {
 }
 
 interface FaceOverrides {
-  summary?: () => Promise<RpcResponse<typeof SUMMARY>>
+  summary?: (payload: CostUsageQuery) => Promise<RpcResponse<typeof SUMMARY>>
   pricing?: () => Promise<RpcResponse<typeof PRICING>>
   describeSettings?: () => Promise<RpcResponse<{ writable: boolean; hasDocument: boolean; namespaces: typeof NAMESPACE[] }>>
   update?: (payload: { ns: string; patch: object; expectedRevision?: number }) => Promise<RpcResponse<typeof NAMESPACE>>
@@ -72,7 +95,7 @@ function api(overrides: FaceOverrides = {}) {
   const writes: { update: object[]; mutate: object[] } = { update: [], mutate: [] }
   const face = {
     cost: {
-      summary: overrides.summary ?? (() => Promise.resolve(ok(SUMMARY))),
+      summary: overrides.summary ?? ((_payload: CostUsageQuery) => Promise.resolve(ok(SUMMARY))),
       pricing: overrides.pricing ?? (() => Promise.resolve(ok(PRICING))),
       refresh: () => Promise.resolve(ok(PRICING)),
     },
@@ -130,6 +153,32 @@ describe('CostSettingsStore', () => {
     const state = store.store.getSnapshot()
     expect(state.status).toBe('error')
     expect(state.error).toBe('no summary')
+  })
+
+  it('loads the summary for the requested selection and remembers it', async () => {
+    const sent: CostUsageQuery[] = []
+    const { face } = api({
+      summary: (payload) => {
+        sent.push(payload)
+        return Promise.resolve(ok(SUMMARY))
+      },
+    })
+    const store = new CostSettingsStore(face)
+    await store.load({ scope: 'workspace', workspacePath: '/proj/a', granularity: 'week', dimension: 'api' })
+    expect(sent).toEqual([{
+      scope: 'workspace',
+      workspacePath: '/proj/a',
+      granularity: 'week',
+      dimension: 'api',
+      limit: SERIES_LIMIT.week,
+    }])
+    expect(store.store.getSnapshot().query).toEqual({
+      scope: 'workspace', workspacePath: '/proj/a', granularity: 'week', dimension: 'api',
+    })
+    // A bare reload repeats the remembered selection.
+    await store.load()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toEqual(sent[0])
   })
 
   it('ignores a stale load after a newer one started', async () => {
@@ -229,6 +278,24 @@ describe('CostSettingsStore', () => {
     const failure = await store.refresh()
     expect(failure).toBe('refresh failed')
     expect(loads).toBe(1)
+  })
+})
+
+describe('selection helpers', () => {
+  it('builds the wire query for every scope with its series limit', () => {
+    expect(buildCostUsageQuery(DEFAULT_COST_SELECTION)).toEqual({
+      scope: 'all', granularity: 'day', dimension: 'model', limit: SERIES_LIMIT.day,
+    })
+    expect(buildCostUsageQuery({ scope: 'workspace', workspacePath: '/proj/a', granularity: 'month', dimension: 'api' }))
+      .toEqual({ scope: 'workspace', workspacePath: '/proj/a', granularity: 'month', dimension: 'api', limit: SERIES_LIMIT.month })
+    expect(buildCostUsageQuery({ scope: 'session', sessionId: 's1' as SessionId, granularity: 'week', dimension: 'model' }))
+      .toEqual({ scope: 'session', sessionId: 's1', granularity: 'week', dimension: 'model', limit: SERIES_LIMIT.week })
+  })
+
+  it('labels buckets per granularity', () => {
+    expect(formatBucketLabel(Date.UTC(2026, 7, 14), Date.UTC(2026, 7, 15), 'day')).toContain('8')
+    expect(formatBucketLabel(Date.UTC(2026, 7, 10), Date.UTC(2026, 7, 17), 'week')).toContain('–')
+    expect(formatBucketLabel(Date.UTC(2026, 7, 1), Date.UTC(2026, 8, 1), 'month')).toMatch(/^2026-08$/)
   })
 })
 

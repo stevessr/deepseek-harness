@@ -48,6 +48,7 @@ const PROVIDER_KEYED = {
         pricingSource: 'https://platform.openai.com/docs/pricing',
       },
       broken: 'not-an-object',
+      '': { name: 'empty key' },
     },
   },
   deepseek: {
@@ -57,6 +58,8 @@ const PROVIDER_KEYED = {
       },
     },
   },
+  'not-a-provider': 'scalar',
+  'no-models': { unrelated: true },
 }
 
 describe('parseModelsDevCatalog', () => {
@@ -150,5 +153,15 @@ describe('fetchModelsDevCatalog', () => {
     const empty = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ models: [] }) })) as unknown as typeof fetch
     await expect(fetchModelsDevCatalog('https://models.dev/api.json', 5000, empty))
       .rejects.toThrow('no readable model entries')
+  })
+
+  it('combines an external cancellation signal with the deadline', async () => {
+    const controller = new AbortController()
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBeInstanceOf(AbortSignal)
+      return { ok: true, status: 200, json: async () => FLAT }
+    }) as unknown as typeof fetch
+    await fetchModelsDevCatalog('https://models.dev/api.json', 5000, fetchImpl, controller.signal)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })

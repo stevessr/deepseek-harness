@@ -14,7 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the ctx.remote merge for pushed settings invalidations.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { CostSection } from './CostSection.tsx'
-import type { CostSectionInjected } from './CostSection.tsx'
+import type { CostSectionInjected, CostT } from './CostSection.tsx'
 import { CostSettingsStore } from './store.ts'
 import { en, zh, type CostKey } from './locales.ts'
 
@@ -57,12 +57,10 @@ export function apply(ctx: ClientContext): void {
   const connection = ctx.get('connection') as ConnectionHandle
   const controller = new CostSettingsStore(connection.api)
   const useSnapshot = bindSnapshotSelector(controller.store)
-  const t = ctx.locale.bind(NS) as CostSectionInjected['t']
+  const t = ctx.locale.bind(NS) as CostT
   const injected = (): CostSectionInjected => ({
     controller,
     useSnapshot,
-    api: connection.api,
-    t,
   })
 
   ctx.effect(() => {
@@ -78,6 +76,7 @@ export function apply(ctx: ClientContext): void {
     id: 'cost',
     order: 20,
     label: () => t('nav'),
+    locale: NS,
     inject: injected,
   }, CostSection))
 }

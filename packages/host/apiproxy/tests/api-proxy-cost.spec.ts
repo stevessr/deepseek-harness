@@ -56,7 +56,7 @@ const SNAPSHOT = {
 
 const SUMMARY = {
   rows: [{
-    model: 'deepseek-chat',
+    key: 'deepseek-chat',
     inputTokens: 100,
     outputTokens: 10,
     cacheReadTokens: 0,
@@ -64,6 +64,27 @@ const SUMMARY = {
     calls: 1,
     costUsd: 0.000038,
     source: 'official',
+  }],
+  buckets: [{
+    start: 1_750_000_000_000,
+    end: 1_750_086_400_000,
+    groups: [{
+      key: 'deepseek-chat',
+      inputTokens: 100,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      calls: 1,
+      costUsd: 0.000038,
+    }],
+    totals: {
+      costUsd: 0.000038,
+      inputTokens: 100,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      calls: 1,
+    },
   }],
   totals: {
     costUsd: 0.000038,
@@ -74,6 +95,8 @@ const SUMMARY = {
     calls: 1,
   },
 }
+
+const SUMMARY_QUERY = { scope: 'all', granularity: 'day', dimension: 'model' } as const
 
 interface CostDouble {
   summary: ReturnType<typeof vi.fn>
@@ -101,9 +124,10 @@ describe('cost RPC domain', () => {
     ctx.provide('cost', double as never)
     const api = proxy(ctx).cost
 
-    const summary = await api.summary(request({}), undefined)
+    const summary = await api.summary(request(SUMMARY_QUERY), undefined)
     expect(summary.result.ok).toBe(true)
     if (summary.result.ok) expect(summary.result.value).toEqual(SUMMARY)
+    expect(double.summary).toHaveBeenCalledWith(SUMMARY_QUERY, undefined)
     expect(double.summary).toHaveBeenCalledTimes(1)
 
     const pricing = await api.pricing(request({}), undefined)
@@ -118,7 +142,7 @@ describe('cost RPC domain', () => {
   it('refuses with cost-unavailable when the capability is not composed', async () => {
     const api = proxy(await harness()).cost
     for (const response of [
-      await api.summary(request({}), undefined),
+      await api.summary(request(SUMMARY_QUERY), undefined),
       await api.pricing(request({}), undefined),
       await api.refresh(request({}), undefined),
     ]) {
@@ -135,7 +159,7 @@ describe('cost RPC domain', () => {
     ctx.provide('cost', costDouble({
       summary: vi.fn(async () => { throw new Error('boom') }),
     }) as never)
-    const response = await proxy(ctx).cost.summary(request({}), undefined)
+    const response = await proxy(ctx).cost.summary(request(SUMMARY_QUERY), undefined)
     expect(response.result.ok).toBe(false)
     if (!response.result.ok) {
       expect(response.result.error.code).toBe('cost-unavailable')
@@ -157,7 +181,7 @@ describe('cost handler dispatch', () => {
         type: 'client-request',
         rpcId: 'cost-r-1',
         method: 'cost.summary',
-        payload: {},
+        payload: SUMMARY_QUERY,
       }),
     })
     expect(response.status).toBe(200)
@@ -184,6 +208,24 @@ describe('cost handler dispatch', () => {
         rpcId: 'cost-r-2',
         method: 'cost.pricing',
         payload: {},
+      }),
+    })
+    const body = await response.json() as { result: { error: { code: string } } }
+    expect(body.result.error.code).toBe('bad-request')
+  })
+
+  it('rejects a workspace scope missing its path with bad-request', async () => {
+    const ctx = await harness()
+    ctx.provide('cost', costDouble() as never)
+    const handler = toFetchHandler(proxy(ctx))
+    const response = await handler.fetch(new URL('http://dsh.internal/api/cost.summary'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        type: 'client-request',
+        rpcId: 'cost-r-3',
+        method: 'cost.summary',
+        payload: { scope: 'workspace', granularity: 'day', dimension: 'model' },
       }),
     })
     const body = await response.json() as { result: { error: { code: string } } }

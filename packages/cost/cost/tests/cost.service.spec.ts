@@ -1,11 +1,12 @@
 /**
  * The cost service: permanent cache-file load and first-need fetch, manual
  * refresh with last-good retention, manual overrides through the settings
- * seam and the entry config, and the whole-user spend summary across the
- * live/cached/cold/no-cache read ladders.
+ * seam and the entry config, and the scoped spend summary across the
+ * live/cached/cold/no-cache read ladders (scope, dimension grouping, and
+ * day/week/month series bucketing).
  */
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -16,8 +17,8 @@ import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SettingsProvider, settingsNamespace } from '@deepseek-ai/dsh-settings'
-import CostService from '@deepseek-ai/dsh-cost'
-import type { CostSummary, PricingSnapshot } from '@deepseek-ai/dsh-cost/types'
+import CostService, { dayStartOf, monthStartKey, weekStartKey } from '@deepseek-ai/dsh-cost'
+import type { CostSummary, CostUsageQuery, PricingSnapshot } from '@deepseek-ai/dsh-cost/types'
 
 const CATALOG_DOC = {
   models: [
@@ -103,6 +104,8 @@ interface HarnessOptions {
   entryPrices?: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>
   /** Whether to mount a settings provider at all. */
   withSettings?: boolean
+  /** Override the series-bucket cap for summary tests. */
+  maxSeriesBuckets?: number
 }
 
 async function harness(options: HarnessOptions = {}): Promise<{ ctx: Context; cost: CostService }> {
@@ -114,6 +117,7 @@ async function harness(options: HarnessOptions = {}): Promise<{ ctx: Context; co
   }
   await ctx.plugin(CostService, {
     ...options.entryPrices === undefined ? {} : { prices: options.entryPrices },
+    ...options.maxSeriesBuckets === undefined ? {} : { maxSeriesBuckets: options.maxSeriesBuckets },
   })
   return { ctx, cost: ctx.cost }
 }
@@ -135,6 +139,9 @@ function appendAssistant(session: Session, turn: number, step: number, model: st
   session.append('step/end', { turn, step })
   session.append('turn/end', { turn, reason: { kind: 'completed' } })
 }
+
+/** The all-model all-day default query. */
+const ALL_MODEL_DAY: CostUsageQuery = { scope: 'all', granularity: 'day', dimension: 'model' }
 
 describe('catalog cache and refresh', () => {
   it('fetches once on first need, persists the permanent cache, and reloads it without fetching', async () => {
@@ -199,14 +206,70 @@ describe('catalog cache and refresh', () => {
 
   it('reads a corrupted cache as absent and refetches', async () => {
     const home = await tempHome()
-    const { mkdir, writeFile } = await import('node:fs/promises')
-    await mkdir(join(home, 'cost'), { recursive: true })
-    await writeFile(join(home, 'cost', 'models-dev.json'), '{nope')
+    const { mkdir: mkdirDynamic, writeFile: writeFileDynamic } = await import('node:fs/promises')
+    await mkdirDynamic(join(home, 'cost'), { recursive: true })
+    await writeFileDynamic(join(home, 'cost', 'models-dev.json'), '{nope')
     stubFetch([catalogResponse])
     const { cost } = await harness()
     const snapshot = await cost.pricing()
     expect(snapshot.sourceStatus).toBe('ok')
     expect(snapshot.models.map(row => row.model)).toEqual(['deepseek/deepseek-chat', 'openai/gpt-4o'])
+  })
+
+  it('honors explicit config values over the shipped defaults', async () => {
+    await tempHome()
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(CATALOG_DOC), { status: 200 }))
+    vi.stubGlobal('fetch', fetchImpl)
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(MemorySettings, {})
+    await ctx.plugin(CostService, {
+      pricingUrl: 'https://prices.example.test/api.json',
+      fetchTimeoutMs: 9999,
+      defaults: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+      prices: { mine: { input: 5, output: 6, cacheRead: 7, cacheWrite: 8 } },
+    })
+    const snapshot = await ctx.cost.pricing()
+    expect(fetchImpl).toHaveBeenCalledWith('https://prices.example.test/api.json', { signal: expect.anything() })
+    expect(snapshot.defaults).toEqual({ input: 1, output: 2, cacheRead: 3, cacheWrite: 4 })
+    expect(snapshot.models.find(row => row.model === 'mine')).toMatchObject({
+      source: 'manual', input: 5, output: 6, cacheRead: 7, cacheWrite: 8,
+    })
+  })
+
+  it('reports non-Error catalog failures', async () => {
+    await tempHome()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw 'raw failure' }))
+    const { cost } = await harness()
+    const snapshot = await cost.pricing()
+    expect(snapshot.sourceStatus).toBe('error')
+    expect(snapshot.sourceError).toBe('raw failure')
+  })
+
+  it('keeps the in-memory catalog when the permanent cache write fails', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-cost-blocked-'))
+    const blocker = join(dir, 'blocker')
+    await writeFile(blocker, 'x')
+    savedHome = process.env.DSH_HOME
+    process.env.DSH_HOME = blocker
+    stubFetch([catalogResponse, catalogResponse])
+    const { cost } = await harness()
+    const first = await cost.pricing()
+    expect(first.sourceStatus).toBe('ok')
+    const refreshed = await cost.refresh()
+    expect(refreshed.sourceStatus).toBe('ok')
+    expect(refreshed.models.map(row => row.model)).toEqual(['deepseek/deepseek-chat', 'openai/gpt-4o'])
+  })
+
+  it('reports an unreadable cache path as a load failure', async () => {
+    const home = await tempHome()
+    await mkdir(join(home, 'cost', 'models-dev.json'), { recursive: true })
+    stubFetch([catalogResponse])
+    const { cost } = await harness()
+    const snapshot = await cost.pricing()
+    expect(snapshot.sourceStatus).toBe('error')
+    expect(snapshot.sourceError).toContain('EISDIR')
   })
 })
 
@@ -266,7 +329,21 @@ describe('summary', () => {
     stubFetch([catalogResponse])
     const ctx = new Context()
     await ctx.plugin(CostService, {})
-    await expect(ctx.cost.summary()).rejects.toThrow('session-query and session-projection')
+    await expect(ctx.cost.summary(ALL_MODEL_DAY)).rejects.toThrow('session-query and session-projection')
+  })
+
+  it('rejects a workspace scope without its path and a session scope without its id', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness()
+    const cold = ctx.sessions.create(SessionId('cold'))
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [{ header: cold.header, live: false, persisted: true }],
+    } as never)
+    await expect(cost.summary({ scope: 'workspace', granularity: 'day', dimension: 'model' }))
+      .rejects.toThrow('workspace scope requires')
+    await expect(cost.summary({ scope: 'session', granularity: 'day', dimension: 'model' }))
+      .rejects.toThrow('session scope requires')
   })
 
   it('aggregates live sessions, prices them, and sorts by spend', async () => {
@@ -283,10 +360,10 @@ describe('summary', () => {
     ]
     ctx.provide('sessionQuery', { listSessions: async () => records } as never)
 
-    const summary = await cost.summary()
-    expect(summary.rows.map(row => row.model)).toEqual(['gpt-4o', 'deepseek-chat'])
+    const summary = await cost.summary(ALL_MODEL_DAY)
+    expect(summary.rows.map(row => row.key)).toEqual(['gpt-4o', 'deepseek-chat'])
     expect(summary.rows[0]).toMatchObject({
-      model: 'gpt-4o',
+      key: 'gpt-4o',
       inputTokens: 1_000_000,
       outputTokens: 100_000,
       calls: 1,
@@ -297,6 +374,70 @@ describe('summary', () => {
     expect(summary.totals.costUsd).toBeCloseTo(
       (1_000_000 * 2.5 + 100_000 * 10 + 100 * 0.27 + 10 * 1.1) / 1_000_000,
     )
+    // One host-local day bucket carries every live event.
+    expect(summary.buckets).toHaveLength(1)
+    expect(summary.buckets[0]?.totals.calls).toBe(2)
+  })
+
+  it('keeps only the requested workspace sessions', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness()
+    const inScope = ctx.sessions.create(SessionId('a'), { meta: { cwd: '/proj/a' } })
+    appendAssistant(inScope, 1, 1, 'deepseek-chat', { inputTokens: 10, outputTokens: 1 })
+    const outOfScope = ctx.sessions.create(SessionId('b'), { meta: { cwd: '/proj/b' } })
+    appendAssistant(outOfScope, 1, 1, 'gpt-4o', { inputTokens: 20, outputTokens: 2 })
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [
+        { header: inScope.header, live: true, persisted: true },
+        { header: outOfScope.header, live: true, persisted: true },
+      ],
+    } as never)
+    const summary = await cost.summary({ scope: 'workspace', workspacePath: '/proj/a', granularity: 'day', dimension: 'model' })
+    expect(summary.rows.map(row => row.key)).toEqual(['deepseek-chat'])
+    expect(summary.totals).toMatchObject({ inputTokens: 10, calls: 1 })
+  })
+
+  it('keeps only the requested session', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness()
+    const wanted = ctx.sessions.create(SessionId('wanted'))
+    appendAssistant(wanted, 1, 1, 'deepseek-chat', { inputTokens: 10, outputTokens: 1 })
+    const other = ctx.sessions.create(SessionId('other'))
+    appendAssistant(other, 1, 1, 'gpt-4o', { inputTokens: 20, outputTokens: 2 })
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [
+        { header: wanted.header, live: true, persisted: true },
+        { header: other.header, live: true, persisted: true },
+      ],
+    } as never)
+    const summary = await cost.summary({ scope: 'session', sessionId: SessionId('wanted'), granularity: 'day', dimension: 'model' })
+    expect(summary.rows.map(row => row.key)).toEqual(['deepseek-chat'])
+    expect(summary.totals).toMatchObject({ inputTokens: 10, calls: 1 })
+  })
+
+  it('groups rows by provider route with dimension api', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness()
+    const first = ctx.sessions.create(SessionId('a'))
+    appendAssistant(first, 1, 1, 'deepseek-chat', { inputTokens: 100, outputTokens: 10 })
+    appendAssistant(first, 1, 2, 'deepseek-reasoner', { inputTokens: 50, outputTokens: 5 })
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [{ header: first.header, live: true, persisted: true }],
+    } as never)
+    const summary = await cost.summary({ scope: 'all', granularity: 'day', dimension: 'api' })
+    expect(summary.rows).toHaveLength(1)
+    expect(summary.rows[0]).toMatchObject({
+      key: 'mock',
+      inputTokens: 150,
+      outputTokens: 15,
+      calls: 2,
+      // deepseek-chat prices from the catalog; deepseek-reasoner falls back to defaults.
+      costUsd: (100 * 0.27 + 10 * 1.1 + 50 * 15 + 5 * 75) / 1_000_000,
+    })
+    expect(summary.rows[0]?.source).toBeUndefined()
   })
 
   it('reads cached checkpoints for cold sessions without a cold read', async () => {
@@ -306,7 +447,15 @@ describe('summary', () => {
     const cold = ctx.sessions.create(SessionId('cold'))
     appendAssistant(cold, 1, 1, 'deepseek-chat', { inputTokens: 40, outputTokens: 4 })
     const cachedValue = {
-      models: { 'deepseek-chat': { inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 } },
+      models: {
+        'deepseek-chat': {
+          inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1,
+          provider: 'mock',
+          days: {
+            '2026-06-10': { inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+          },
+        },
+      },
     }
     const cachedSnapshot = vi.fn(() => ({ asOfSeq: 0, values: { usageCost: cachedValue } }))
     const coldSnapshot = vi.fn(async () => { throw new Error('unexpected cold read') })
@@ -314,10 +463,75 @@ describe('summary', () => {
       listSessions: async () => [{ header: cold.header, live: false, persisted: true }],
     } as never)
     ctx.provide('sessionProjectionCache', { cachedSnapshot, coldSnapshot } as never)
-    const viaCache = await cost.summary()
-    expect(viaCache.rows[0]).toMatchObject({ model: 'deepseek-chat', inputTokens: 40, outputTokens: 4 })
+    const viaCache = await cost.summary(ALL_MODEL_DAY)
+    expect(viaCache.rows[0]).toMatchObject({ key: 'deepseek-chat', inputTokens: 40, outputTokens: 4 })
+    expect(viaCache.buckets).toEqual([{
+      start: dayStartOf('2026-06-10'),
+      end: dayStartOf('2026-06-11'),
+      groups: [{
+        key: 'deepseek-chat',
+        inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1,
+        costUsd: (40 * 0.27 + 4 * 1.1) / 1_000_000,
+      }],
+      totals: {
+        costUsd: (40 * 0.27 + 4 * 1.1) / 1_000_000,
+        inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1,
+      },
+    }])
     expect(cachedSnapshot).toHaveBeenCalled()
     expect(coldSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the cached ladder for a live record whose session is gone', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness()
+    const cold = ctx.sessions.create(SessionId('cold'))
+    appendAssistant(cold, 1, 1, 'deepseek-chat', { inputTokens: 40, outputTokens: 4 })
+    const cachedValue = {
+      models: {
+        'deepseek-chat': {
+          inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1,
+          provider: 'mock',
+          days: {
+            '2026-06-10': { inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+          },
+        },
+      },
+    }
+    const cachedSnapshot = vi.fn(() => ({ asOfSeq: 0, values: { usageCost: cachedValue } }))
+    const coldSnapshot = vi.fn(async () => { throw new Error('unexpected cold read') })
+    // A live-flagged record whose session id is not in the store reads cold.
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [{
+        header: { ...cold.header, id: SessionId('vanished') },
+        live: true,
+        persisted: true,
+      }],
+    } as never)
+    ctx.provide('sessionProjectionCache', { cachedSnapshot, coldSnapshot } as never)
+    const summary = await cost.summary(ALL_MODEL_DAY)
+    expect(summary.rows[0]).toMatchObject({ key: 'deepseek-chat', inputTokens: 40 })
+    expect(coldSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('folds an empty usageCost value when the cold read serves none', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness()
+    const cold = ctx.sessions.create(SessionId('cold'))
+    appendAssistant(cold, 1, 1, 'deepseek-chat', { inputTokens: 40, outputTokens: 4 })
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [{ header: cold.header, live: false, persisted: true }],
+    } as never)
+    ctx.provide('sessionProjectionCache', {
+      cachedSnapshot: vi.fn(() => undefined),
+      coldSnapshot: vi.fn(async () => ({ asOfSeq: 0, values: {} })),
+    } as never)
+    const summary = await cost.summary(ALL_MODEL_DAY)
+    expect(summary.rows).toEqual([])
+    expect(summary.buckets).toEqual([])
+    expect(summary.totals).toMatchObject({ costUsd: 0, calls: 0 })
   })
 
   it('folds through the cache cold read when no checkpoint row exists', async () => {
@@ -327,7 +541,15 @@ describe('summary', () => {
     const cold = ctx.sessions.create(SessionId('cold'))
     appendAssistant(cold, 1, 1, 'deepseek-chat', { inputTokens: 40, outputTokens: 4 })
     const cachedValue = {
-      models: { 'deepseek-chat': { inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 } },
+      models: {
+        'deepseek-chat': {
+          inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1,
+          provider: 'mock',
+          days: {
+            '2026-06-10': { inputTokens: 40, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+          },
+        },
+      },
     }
     const coldService = vi.fn(async () => ({ asOfSeq: 0, values: { usageCost: cachedValue } }))
     ctx.provide('sessionQuery', {
@@ -337,8 +559,8 @@ describe('summary', () => {
       cachedSnapshot: vi.fn(() => undefined),
       coldSnapshot: coldService,
     } as never)
-    const viaCold = await cost.summary()
-    expect(viaCold.rows[0]).toMatchObject({ model: 'deepseek-chat', inputTokens: 40 })
+    const viaCold = await cost.summary(ALL_MODEL_DAY)
+    expect(viaCold.rows[0]).toMatchObject({ key: 'deepseek-chat', inputTokens: 40 })
     expect(coldService).toHaveBeenCalled()
   })
 
@@ -352,8 +574,8 @@ describe('summary', () => {
       listSessions: async () => [{ header: cold.header, live: false, persisted: true }],
       readSession: async () => ({ session: cold.header, events: cold.events }),
     } as never)
-    const direct = await cost.summary()
-    expect(direct.rows[0]).toMatchObject({ model: 'deepseek-chat', inputTokens: 40, outputTokens: 4 })
+    const direct = await cost.summary(ALL_MODEL_DAY)
+    expect(direct.rows[0]).toMatchObject({ key: 'deepseek-chat', inputTokens: 40, outputTokens: 4 })
   })
 
   it('keeps a failing cold read uncounted and still answers the summary', async () => {
@@ -369,8 +591,9 @@ describe('summary', () => {
       cachedSnapshot: vi.fn(() => undefined),
       coldSnapshot: vi.fn(async () => { throw new Error('gone') }),
     } as never)
-    const skipped = await cost.summary()
+    const skipped = await cost.summary(ALL_MODEL_DAY)
     expect(skipped.rows).toEqual([])
+    expect(skipped.buckets).toEqual([])
     expect(skipped.totals.costUsd).toBe(0)
   })
 
@@ -388,10 +611,122 @@ describe('summary', () => {
         { header: second.header, live: true, persisted: true },
       ],
     } as never)
-    const summary = await cost.summary()
+    const summary = await cost.summary(ALL_MODEL_DAY)
     expect(summary.rows).toHaveLength(1)
-    expect(summary.rows[0]).toMatchObject({ model: 'deepseek-chat', inputTokens: 30, outputTokens: 3, calls: 2 })
+    expect(summary.rows[0]).toMatchObject({ key: 'deepseek-chat', inputTokens: 30, outputTokens: 3, calls: 2 })
     expect(summary.totals).toMatchObject({ inputTokens: 30, outputTokens: 3, calls: 2 })
+  })
+
+  it('buckets the series by week and month over the cached day splits', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness()
+    const cold = ctx.sessions.create(SessionId('cold'))
+    const monday = '2026-06-08'
+    const monday2 = '2026-06-15'
+    const nextMonth = '2026-07-02'
+    const cachedValue = {
+      models: {
+        'deepseek-chat': {
+          inputTokens: 300, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 3,
+          provider: 'mock',
+          days: {
+            [monday]: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+            [monday2]: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+            [nextMonth]: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+          },
+        },
+      },
+    }
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [{ header: cold.header, live: false, persisted: true }],
+    } as never)
+    ctx.provide('sessionProjectionCache', {
+      cachedSnapshot: vi.fn(() => ({ asOfSeq: 0, values: { usageCost: cachedValue } })),
+      coldSnapshot: vi.fn(async () => { throw new Error('unexpected cold read') }),
+    } as never)
+
+    const weeks = await cost.summary({ scope: 'all', granularity: 'week', dimension: 'model' })
+    expect(weeks.buckets.map(bucket => bucket.start)).toEqual([
+      dayStartOf(weekStartKey(nextMonth)),
+      dayStartOf(weekStartKey(monday2)),
+      dayStartOf(weekStartKey(monday)),
+    ])
+    expect(weeks.buckets[0]?.totals.calls).toBe(1)
+    expect(weeks.buckets[1]?.totals.calls).toBe(1)
+    expect(weeks.buckets[2]?.totals).toMatchObject({ inputTokens: 100, calls: 1 })
+
+    const months = await cost.summary({ scope: 'all', granularity: 'month', dimension: 'model' })
+    expect(months.buckets.map(bucket => bucket.start)).toEqual([
+      dayStartOf(monthStartKey(nextMonth)),
+      dayStartOf(monthStartKey(monday)),
+    ])
+    expect(months.buckets[0]?.totals.calls).toBe(1)
+    expect(months.buckets[1]?.totals).toMatchObject({ inputTokens: 200, calls: 2 })
+    expect(months.totals).toMatchObject({ inputTokens: 300, calls: 3 })
+  })
+
+  it('caps the series at the newest buckets under the configured bound', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness({ maxSeriesBuckets: 2 })
+    const cold = ctx.sessions.create(SessionId('cold'))
+    const cachedValue = {
+      models: {
+        'deepseek-chat': {
+          inputTokens: 300, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 3,
+          provider: 'mock',
+          days: {
+            '2026-06-08': { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+            '2026-06-09': { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+            '2026-06-10': { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+          },
+        },
+      },
+    }
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [{ header: cold.header, live: false, persisted: true }],
+    } as never)
+    ctx.provide('sessionProjectionCache', {
+      cachedSnapshot: vi.fn(() => ({ asOfSeq: 0, values: { usageCost: cachedValue } })),
+      coldSnapshot: vi.fn(async () => { throw new Error('unexpected cold read') }),
+    } as never)
+    const capped = await cost.summary(ALL_MODEL_DAY)
+    expect(capped.buckets.map(bucket => bucket.start)).toEqual([
+      dayStartOf('2026-06-10'),
+      dayStartOf('2026-06-09'),
+    ])
+    // The cap trims the series only; rows and totals keep the whole scope.
+    expect(capped.totals).toMatchObject({ inputTokens: 300, calls: 3 })
+  })
+
+  it('honors a stricter request limit over the configured bound', async () => {
+    await tempHome()
+    stubFetch([catalogResponse])
+    const { ctx, cost } = await harness({ maxSeriesBuckets: 10 })
+    const cold = ctx.sessions.create(SessionId('cold'))
+    const cachedValue = {
+      models: {
+        'deepseek-chat': {
+          inputTokens: 200, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 2,
+          provider: 'mock',
+          days: {
+            '2026-06-08': { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+            '2026-06-09': { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 },
+          },
+        },
+      },
+    }
+    ctx.provide('sessionQuery', {
+      listSessions: async () => [{ header: cold.header, live: false, persisted: true }],
+    } as never)
+    ctx.provide('sessionProjectionCache', {
+      cachedSnapshot: vi.fn(() => ({ asOfSeq: 0, values: { usageCost: cachedValue } })),
+      coldSnapshot: vi.fn(async () => { throw new Error('unexpected cold read') }),
+    } as never)
+    const limited = await cost.summary({ ...ALL_MODEL_DAY, limit: 1 })
+    expect(limited.buckets).toHaveLength(1)
+    expect(limited.buckets[0]?.start).toBe(dayStartOf('2026-06-09'))
   })
 
   it('types a summary row from the empty corpus', async () => {
@@ -399,9 +734,10 @@ describe('summary', () => {
     stubFetch([catalogResponse])
     const { ctx, cost } = await harness()
     ctx.provide('sessionQuery', { listSessions: async () => [] } as never)
-    const summary: CostSummary = await cost.summary()
+    const summary: CostSummary = await cost.summary(ALL_MODEL_DAY)
     expect(summary).toEqual({
       rows: [],
+      buckets: [],
       totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 },
     })
   })

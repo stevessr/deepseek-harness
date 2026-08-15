@@ -108,6 +108,12 @@ describe('resolvePrice', () => {
     expect(resolvePrice('anything', {}, null, DEFAULTS)).toEqual({ model: 'anything', profile: DEFAULTS, source: 'default' })
   })
 
+  it('answers defaults for a model no catalog entry matches', () => {
+    expect(resolvePrice('never-listed', {}, CATALOG, DEFAULTS)).toEqual({
+      model: 'never-listed', profile: DEFAULTS, source: 'default',
+    })
+  })
+
   it('treats prototype-named override keys as absent', () => {
     const manual = { '__proto__': { input: 9, output: 9, cacheRead: 9, cacheWrite: 9 } }
     expect(resolvePrice('__proto__', manual, null, DEFAULTS)).toEqual({
@@ -127,6 +133,15 @@ describe('resolvePricingRows / toPricingRow / computeCostUsd', () => {
     const named = rows.find(row => row.model === 'deepseek/deepseek-chat')
     expect(named?.source).toBe('official')
     expect(named?.pricingSource).toBe('https://api-docs.deepseek.com/pricing')
+  })
+
+  it('keeps one row when a manual key collides with a catalog id', () => {
+    const rows = resolvePricingRows(CATALOG, {
+      'openai/gpt-4o': { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+    }, DEFAULTS)
+    const collided = rows.filter(row => row.model === 'openai/gpt-4o')
+    expect(collided).toHaveLength(1)
+    expect(collided[0]).toMatchObject({ source: 'manual', input: 1, output: 2, cacheRead: 3, cacheWrite: 4 })
   })
 
   it('projects a resolved price onto its flat row', () => {

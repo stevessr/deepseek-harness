@@ -18,6 +18,6 @@ describe('invariant companion', () => {
   })
 
   it('renders null until the shell injects the section dependencies', () => {
-    expect(CostSection({})).toBeNull()
+    expect(CostSection({} as never)).toBeNull()
   })
 })

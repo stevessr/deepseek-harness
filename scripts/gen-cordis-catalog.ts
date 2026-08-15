@@ -63,6 +63,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   codeRuntime: 'code-runtime.md',
   commands: 'commands.md',
   compaction: 'compaction.md',
+  cost: 'cost.md',
   cordisInspect: 'extensions.md',
   credentials: 'credentials.md',
   directoryPicker: 'workspace.md',
@@ -588,6 +589,9 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   WorkflowAgentEndInfo: 'event-local snapshot is owned by packages/workflow/workflow/src/index.ts',
   WorkflowAgentInfo: 'event-local snapshot is owned by packages/workflow/workflow/src/index.ts',
   WorkflowResultInfo: 'event-local snapshot is owned by packages/workflow/workflow/src/index.ts',
+  PricingSnapshot: 'cost pricing surface is owned by packages/cost/cost/README.md',
+  CostSummary: 'scoped cost summary is owned by packages/cost/cost/README.md',
+  CostUsageQuery: 'scoped cost query is owned by packages/cost/cost/README.md',
 }
 
 /** Repository data policy consumed by the Cordis catalog projector. */

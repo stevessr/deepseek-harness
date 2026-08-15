@@ -30,11 +30,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-/** Normalize one catalog entry; unreadable ids and bodies are skipped. */
-function entryOf(id: string, raw: unknown): ModelsDevEntry | undefined {
-  if (id.length === 0) return undefined
-  const record = asRecord(raw)
-  if (record === null) return undefined
+/** Normalize one catalog entry whose id and object body the caller checked. */
+function entryOf(id: string, record: Record<string, unknown>): ModelsDevEntry {
   const cost = asRecord(record['cost'])
   const input = cost === null ? undefined : priceValue(cost['input'])
   const output = cost === null ? undefined : priceValue(cost['output'])
@@ -79,8 +76,7 @@ export function parseModelsDevCatalog(json: unknown): ModelsDevEntry[] {
       if (record === null) continue
       const id = stringValue(record['id'])
       if (id === undefined) continue
-      const entry = entryOf(id, raw)
-      if (entry !== undefined) entries.push(entry)
+      entries.push(entryOf(id, record))
     }
     return entries
   }
@@ -92,8 +88,10 @@ export function parseModelsDevCatalog(json: unknown): ModelsDevEntry[] {
     const models = asRecord(provider['models'])
     if (models === null) continue
     for (const [id, raw] of Object.entries(models)) {
-      const entry = entryOf(id, raw)
-      if (entry !== undefined) entries.push(entry)
+      if (id.length === 0) continue
+      const record = asRecord(raw)
+      if (record === null) continue
+      entries.push(entryOf(id, record))
     }
   }
   return entries
