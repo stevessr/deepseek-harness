@@ -19,6 +19,9 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+// Type-only: the shell notification face is provided by ui-layout and keeps
+// OAuth detection visible even when the Settings page is not mounted.
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: the ctx.remote Context merge and the forwarded-event key face.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { AgentLoopCard } from './AgentLoopCard.tsx'
@@ -51,7 +54,9 @@ export type {
 export type { AgentLoopCardFace, AgentLoopCardState } from './agent-loop-card-controller.ts'
 export type { BashCardFace, BashCardState } from './bash-card-controller.ts'
 export type { WebSearchCardFace, WebSearchCardState } from './web-search-card-controller.ts'
-export type { McpOAuthCardFace, McpOAuthCardState, McpOAuthServerState } from './mcp-oauth-card-controller.ts'
+export type {
+  McpOAuthAuthorizationNotice, McpOAuthCardFace, McpOAuthCardState, McpOAuthServerState,
+} from './mcp-oauth-card-controller.ts'
 export type { McpOAuthDraft, McpServerDraft, McpSettingsDocument, McpSettingsFace, McpSettingsState } from './mcp-settings-controller.ts'
 export type { McpSettingsSectionProps } from './McpSettingsSection.tsx'
 
@@ -59,7 +64,7 @@ export type { McpSettingsSectionProps } from './McpSettingsSection.tsx'
 const NS = 'settings.plugins'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'settingsScope']
+export const inject = ['slots', 'locale', 'connection', 'remote', 'settingsScope', 'notifications']
 
 /**
  * Mount the plugin configuration section and the cards this package ships.
@@ -73,8 +78,17 @@ export function apply(ctx: ClientContext): void {
   const agentLoop = new AgentLoopCardController(ctx.settingsScope.bind({ namespace: AGENT_LOOP_NS }))
   const retry = new RetryCardController(ctx.settingsScope.bind({ namespace: RETRY_NS }))
   const webSearch = new WebSearchCardController(ctx.settingsScope.bind({ namespace: WEB_SEARCH_NS }), api)
-  const mcpOAuth = new McpOAuthCardController(api)
+  const mcpOAuth = new McpOAuthCardController(api, (serverName) => {
+    ctx.notifications.notify('warning', t('mcpOAuthDetected', { serverName }))
+  })
   const mcp = new McpSettingsController(ctx.settingsScope.bind<McpSettingsDocument>({ namespace: 'mcp' }))
+  ctx.effect(() => {
+    const stopPolling = mcpOAuth.startPolling()
+    return () => {
+      stopPolling()
+      mcpOAuth.dispose()
+    }
+  }, 'ui-settings-plugins: OAuth status polling')
   // The credential a card reports is not part of any settings section, so its
   // scope publishes nothing when one is written. This is the only signal that
   // a key written on another surface reached the Host.

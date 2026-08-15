@@ -38,7 +38,13 @@ export interface McpOAuthCardFace {
   complete: (serverName: string, code: string, state: string) => void
 }
 
-/** Maintains sanitized OAuth status and sends only explicit user completions. */
+/** Callback raised when the Host reports a server waiting for authorization. */
+export type McpOAuthAuthorizationNotice = (serverName: string) => void
+
+/** Poll cadence for OAuth status transitions that happen outside the settings page. */
+const STATUS_POLL_MS = 2500
+
+/** Maintains sanitized OAuth status and emits authorization notices. */
 export class McpOAuthCardController {
   private readonly store = createSnapshotStore<McpOAuthCardState>({
     loading: true,
@@ -46,11 +52,18 @@ export class McpOAuthCardController {
     servers: [],
   })
   private generation = 0
+  private announcedUnauthorizedServers = new Set<string>()
+  private pollTimer: ReturnType<typeof setTimeout> | undefined
+  private polling = false
 
   /**
    * @param api - host API client used for status and code completion.
+   * @param onAuthorizationRequired - raised once per newly discovered unauthorized server.
    */
-  constructor(private readonly api: Pick<IApiClient, 'mcp'>) {
+  constructor(
+    private readonly api: Pick<IApiClient, 'mcp'>,
+    private readonly onAuthorizationRequired: McpOAuthAuthorizationNotice = () => {},
+  ) {
     void this.read()
   }
 
@@ -66,6 +79,31 @@ export class McpOAuthCardController {
     }
   }
 
+  /**
+   * Start background status polling and return its disposer.
+   * @returns disposer that stops the polling timer.
+   */
+  startPolling(): () => void {
+    if (this.polling) return () => { this.stopPolling() }
+    this.polling = true
+    const schedule = (): void => {
+      if (!this.polling) return
+      this.pollTimer = setTimeout(() => {
+        this.pollTimer = undefined
+        if (!this.polling) return
+        void this.read().finally(schedule)
+      }, STATUS_POLL_MS)
+    }
+    schedule()
+    return () => { this.stopPolling() }
+  }
+
+  /** Stop polling and ignore settlements from requests already in flight. */
+  dispose(): void {
+    this.stopPolling()
+    this.generation += 1
+  }
+
   private async read(): Promise<void> {
     const generation = ++this.generation
     this.store.set({ ...this.store.getSnapshot(), loading: true, unavailable: false })
@@ -73,12 +111,17 @@ export class McpOAuthCardController {
       const response = await this.api.mcp.oauth({})
       if (generation !== this.generation) return
       if (!response.result.ok) {
+        this.announcedUnauthorizedServers.clear()
         this.store.set({ loading: false, unavailable: true, servers: [] })
         return
       }
+      this.announceUnauthorizedServers(response.result.value.servers)
       this.store.set({ loading: false, unavailable: false, servers: response.result.value.servers })
     } catch {
-      if (generation === this.generation) this.store.set({ loading: false, unavailable: true, servers: [] })
+      if (generation === this.generation) {
+        this.announcedUnauthorizedServers.clear()
+        this.store.set({ loading: false, unavailable: true, servers: [] })
+      }
     }
   }
 
@@ -90,6 +133,26 @@ export class McpOAuthCardController {
     } finally {
       // The code is not copied into state; refresh is the only post-exchange read.
       await this.read()
+    }
+  }
+
+  private announceUnauthorizedServers(servers: readonly McpOAuthServerState[]): void {
+    const next = new Set<string>()
+    for (const server of servers) {
+      if (server.authorized) continue
+      next.add(server.serverName)
+      if (!this.announcedUnauthorizedServers.has(server.serverName)) {
+        this.onAuthorizationRequired(server.serverName)
+      }
+    }
+    this.announcedUnauthorizedServers = next
+  }
+
+  private stopPolling(): void {
+    this.polling = false
+    if (this.pollTimer !== undefined) {
+      clearTimeout(this.pollTimer)
+      this.pollTimer = undefined
     }
   }
 }

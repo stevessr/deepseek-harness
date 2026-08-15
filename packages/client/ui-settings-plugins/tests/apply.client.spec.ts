@@ -33,6 +33,7 @@ async function bench() {
       credentials: { describe: describeCredentials },
     },
   } as never)
+  ctx.provide('notifications', { notify: vi.fn() } as never)
   await ctx.plugin(SettingsScopeBinder).await()
   return { ctx, slots: ctx.get('slots') as SlotRegistry, describeCredentials }
 }
@@ -46,7 +47,7 @@ function declareRoot(slots: SlotRegistry): () => void {
 
 describe('ui-settings-plugins apply', () => {
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'settingsScope'])
+    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'settingsScope', 'notifications'])
   })
 
   it('registers the Plugins and custom MCP sections and declares the tab and card slots', async () => {

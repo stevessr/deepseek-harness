@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { PanelActions } from './service.ts'
 import { AppFrame } from './AppFrame.tsx'
 import { createLayoutStore } from './stores.ts'
-import { LayoutController } from './service.ts'
+import { LayoutController, NotificationCenter } from './service.ts'
 import { ThemePresenter } from './theme-presenter.ts'
 
 // Contract exports only (export-convergence rule: cross-package consumers
@@ -20,13 +20,15 @@ import { ThemePresenter } from './theme-presenter.ts'
 // ILayout: the ctx.layout face consumers and test fakes type against.
 // OwnerShare contracts below are the render-side halves registrants compose
 // against; the frame components and the store factory are package-internal.
-export { LayoutController } from './service.ts'
-export type { ILayout } from './service.ts'
+export { LayoutController, NotificationCenter } from './service.ts'
+export type { ILayout, INotificationCenter, NotificationKind, UiNotification } from './service.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** The outward face only; the concrete service stays inside this plugin. */
     layout: import('./service.ts').ILayout
+    /** Frame-wide transient notification queue rendered by AppFrame. */
+    notifications: import('./service.ts').INotificationCenter
   }
 }
 
@@ -115,8 +117,10 @@ export const inject = ['slots', 'theme']
  */
 export function apply(ctx: ClientContext): void {
   const layout = new LayoutController()
+  const notifications = new NotificationCenter()
   ctx.effect(() => {
     const disposeService = ctx.reflect.provide('layout', layout)
+    const disposeNotifications = ctx.reflect.provide('notifications', notifications)
     const disposeRegistration = ctx.slots.register({
       name: 'root',
       children: {
@@ -132,13 +136,15 @@ export function apply(ctx: ClientContext): void {
       // conversation business actions belong to their registrants.
       inject: (actions: PanelActions) => {
         layout.attachPanels(actions)
-        return {}
+        return { notifications }
       },
     }, AppFrame)
     return () => {
       disposeRegistration()
+      notifications.dispose()
       // provide()'s disposer settles asynchronously; teardown is synchronous fire-and-forget.
       void disposeService()
+      void disposeNotifications()
     }
   }, 'ui-layout: service + root registration')
 

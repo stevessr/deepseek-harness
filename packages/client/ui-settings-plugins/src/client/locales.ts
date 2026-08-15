@@ -21,7 +21,7 @@ export type PluginsSettingsLocaleKey =
   | 'mcpClientSecretEnv' | 'mcpScopes' | 'mcpArrayPlaceholder' | 'mcpRemoveValue' | 'mcpKeyPlaceholder'
   | 'mcpValuePlaceholder' | 'mcpAddKeyValue' | 'mcpTimeout' | 'mcpFailOnStartup' | 'mcpReconnect'
   | 'mcpReconnectEnabled' | 'mcpInitialDelay' | 'mcpMaxDelay' | 'mcpMaxAttempts'
-  | 'mcpOAuthTitle' | 'mcpOAuthDescription' | 'mcpOAuthRefresh' | 'mcpOAuthAuthorize'
+  | 'mcpOAuthTitle' | 'mcpOAuthDescription' | 'mcpOAuthDetected' | 'mcpOAuthRefresh' | 'mcpOAuthAuthorize'
   | 'mcpOAuthCode' | 'mcpOAuthComplete' | 'mcpOAuthAuthorized' | 'mcpOAuthPending'
   | 'mcpOAuthUnavailable' | 'mcpOAuthFailed' | 'mcpOAuthNoServers'
   | 'webSearchTitle' | 'webSearchDescription'
@@ -126,6 +126,7 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   mcpMaxAttempts: 'Maximum attempts',
   mcpOAuthTitle: 'MCP OAuth',
   mcpOAuthDescription: 'Authorize Streamable HTTP MCP servers without storing OAuth secrets.',
+  mcpOAuthDetected: 'OAuth 2.0 authorization is required for {serverName}. Open the MCP OAuth card to continue.',
   mcpOAuthRefresh: 'Refresh status',
   mcpOAuthAuthorize: 'Open authorization',
   mcpOAuthCode: 'Authorization code',
@@ -232,6 +233,7 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   mcpMaxAttempts: '最大尝试次数',
   mcpOAuthTitle: 'MCP OAuth',
   mcpOAuthDescription: '为 Streamable HTTP MCP 提供方授权；OAuth 密钥不会被保存。',
+  mcpOAuthDetected: '{serverName} 需要 OAuth 2.0 授权。请打开 MCP OAuth 卡片继续操作。',
   mcpOAuthRefresh: '刷新状态',
   mcpOAuthAuthorize: '打开授权页面',
   mcpOAuthCode: '授权码',

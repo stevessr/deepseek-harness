@@ -10,7 +10,7 @@ A card renders only when its namespace is both registered by a live Host plugin 
 
 The first batch covers the shell executor (`bash`), the agent loop's tool-call parallelism (`agent-loop`), and the DeepSeek search provider (`web-search-deepseek`).
 
-The package also registers a top-level **MCP** settings page. The page edits the settings-backed `mcp` server list with the same staged-save behavior, supports stdio and Streamable HTTP transports, automatic OAuth 2.0 detection with optional client overrides, arrays, key/value maps, bounded numeric controls, and reconnect policies. It is available in the web bundle because that composition includes the `mcp-client` manager and exposes its namespace through the API proxy.
+The package also registers a top-level **MCP** settings page. The page edits the settings-backed `mcp` server list with the same staged-save behavior, supports stdio and Streamable HTTP transports, automatic OAuth 2.0 detection with optional client overrides, arrays, key/value maps, bounded numeric controls, and reconnect policies. When the Host discovers an OAuth challenge, a frame-wide notification appears even if the Settings page is not open. It is available in the web bundle because that composition includes the `mcp-client` manager and exposes its namespace through the API proxy.
 
 ## Extension point
 

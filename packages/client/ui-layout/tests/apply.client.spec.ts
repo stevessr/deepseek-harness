@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-runtime/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply as themeApply, inject as themeInject, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
-import { apply, inject, LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { apply, inject, LayoutController, NotificationCenter } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { apply as nodeApply } from '@deepseek-ai/dsh-client-ui-layout'
 import * as invariant from '@deepseek-ai/dsh-client-ui-layout/invariant'
 
@@ -53,7 +53,7 @@ describe('ui-layout client apply', () => {
     expect(slots.spec('details')).toEqual({ kind: 'single', scope: 'session' })
   })
 
-  it('injects no business face and attaches the layout actions', async () => {
+  it('injects the notification face and attaches the layout actions', async () => {
     const { ctx, slots } = await bench()
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
@@ -61,10 +61,34 @@ describe('ui-layout client apply', () => {
       setSidebar: vi.fn(), setDetails: vi.fn(), toggleSidebar: vi.fn(), openDetails: vi.fn(), closeDetails: vi.fn(),
     }
     const injected = (slots.entries('root')[0]!.inject as (actions: never) => object)(actions as never)
-    expect(injected).toEqual({})
+    expect(injected).toEqual({ notifications: ctx.get('notifications') })
     const layout = ctx.get('layout') as LayoutController
     layout.toggleSidebar()
     expect(actions.toggleSidebar).toHaveBeenCalledOnce()
+  })
+
+  it('queues notifications, publishes snapshots, and dismisses them', async () => {
+    const { ctx } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const notifications = ctx.get('notifications') as NotificationCenter
+    const listener = vi.fn()
+    const off = notifications.subscribe(listener)
+
+    notifications.notify('warning', 'OAuth authorization required')
+    const active = notifications.getSnapshot()[0]
+    expect(active).toMatchObject({ id: 1, kind: 'warning', text: 'OAuth authorization required' })
+    expect(listener).toHaveBeenCalledOnce()
+
+    notifications.dismiss(active!.id)
+    expect(notifications.getSnapshot()).toEqual([])
+    expect(listener).toHaveBeenCalledTimes(2)
+    notifications.dismiss(active!.id)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    off()
+    notifications.notify('info', 'second')
+    expect(listener).toHaveBeenCalledTimes(2)
   })
 
   it('theme presenter applies the initial snapshot, follows theme/change, and unwinds on dispose', async () => {

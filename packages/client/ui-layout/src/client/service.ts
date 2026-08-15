@@ -14,6 +14,77 @@ import type { createLayoutStore } from './stores.ts'
 /** The layout store's bound action set (framework-baked, draft params peeled). */
 export type PanelActions = BoundActions<ReturnType<typeof createLayoutStore>>
 
+/** Severity used by frame-wide transient notifications. */
+export type NotificationKind = 'info' | 'success' | 'warning' | 'error'
+
+/** One queued WebUI notification. */
+export interface UiNotification {
+  /** Monotonic process-local identity used by the renderer to dismiss one item. */
+  readonly id: number
+  /** Visual severity tier. */
+  readonly kind: NotificationKind
+  /** Already-localized notification text. */
+  readonly text: string
+}
+
+/**
+ * Frame-wide notification face. Producers enqueue localized text; AppFrame
+ * owns the transient Toast lifecycle and removes each item after it fades.
+ */
+export interface INotificationCenter {
+  /** Read the immutable queue snapshot. */
+  getSnapshot(): readonly UiNotification[]
+  /** Subscribe to queue changes and return the disposer. */
+  subscribe(listener: () => void): () => void
+  /** Add one localized notification to the queue. */
+  notify(kind: NotificationKind, text: string): void
+  /** Remove one queue item after its Toast lifecycle completes. */
+  dismiss(id: number): void
+}
+
+/** In-memory notification queue shared by the shell and feature plugins. */
+export class NotificationCenter implements INotificationCenter {
+  #nextId = 0
+  #snapshot: readonly UiNotification[] = []
+  #listeners = new Set<() => void>()
+
+  /** Read the immutable queue snapshot. */
+  getSnapshot(): readonly UiNotification[] {
+    return this.#snapshot
+  }
+
+  /** Subscribe to queue changes and return the disposer. */
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener)
+    return () => { this.#listeners.delete(listener) }
+  }
+
+  /** Add one localized notification to the queue. */
+  notify(kind: NotificationKind, text: string): void {
+    const notification: UiNotification = Object.freeze({ id: ++this.#nextId, kind, text })
+    this.#snapshot = Object.freeze([...this.#snapshot, notification])
+    this.#publish()
+  }
+
+  /** Remove one queue item after its Toast lifecycle completes. */
+  dismiss(id: number): void {
+    const next = this.#snapshot.filter(notification => notification.id !== id)
+    if (next.length === this.#snapshot.length) return
+    this.#snapshot = Object.freeze(next)
+    this.#publish()
+  }
+
+  /** Release listeners and queued items when the layout fiber is disposed. */
+  dispose(): void {
+    this.#snapshot = Object.freeze([])
+    this.#listeners.clear()
+  }
+
+  #publish(): void {
+    for (const listener of this.#listeners) listener()
+  }
+}
+
 /**
  * The outward layout face (`ctx.layout`): the panel transitions other
  * plugins may trigger — and exactly what a test fake must supply. The

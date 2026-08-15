@@ -10,11 +10,14 @@
  * through the three framework shares — zero cordis or framework imports,
  * zero self-made hooks.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconWarningOutline16 } from '@deepseek-ai/dsh-client-ui-primitives/src/icons/index.tsx'
+import { Toast } from '@deepseek-ai/dsh-client-ui-primitives/src/Toast.tsx'
 import { computeColumns, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT } from './columns.ts'
 import type { createLayoutStore } from './stores.ts'
+import type { INotificationCenter } from './service.ts'
 import css from './AppFrame.module.css'
 
 /** Full composed props: runtime share + child-slot render share + store share. */
@@ -22,6 +25,7 @@ export type AppFrameProps =
   & PropsRuntime<'root'>
   & PropsRenderSlots<'sidebar' | 'conversation' | 'details' | 'shell.overlay'>
   & PropsStore<ReturnType<typeof createLayoutStore>>
+  & { notifications: INotificationCenter }
 
 /** Center column grid item (session-body building block). */
 function CenterColumn(props: { children?: ReactNode }) {
@@ -31,6 +35,33 @@ function CenterColumn(props: { children?: ReactNode }) {
 /** Details column grid item; width 0 keeps the subtree mounted (never unmount on close). */
 function DetailsColumn(props: { children?: ReactNode }) {
   return <div className={css.detailsCol}>{props.children}</div>
+}
+
+/**
+ * Drain the frame-wide notification queue through the shared Toast atom.
+ * Showing one item at a time keeps queued messages readable instead of
+ * placing multiple fixed banners on top of one another.
+ *
+ * @param props.notifications - shell-owned notification queue.
+ * @returns the active Toast, or null when the queue is empty.
+ */
+function NotificationHost({ notifications }: { notifications: INotificationCenter }) {
+  const subscribe = useCallback((listener: () => void) => notifications.subscribe(listener), [notifications])
+  const getSnapshot = useCallback(() => notifications.getSnapshot(), [notifications])
+  const queue = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getSnapshot,
+  )
+  const active = queue[0]
+  const dismiss = useCallback(() => {
+    if (active !== undefined) notifications.dismiss(active.id)
+  }, [active, notifications])
+  if (active === undefined) return null
+  const icon = active.kind === 'warning' || active.kind === 'error'
+    ? <IconWarningOutline16 size={16} />
+    : undefined
+  return <Toast key={active.id} text={active.text} icon={icon} onDone={dismiss} />
 }
 
 /**
@@ -89,6 +120,7 @@ export function AppFrame({
   useSessions,
   actions,
   renderSlot,
+  notifications,
 }: AppFrameProps) {
   const panels = useStore(s => s)
   const detailsSession = useSessions((s) => {
@@ -191,6 +223,7 @@ export function AppFrame({
         <DetailsColumn>{renderSlot('details', {})}</DetailsColumn>
       </>
       <div className={css.overlayLayer} data-shell-overlay>
+        <NotificationHost notifications={notifications} />
         {renderSlot('shell.overlay', {})}
       </div>
       {/* The collapsed rail is fixed-width: no resize handle while closed. */}
