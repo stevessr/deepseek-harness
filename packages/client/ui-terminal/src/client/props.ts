@@ -1,11 +1,13 @@
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { WebTerminalReadOutputView } from '@deepseek-ai/dsh-terminal-web'
 import type { createTerminalStore } from './store.ts'
 
 /** Calls supplied by the apply closure to the human terminal components. */
 export interface TerminalUiInjected {
   openTerminal: (sessionId: string) => void
-  refreshTerminal: (sessionId: string, terminalId: string) => Promise<void>
+  readTerminal: (sessionId: string, terminalId: string, cursor: number) => Promise<WebTerminalReadOutputView>
   writeTerminal: (sessionId: string, terminalId: string, data: string) => Promise<void>
+  resizeTerminal: (sessionId: string, terminalId: string, cols: number, rows: number) => Promise<void>
   closeTerminal: (sessionId: string, terminalId?: string) => Promise<void>
 }
 

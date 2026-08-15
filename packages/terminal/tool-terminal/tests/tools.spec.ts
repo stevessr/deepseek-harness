@@ -74,6 +74,14 @@ class StubSession implements TerminalBackendSession {
     return { text: 'history', totalLines: 1, lineBegin: 0, lineEnd: 1, truncated: false }
   }
 
+  readOutput() {
+    return { chunks: [], cursor: 0, truncated: false }
+  }
+
+  resize(): Promise<void> {
+    return Promise.resolve()
+  }
+
   async signal(signal: TerminalSignal) {
     return { delivered: true as const, targetPgid: signal === 'SIGINT' ? 10 : 11 }
   }

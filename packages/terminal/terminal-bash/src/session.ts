@@ -9,6 +9,8 @@ import type {
 import { TerminalError } from '@deepseek-ai/dsh-terminal'
 import type {
   TerminalBackendSession,
+  TerminalOutputReadRequest,
+  TerminalOutputReadResult,
   TerminalReadRequest,
   TerminalReadResult,
   TerminalSendOperation,
@@ -18,6 +20,7 @@ import type {
   TerminalSessionStatus,
   TerminalSignal,
   TerminalSignalResult,
+  TerminalSize,
   TerminalWaitReason,
 } from '@deepseek-ai/dsh-terminal'
 import type { ResolvedConfig } from './config.ts'
@@ -71,6 +74,45 @@ class BoundedTextBuffer {
 
   snapshot(): { text: string; truncated: boolean } {
     return { text: this.value, truncated: this.dropped }
+  }
+}
+
+interface RawOutputChunk {
+  cursor: number
+  text: string
+}
+
+/** Cursor-addressable raw output retained for independent browser readers. */
+class RawOutputBuffer {
+  private readonly chunks: RawOutputChunk[] = []
+  private bytes = 0
+  private nextCursor = 0
+  private truncatedBefore: number | undefined
+
+  constructor(private readonly maxBytes: number) {}
+
+  append(text: string): void {
+    if (text.length === 0) return
+    const tail = utf8Tail(text, this.maxBytes)
+    const cursor = this.nextCursor++
+    this.chunks.push({ cursor, text: tail.text })
+    this.bytes += Buffer.byteLength(tail.text)
+    if (tail.truncated) this.truncatedBefore ??= cursor
+    while (this.bytes > this.maxBytes && this.chunks.length > 1) {
+      const removed = this.chunks.shift() as RawOutputChunk
+      this.bytes -= Buffer.byteLength(removed.text)
+      this.truncatedBefore ??= (this.chunks[0] as RawOutputChunk).cursor
+    }
+  }
+
+  read(cursor = 0): TerminalOutputReadResult {
+    if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('PTY output cursor must be a non-negative safe integer')
+    const firstCursor = this.chunks[0]?.cursor ?? this.nextCursor
+    return {
+      chunks: this.chunks.filter(chunk => chunk.cursor >= cursor).map(chunk => chunk.text),
+      cursor: this.nextCursor,
+      truncated: (this.truncatedBefore !== undefined && cursor <= this.truncatedBefore) || cursor < firstCursor,
+    }
   }
 }
 
@@ -159,6 +201,7 @@ export class LocalPtySession implements TerminalBackendSession {
   private readonly decoder = new TextDecoder()
   private readonly sanitizer: TerminalSanitizer
   private readonly scrollback: BoundedTextBuffer
+  private readonly rawOutput: RawOutputBuffer
   private readonly outputEnded = Promise.withResolvers<void>()
   private readonly completion: Promise<void>
   private statusValue: TerminalSessionStatus = { kind: 'running' }
@@ -193,6 +236,7 @@ export class LocalPtySession implements TerminalBackendSession {
     this.pid = terminal.pid
     this.sanitizer = new TerminalSanitizer(config.maxReadBytes)
     this.scrollback = new BoundedTextBuffer(config.scrollbackMaxBytes, config.scrollbackLines)
+    this.rawOutput = new RawOutputBuffer(config.scrollbackMaxBytes)
     terminal.output.on('data', this.onTerminalData)
     terminal.output.once('end', this.onTerminalEnd)
     terminal.output.once('error', this.onTerminalError)
@@ -354,6 +398,23 @@ export class LocalPtySession implements TerminalBackendSession {
     }
   }
 
+  readOutput(request: TerminalOutputReadRequest): TerminalOutputReadResult {
+    return this.rawOutput.read(request.cursor)
+  }
+
+  /**
+   * Resize the provider-owned PTY viewport.
+   * @param size - positive columns and rows validated by the terminal service.
+   * @returns completion after the provider accepts the new dimensions.
+   */
+  resize(size: TerminalSize): Promise<void> {
+    return Promise.resolve().then(() => {
+      if (this.closing) throw new Error('PTY session is closing')
+      if (this.statusValue.kind === 'exited') throw new Error('PTY session has exited')
+      this.terminal.resize(size.cols, size.rows)
+    })
+  }
+
   async signal(signal: TerminalSignal): Promise<TerminalSignalResult> {
     if (this.closing) throw new Error('PTY session is closing')
     const targetPgid = await this.terminal.signalForeground(signal)
@@ -393,6 +454,7 @@ export class LocalPtySession implements TerminalBackendSession {
   }
 
   private onData(data: string): void {
+    this.rawOutput.append(data)
     const sanitized = this.sanitizer.push(data)
     this.appendOutput(sanitized.text)
     if (sanitized.prompt) {

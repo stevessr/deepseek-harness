@@ -1857,6 +1857,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'bounded retained text and pagination metadata.',
       },
       {
+        signature: 'readOutput(owner: Agent, id: TerminalSessionId, request: TerminalOutputReadRequest = {}): TerminalOutputReadResult',
+        description: 'Read raw PTY output after an independent cursor.',
+        parameters: [{ name: 'owner', description: 'exact session owner.' }, { name: 'id', description: 'target PTY identity.' }, { name: 'request', description: 'optional cursor from the previous output read.' }],
+        returns: 'raw output chunks and the next cursor.',
+      },
+      {
+        signature: 'resize(owner: Agent, id: TerminalSessionId, size: TerminalSize): Promise<void>',
+        description: 'Set the viewport dimensions of an owned PTY.',
+        parameters: [{ name: 'owner', description: 'exact session owner.' }, { name: 'id', description: 'target PTY identity.' }, { name: 'size', description: 'positive terminal columns and rows.' }],
+        returns: 'completion of the backend resize.',
+      },
+      {
         signature: 'signal(owner: Agent, id: TerminalSessionId, signal: TerminalSignal): Promise<TerminalSignalResult>',
         description: 'Deliver an allowed signal through an owned backend session.',
         parameters: [{ name: 'owner', description: 'exact session owner.' }, { name: 'id', description: 'target PTY identity.' }, { name: 'signal', description: 'allowed POSIX signal name.' }],
@@ -4402,7 +4414,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubprocessTerminalHandle',
-    declaration: 'export interface SubprocessTerminalHandle {\n    readonly pid: number;\n    readonly output: Readable;\n    readonly done: Promise<SubprocessOutcome>;\n    write(data: string): Promise<void>;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signalForeground(signal: SubprocessTerminalSignal): Promise<number>;\n    terminate(): Promise<void>;\n}',
+    declaration: 'export interface SubprocessTerminalHandle {\n    readonly pid: number;\n    readonly output: Readable;\n    readonly done: Promise<SubprocessOutcome>;\n    write(data: string): Promise<void>;\n    resize(cols: number, rows: number): void;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signalForeground(signal: SubprocessTerminalSignal): Promise<number>;\n    terminate(): Promise<void>;\n}',
   },
   {
     name: 'SubprocessTerminalSignal',
@@ -4442,7 +4454,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalBackendSession',
-    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
+    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    write(data: string): Promise<void>;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    readOutput(request: TerminalOutputReadRequest): TerminalOutputReadResult;\n    resize(size: TerminalSize): Promise<void>;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
   },
   {
     name: 'TerminalBackendSpawnSpec',
@@ -4451,6 +4463,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TerminalCallView',
     declaration: 'export interface TerminalCallView {\n    card: \'terminal\';\n    title: string;\n    description?: string;\n    cwd?: string;\n}',
+  },
+  {
+    name: 'TerminalOutputReadRequest',
+    declaration: 'export interface TerminalOutputReadRequest {\n    cursor?: number;\n}',
+  },
+  {
+    name: 'TerminalOutputReadResult',
+    declaration: 'export interface TerminalOutputReadResult {\n    chunks: string[];\n    cursor: number;\n    truncated: boolean;\n}',
   },
   {
     name: 'TerminalReadRequest',
@@ -4503,6 +4523,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TerminalSignalResult',
     declaration: 'export interface TerminalSignalResult {\n    delivered: true;\n    targetPgid: number;\n}',
+  },
+  {
+    name: 'TerminalSize',
+    declaration: 'export interface TerminalSize {\n    cols: number;\n    rows: number;\n}',
   },
   {
     name: 'TerminalSpawnRequest',

@@ -85,23 +85,28 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.output {
+.terminal {
   flex: 1;
-  box-sizing: border-box;
   min-height: 0;
-  margin: 0;
-  padding: 14px;
-  overflow: auto;
+  padding: 10px 12px;
+  overflow: hidden;
   background: var(--dsw-alias-markdown-code-block);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family-mono);
-  font-size: 12px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
-.inputRow {
+.terminal :global(.xterm) {
+  height: 100%;
+}
+
+.error {
+  margin: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-error);
+  font-size: 12px;
+}
+
+.controls {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -110,24 +115,10 @@
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 
-.prompt {
-  color: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-family-mono);
-}
-
-.input {
+.hint {
   flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family-mono);
-  font-size: 12px;
-}
-
-.input:disabled {
-  opacity: 0.5;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
 }
 
 .controlButton {

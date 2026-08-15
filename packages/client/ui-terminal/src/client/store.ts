@@ -6,15 +6,16 @@ export interface TerminalUiState {
   status: 'closed' | 'opening' | 'open' | 'error'
   sessionId?: string
   terminalId?: string
-  output: string
+  initialOutput: string
+  outputCursor: number
   error?: string
 }
 
 /** Complete mutation surface used by the trigger and overlay. */
 export type TerminalUiActions = {
   begin: (draft: TerminalUiState, sessionId: string) => void
-  opened: (draft: TerminalUiState, terminalId: string, sessionId: string, motd: string) => void
-  setOutput: (draft: TerminalUiState, output: string) => void
+  opened: (draft: TerminalUiState, terminalId: string, sessionId: string, initialOutput: string, outputCursor: number) => void
+  setOutputCursor: (draft: TerminalUiState, cursor: number) => void
   setError: (draft: TerminalUiState, error: string) => void
   hide: (draft: TerminalUiState) => void
 }
@@ -24,7 +25,7 @@ export type TerminalUiActions = {
  */
 export function createTerminalStore(): EngineStoreHandle<TerminalUiState, TerminalUiActions> {
   return defineStore({
-    init: (): TerminalUiState => ({ visible: false, status: 'closed', output: '' }),
+    init: (): TerminalUiState => ({ visible: false, status: 'closed', initialOutput: '', outputCursor: 0 }),
     actions: {
       begin: (draft, sessionId: string) => {
         draft.visible = true
@@ -32,18 +33,20 @@ export function createTerminalStore(): EngineStoreHandle<TerminalUiState, Termin
         draft.sessionId = sessionId
         delete draft.terminalId
         delete draft.error
-        draft.output = ''
+        draft.initialOutput = ''
+        draft.outputCursor = 0
       },
-      opened: (draft, terminalId: string, sessionId: string, motd: string) => {
+      opened: (draft, terminalId: string, sessionId: string, initialOutput: string, outputCursor: number) => {
         draft.visible = true
         draft.status = 'open'
         draft.sessionId = sessionId
         draft.terminalId = terminalId
-        draft.output = motd
+        draft.initialOutput = initialOutput
+        draft.outputCursor = outputCursor
         delete draft.error
       },
-      setOutput: (draft, output: string) => {
-        draft.output = output
+      setOutputCursor: (draft, cursor: number) => {
+        draft.outputCursor = cursor
       },
       setError: (draft, error: string) => {
         draft.visible = true
@@ -56,7 +59,8 @@ export function createTerminalStore(): EngineStoreHandle<TerminalUiState, Termin
         delete draft.sessionId
         delete draft.terminalId
         delete draft.error
-        draft.output = ''
+        draft.initialOutput = ''
+        draft.outputCursor = 0
       },
     },
   })

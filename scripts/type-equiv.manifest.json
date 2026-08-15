@@ -972,6 +972,21 @@
     },
     {
       "doc": "docs/subsystems/terminal.md",
+      "symbol": "TerminalOutputReadRequest",
+      "source": "packages/terminal/terminal/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/terminal.md",
+      "symbol": "TerminalOutputReadResult",
+      "source": "packages/terminal/terminal/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/terminal.md",
+      "symbol": "TerminalSize",
+      "source": "packages/terminal/terminal/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/terminal.md",
       "symbol": "TerminalSendOperation",
       "source": "packages/terminal/terminal/src/types.ts"
     },

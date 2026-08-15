@@ -92,6 +92,14 @@ class StubSession implements TerminalBackendSession {
     return { text: `${request.offset ?? 0}:${request.count ?? 0}`, totalLines: 1, lineBegin: 0, lineEnd: 1, truncated: false }
   }
 
+  readOutput() {
+    return { chunks: [], cursor: 0, truncated: false }
+  }
+
+  resize(): Promise<void> {
+    return Promise.resolve()
+  }
+
   async signal(signal: TerminalSignal) {
     return { delivered: true as const, targetPgid: signal === 'SIGINT' ? 12 : 13 }
   }
@@ -172,9 +180,20 @@ describe('TerminalSessionService ownership and lifecycle', () => {
     expect(ctx.terminals.hasOwnerActivity(owner)).toBe(true)
     expect(ctx.terminals.list(owner)).toHaveLength(1)
     expect(ctx.terminals.list(foreign)).toEqual([])
+    expect(ctx.terminals.readOutput(owner, created.sessionId)).toEqual({ chunks: [], cursor: 0, truncated: false })
     expect(() => ctx.terminals.read(foreign, created.sessionId)).toThrow('belongs to another agent')
-    expect(() => ctx.terminals.signal(foreign, created.sessionId, 'SIGINT')).toThrow('belongs to another agent')
-    await expect(Promise.resolve().then(() => ctx.terminals.kill(foreign, created.sessionId))).rejects.toThrow('belongs to another agent')
+    await ctx.terminals.resize(owner, created.sessionId, { cols: 100, rows: 30 })
+    expect(() => ctx.terminals.resize(owner, created.sessionId, { cols: 0, rows: 30 })).toThrow('columns')
+    expect(() => ctx.terminals.resize(owner, created.sessionId, { cols: 100, rows: 0 })).toThrow('rows')
+    const active = ctx.terminals.startSend(owner, created.sessionId, { text: 'active', submit: false })
+    expect(() => ctx.terminals.resize(owner, created.sessionId, { cols: 100, rows: 30 })).toThrow('active send')
+    active.cancel()
+    await active.done
+    const closing = ctx.terminals.kill(owner, created.sessionId, 'resize test')
+    expect(() => ctx.terminals.resize(owner, created.sessionId, { cols: 100, rows: 30 })).toThrow('closing')
+    await closing
+    expect(() => ctx.terminals.signal(foreign, created.sessionId, 'SIGINT')).toThrow('unknown PTY')
+    await expect(Promise.resolve().then(() => ctx.terminals.kill(foreign, created.sessionId))).rejects.toThrow('unknown PTY')
   })
 
   it('writes raw input to the exact owner and rejects an active model send', async () => {

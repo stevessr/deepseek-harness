@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Adds a loopback-only interactive shell to the Web GUI. The sidebar footer opens a root-scoped terminal panel for the selected session; command lines and control characters are written to a persistent PTY, while bounded scrollback is refreshed from the host.
+Adds a loopback-only interactive shell to the Web GUI. The sidebar footer opens a root-scoped Ghostty Web terminal for the selected session; raw PTY output is parsed in the browser, keyboard data is written immediately, and the host retains bounded cursor-addressable output for recovery.
 
 ## Model Experience
 
@@ -22,6 +22,6 @@ None. The package never assembles or sends provider requests.
 
 ## Known Limitations and Deferred Work
 
-- The first panel is line-oriented and uses scrollback polling; it is not a full-screen terminal emulator.
-- The terminal is available only when the selected Agent preset mounts `dsh-terminal` and `dsh-terminal-bash`.
+- Browser updates use cursor-based loopback polling rather than a duplex WebSocket; a short disconnect can report a retained-output gap and reset the emulator view.
+- The terminal is available only when the selected Agent preset mounts `dsh-terminal` and `dsh-terminal-bash`; a provider that cannot resize PTYs cannot honor browser viewport changes.
 - PTY output is process-local and bounded by the backend scrollback policy.

@@ -242,6 +242,14 @@ class StubPtySession implements TerminalBackendSession {
     }
   }
 
+  readOutput() {
+    return { chunks: [], cursor: 0, truncated: false }
+  }
+
+  resize(): Promise<void> {
+    return Promise.resolve()
+  }
+
   signal(_signal: TerminalSignal) {
     return Promise.resolve({ delivered: true as const, targetPgid: 123 })
   }

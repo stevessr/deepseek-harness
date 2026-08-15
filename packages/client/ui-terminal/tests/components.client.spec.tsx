@@ -3,6 +3,38 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId, SessionListState, WorkspaceListState } from '@deepseek-ai/dsh-client-runtime/client'
+
+const ghostty = vi.hoisted(() => {
+  class MockFitAddon {
+    fit = vi.fn()
+    dispose = vi.fn()
+  }
+  class MockTerminal {
+    static instances: MockTerminal[] = []
+    readonly writes: string[] = []
+    private dataHandler: ((data: string) => void) | undefined
+    private resizeHandler: ((size: { cols: number; rows: number }) => void) | undefined
+    constructor() { MockTerminal.instances.push(this) }
+    open = vi.fn()
+    loadAddon = vi.fn()
+    write = vi.fn((data: string) => { this.writes.push(data) })
+    reset = vi.fn()
+    focus = vi.fn()
+    dispose = vi.fn()
+    onData = vi.fn((handler: (data: string) => void) => {
+      this.dataHandler = handler
+      return { dispose: vi.fn() }
+    })
+    onResize = vi.fn((handler: (size: { cols: number; rows: number }) => void) => {
+      this.resizeHandler = handler
+      return { dispose: vi.fn() }
+    })
+    emitData(data: string): void { this.dataHandler?.(data) }
+    emitResize(cols: number, rows: number): void { this.resizeHandler?.({ cols, rows }) }
+  }
+  return { init: vi.fn(async () => {}), FitAddon: MockFitAddon, Terminal: MockTerminal }
+})
+vi.mock('ghostty-web', () => ghostty)
 import type { PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import { TerminalOverlay } from '../src/client/TerminalOverlay.tsx'
 import { TerminalTrigger } from '../src/client/TerminalTrigger.tsx'
@@ -37,8 +69,9 @@ function sessionProps(current: SessionId | undefined): {
 function baseInjected(): TerminalUiInjected {
   return {
     openTerminal: vi.fn(),
-    refreshTerminal: vi.fn(async () => {}),
+    readTerminal: vi.fn(async () => ({ chunks: [], cursor: 0, truncated: false })),
     writeTerminal: vi.fn(async () => {}),
+    resizeTerminal: vi.fn(async () => {}),
     closeTerminal: vi.fn(async () => {}),
   }
 }
@@ -55,6 +88,10 @@ function storeProps() {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  ghostty.init.mockReset()
+  ghostty.init.mockResolvedValue(undefined)
+  ghostty.Terminal.instances.length = 0
   vi.restoreAllMocks()
 })
 
@@ -70,7 +107,7 @@ describe('TerminalTrigger', () => {
     fireEvent.click(screen.getByRole('button', { name: zh.open }))
     expect(injected.openTerminal).toHaveBeenCalledWith(SESSION)
 
-    instance.actions.opened('pty-1', SESSION, 'dsh> ')
+    instance.actions.opened('pty-1', SESSION, '\u001b]133;D;0\u0007dsh> ', 1)
     cleanup()
     render(<TerminalTrigger {...all} />)
     fireEvent.click(screen.getByRole('button', { name: zh.close }))
@@ -99,7 +136,7 @@ describe('TerminalTrigger', () => {
     cleanup()
 
     const failed = storeProps()
-    failed.instance.actions.opened('pty-1', SESSION, 'dsh> ')
+    failed.instance.actions.opened('pty-1', SESSION, '\u001b]133;D;0\u0007dsh> ', 1)
     const closeTerminal = vi.fn()
       .mockRejectedValueOnce(new Error('close error'))
       .mockRejectedValueOnce('close failed')
@@ -122,114 +159,171 @@ describe('TerminalTrigger', () => {
 })
 
 describe('TerminalOverlay', () => {
-  it('polls output, submits raw lines, interrupts, and closes the PTY', async () => {
+  it('mounts Ghostty, polls raw chunks, forwards input and resize, interrupts, and closes', async () => {
     vi.useFakeTimers()
     const { instance, props } = storeProps()
-    instance.actions.opened('pty-1', SESSION, 'dsh> ')
+    instance.actions.opened('pty-1', SESSION, '\u001b]133;D;0\u0007dsh> ', 1)
     const injected = baseInjected()
     const all = { ...props, ...sessionProps(SESSION), ...injected, t }
     render(<TerminalOverlay {...all} />)
 
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    const terminal = ghostty.Terminal.instances.at(-1)!
+    expect(terminal.writes).toContain('\u001b]133;D;0\u0007dsh> ')
+    expect(injected.readTerminal).toHaveBeenCalledWith(SESSION, 'pty-1', 1)
+    act(() => { vi.advanceTimersByTime(250) })
     await act(async () => { await Promise.resolve() })
-    expect(injected.refreshTerminal).toHaveBeenCalledWith(SESSION, 'pty-1')
-    act(() => { vi.advanceTimersByTime(500) })
-    expect(injected.refreshTerminal).toHaveBeenCalledTimes(2)
+    expect(injected.readTerminal).toHaveBeenCalledTimes(2)
 
-    const input = screen.getByRole('textbox', { name: zh.input })
-    fireEvent.submit(input.closest('form')!)
-    fireEvent.change(input, { target: { value: 'pwd' } })
-    fireEvent.submit(input.closest('form')!)
-    expect(injected.writeTerminal).toHaveBeenCalledWith(SESSION, 'pty-1', 'pwd\r')
-
+    terminal.emitData('pwd')
+    terminal.emitResize(100, 30)
     fireEvent.click(screen.getByRole('button', { name: zh.interrupt }))
+    expect(injected.writeTerminal).toHaveBeenCalledWith(SESSION, 'pty-1', 'pwd')
     expect(injected.writeTerminal).toHaveBeenCalledWith(SESSION, 'pty-1', '\u0003')
-    await act(async () => { await Promise.resolve() })
+    expect(injected.resizeTerminal).toHaveBeenCalledWith(SESSION, 'pty-1', 100, 30)
 
     fireEvent.click(screen.getByRole('button', { name: zh.close }))
     expect(injected.closeTerminal).toHaveBeenCalledWith(SESSION, 'pty-1')
+    vi.useRealTimers()
   })
 
-  it('reports a polling failure from the host', async () => {
+  it('resets the emulator when the raw reader reports a retained gap', async () => {
     const { instance, props } = storeProps()
-    instance.actions.opened('pty-1', SESSION, 'dsh> ')
+    instance.actions.opened('pty-1', SESSION, 'initial', 1)
+    const readTerminal = vi.fn(async () => ({ chunks: ['recovered'], cursor: 4, truncated: true }))
+    render(<TerminalOverlay {...props} {...sessionProps(SESSION)} {...baseInjected()} readTerminal={readTerminal} t={t} />)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    const terminal = ghostty.Terminal.instances.at(-1)!
+    expect(terminal.reset).toHaveBeenCalled()
+    expect(terminal.writes).toContain('recovered')
+    expect(readTerminal).toHaveBeenCalledWith(SESSION, 'pty-1', 1)
+  })
+
+  it('reports raw polling failures from the host', async () => {
+    const { instance, props } = storeProps()
+    instance.actions.opened('pty-1', SESSION, 'initial', 1)
     const injected = {
       ...baseInjected(),
-      refreshTerminal: vi.fn(async () => { throw 'poll failed' }),
+      readTerminal: vi.fn(async () => { throw 'poll failed' }),
     }
     render(<TerminalOverlay {...props} {...sessionProps(SESSION)} {...injected} t={t} />)
-    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(instance.getSnapshot().error).toBe('poll failed')
   })
 
   it('formats Error polling failures', async () => {
     const { instance, props } = storeProps()
-    instance.actions.opened('pty-1', SESSION, 'dsh> ')
+    instance.actions.opened('pty-1', SESSION, 'initial', 1)
     const injected = {
       ...baseInjected(),
-      refreshTerminal: vi.fn(async () => { throw new Error('poll error') }),
+      readTerminal: vi.fn(async () => { throw new Error('poll error') }),
     }
     render(<TerminalOverlay {...props} {...sessionProps(SESSION)} {...injected} t={t} />)
-    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(instance.getSnapshot().error).toBe('poll error')
   })
 
-  it('reports write and close failures', async () => {
+  it('reports input, resize, and close failures', async () => {
     const { instance, props } = storeProps()
-    instance.actions.opened('pty-1', SESSION, 'dsh> ')
+    instance.actions.opened('pty-1', SESSION, 'initial', 1)
     const injected = {
       ...baseInjected(),
-      writeTerminal: vi.fn()
-        .mockRejectedValueOnce(new Error('write failed'))
-        .mockRejectedValueOnce('write raw failure'),
-      closeTerminal: vi.fn()
-        .mockRejectedValueOnce(new Error('close failed'))
-        .mockRejectedValueOnce('close raw failure'),
+      writeTerminal: vi.fn().mockRejectedValueOnce(new Error('write failed')).mockRejectedValueOnce('write raw failure'),
+      resizeTerminal: vi.fn().mockRejectedValueOnce(new Error('resize failed')).mockRejectedValueOnce('resize raw failure'),
+      closeTerminal: vi.fn().mockRejectedValueOnce(new Error('close failed')).mockRejectedValueOnce('close raw failure'),
     }
     render(<TerminalOverlay {...props} {...sessionProps(SESSION)} {...injected} t={t} />)
-    const input = screen.getByRole('textbox', { name: zh.input })
-    fireEvent.change(input, { target: { value: 'false' } })
-    fireEvent.submit(input.closest('form')!)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    const terminal = ghostty.Terminal.instances.at(-1)!
+    terminal.emitData('first')
     await act(async () => { await Promise.resolve() })
     expect(instance.getSnapshot().error).toBe('write failed')
+    terminal.emitResize(80, 24)
+    await act(async () => { await Promise.resolve() })
+    expect(instance.getSnapshot().error).toBe('resize failed')
     fireEvent.click(screen.getByRole('button', { name: zh.close }))
     await act(async () => { await Promise.resolve() })
     expect(instance.getSnapshot().error).toBe('close failed')
 
-    cleanup()
-    const rawWrite = storeProps()
-    rawWrite.instance.actions.opened('pty-1', SESSION, 'dsh> ')
-    render(<TerminalOverlay {...rawWrite.props} {...sessionProps(SESSION)} {...injected} t={t} />)
-    const rawInput = screen.getByRole('textbox', { name: zh.input })
-    fireEvent.change(rawInput, { target: { value: 'raw' } })
-    fireEvent.submit(rawInput.closest('form')!)
+    terminal.emitData('second')
     await act(async () => { await Promise.resolve() })
-    expect(rawWrite.instance.getSnapshot().error).toBe('write raw failure')
-
-    cleanup()
-    const rawClose = storeProps()
-    rawClose.instance.actions.opened('pty-1', SESSION, 'dsh> ')
-    render(<TerminalOverlay {...rawClose.props} {...sessionProps(SESSION)} {...injected} t={t} />)
+    expect(instance.getSnapshot().error).toBe('write raw failure')
+    terminal.emitResize(81, 25)
+    await act(async () => { await Promise.resolve() })
+    expect(instance.getSnapshot().error).toBe('resize raw failure')
     fireEvent.click(screen.getByRole('button', { name: zh.close }))
     await act(async () => { await Promise.resolve() })
-    expect(rawClose.instance.getSnapshot().error).toBe('close raw failure')
+    expect(instance.getSnapshot().error).toBe('close raw failure')
   })
 
-  it('does not publish a refresh failure after unmount', async () => {
+  it('does not publish a late polling failure after unmount', async () => {
     const { instance, props } = storeProps()
-    instance.actions.opened('pty-1', SESSION, 'dsh> ')
-    let rejectRefresh!: (reason: unknown) => void
+    instance.actions.opened('pty-1', SESSION, 'initial', 1)
+    let rejectRead!: (reason: unknown) => void
     const injected = {
       ...baseInjected(),
-      refreshTerminal: vi.fn(() => new Promise<void>((_resolve, reject) => { rejectRefresh = reject })),
+      readTerminal: vi.fn(() => new Promise<never>((_resolve, reject) => { rejectRead = reject })),
     }
     render(<TerminalOverlay {...props} {...sessionProps(SESSION)} {...injected} t={t} />)
+    await act(async () => { await Promise.resolve() })
     cleanup()
-    rejectRefresh(new Error('late poll failure'))
+    rejectRead(new Error('late poll failure'))
     await act(async () => { await Promise.resolve() })
     expect(instance.getSnapshot().error).toBeUndefined()
   })
 
-  it('renders opening and hidden states without sending input', () => {
+  it('ignores raw output that settles after unmount', async () => {
+    const { instance, props } = storeProps()
+    instance.actions.opened('pty-1', SESSION, 'initial', 1)
+    type RawRead = { chunks: string[]; cursor: number; truncated: boolean }
+    let resolveRead!: (value: RawRead) => void
+    const injected = {
+      ...baseInjected(),
+      readTerminal: vi.fn(() => new Promise<RawRead>((resolve) => { resolveRead = resolve })),
+    }
+    render(<TerminalOverlay {...props} {...sessionProps(SESSION)} {...injected} t={t} />)
+    await act(async () => { await Promise.resolve() })
+    cleanup()
+    resolveRead({ chunks: ['late'], cursor: 2, truncated: false })
+    await act(async () => { await Promise.resolve() })
+    expect(instance.getSnapshot().error).toBeUndefined()
+  })
+
+  it('does not initialize Ghostty after the overlay unmounts', async () => {
+    let resolveInit!: () => void
+    ghostty.init.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveInit = resolve }))
+    const pending = storeProps()
+    pending.instance.actions.opened('pty-1', SESSION, 'initial', 1)
+    render(<TerminalOverlay {...pending.props} {...sessionProps(SESSION)} {...baseInjected()} t={t} />)
+    cleanup()
+    resolveInit()
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(ghostty.Terminal.instances).toHaveLength(0)
+  })
+
+  it('reports emulator initialization and interrupt failures', async () => {
+    ghostty.init.mockRejectedValueOnce('init failed')
+    const failedInit = storeProps()
+    failedInit.instance.actions.opened('pty-1', SESSION, 'initial', 1)
+    render(<TerminalOverlay {...failedInit.props} {...sessionProps(SESSION)} {...baseInjected()} t={t} />)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(failedInit.instance.getSnapshot().error).toBe('init failed')
+    cleanup()
+
+    const failedInterrupt = storeProps()
+    failedInterrupt.instance.actions.opened('pty-1', SESSION, 'initial', 1)
+    const injected = { ...baseInjected(), writeTerminal: vi.fn(async () => { throw new Error('interrupt failed') }) }
+    render(<TerminalOverlay {...failedInterrupt.props} {...sessionProps(SESSION)} {...injected} t={t} />)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    const terminal = ghostty.Terminal.instances.at(-1)!
+    fireEvent.click(screen.getByRole('button', { name: zh.interrupt }))
+    await act(async () => { await Promise.resolve() })
+    expect(failedInterrupt.instance.getSnapshot().error).toBe('interrupt failed')
+    terminal.emitData('input')
+    await act(async () => { await Promise.resolve() })
+  })
+
+  it('renders opening, hidden, and missing-session states without sending input', () => {
     const initialHidden = storeProps()
     render(<TerminalOverlay {...initialHidden.props} {...sessionProps(SESSION)} {...baseInjected()} t={t} />)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -242,7 +336,7 @@ describe('TerminalOverlay', () => {
     cleanup()
 
     const hidden = storeProps()
-    hidden.instance.store.set({ visible: true, status: 'open', sessionId: SESSION, output: '' })
+    hidden.instance.store.set({ visible: true, status: 'open', sessionId: SESSION, initialOutput: '', outputCursor: 0 })
     const injected = baseInjected()
     render(<TerminalOverlay {...hidden.props} {...sessionProps(SESSION)} {...injected} t={t} />)
     fireEvent.click(screen.getByRole('button', { name: zh.interrupt }))

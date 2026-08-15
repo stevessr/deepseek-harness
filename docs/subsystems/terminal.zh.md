@@ -49,12 +49,46 @@ interface TerminalBackendSession {
   write(data: string): Promise<void>
   /** Read one bounded page from retained scrollback. */
   read(request: TerminalReadRequest): TerminalReadResult
+  /** Read raw output after one independent cursor. */
+  readOutput(request: TerminalOutputReadRequest): TerminalOutputReadResult
+  /** Set the PTY viewport dimensions. */
+  resize(size: TerminalSize): Promise<void>
   /** Signal the verified foreground process group. */
   signal(signal: TerminalSignal): Promise<TerminalSignalResult>
   /** Observe top-level process status. */
   status(): TerminalSessionStatus
   /** Idempotently close the captured owned process tree and await quiescence. */
   close(reason: string): Promise<void>
+}
+```
+
+```ts type-equiv
+/** Cursor for one independent raw-output reader. */
+interface TerminalOutputReadRequest {
+  /** Next output chunk sequence to return; zero starts at the oldest retained chunk. */
+  cursor?: number
+}
+```
+
+```ts type-equiv
+/** Incremental raw PTY output returned to one independent reader. */
+interface TerminalOutputReadResult {
+  /** Raw terminal data in provider delivery order. */
+  chunks: string[]
+  /** Cursor to send with the next read. */
+  cursor: number
+  /** Whether output before the returned cursor was dropped by the retained bound. */
+  truncated: boolean
+}
+```
+
+```ts type-equiv
+/** Terminal viewport dimensions. */
+interface TerminalSize {
+  /** Positive terminal column count. */
+  cols: number
+  /** Positive terminal row count. */
+  rows: number
 }
 ```
 
@@ -164,6 +198,24 @@ async write(owner: Agent, id: TerminalSessionId, data: string): Promise<void>
 read(owner: Agent, id: TerminalSessionId, request: TerminalReadRequest = {}): TerminalReadResult
 
 /**
+ * Read raw PTY output after an independent cursor.
+ * @param owner - exact session owner.
+ * @param id - target PTY identity.
+ * @param request - optional cursor from the previous output read.
+ * @returns raw output chunks and the next cursor.
+ */
+readOutput(owner: Agent, id: TerminalSessionId, request: TerminalOutputReadRequest = {}): TerminalOutputReadResult
+
+/**
+ * Set the viewport dimensions of an owned PTY.
+ * @param owner - exact session owner.
+ * @param id - target PTY identity.
+ * @param size - positive terminal columns and rows.
+ * @returns completion of the backend resize.
+ */
+resize(owner: Agent, id: TerminalSessionId, size: TerminalSize): Promise<void>
+
+/**
  * Deliver an allowed signal through an owned backend session.
  * @param owner - exact session owner.
  * @param id - target PTY identity.
@@ -191,5 +243,5 @@ list(owner: Agent): TerminalSessionSnapshot[]
 
 Types: [Agent](core.md)
 
-Source: [`packages/terminal/terminal/src/index.ts:105`](../../packages/terminal/terminal/src/index.ts)
+Source: [`packages/terminal/terminal/src/index.ts:111`](../../packages/terminal/terminal/src/index.ts)
 <!-- END GENERATED cordis-surface -->

@@ -12,7 +12,8 @@ export const zh = {
   opening: '正在启动…',
   ready: '就绪',
   error: '连接失败',
-  input: '输入 shell 命令',
+  input: '终端输入',
+  hint: '支持完整终端控制序列',
   interrupt: '中断当前命令',
 } as const
 
@@ -25,7 +26,8 @@ export const en: Record<TerminalKey, string> = {
   opening: 'Starting…',
   ready: 'Ready',
   error: 'Connection failed',
-  input: 'Enter a shell command',
+  input: 'Terminal input',
+  hint: 'Full terminal control sequences supported',
   interrupt: 'Interrupt the current command',
 }
 

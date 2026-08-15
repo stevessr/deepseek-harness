@@ -15,13 +15,14 @@ function error(message: string) {
 }
 
 describe('terminal UI controller', () => {
-  it('opens, refreshes, writes, and closes through the generic RPC', async () => {
+  it('opens, reads raw output, writes, resizes, and closes through generic RPC', async () => {
     const store = createTerminalStore().create()
     const call = vi.fn(async (_channel: string, endpoint: string, _payload: unknown, _signal?: AbortSignal) => {
       switch (endpoint) {
-        case 'open': return result({ terminalId: TERMINAL, type: 'shell', status: { kind: 'running' }, motd: 'dsh> ' })
-        case 'read': return result({ text: 'output', totalLines: 1, lineBegin: 0, lineEnd: 1, truncated: false })
+        case 'open': return result({ terminalId: TERMINAL, type: 'shell', status: { kind: 'running' }, motd: 'dsh> ', initialOutput: 'initial', outputCursor: 1, outputTruncated: false })
+        case 'readOutput': return result({ chunks: ['output'], cursor: 2, truncated: false })
         case 'write': return result({ written: true })
+        case 'resize': return result({ resized: true })
         case 'close': return result({ closed: true })
         default: return error('unknown endpoint')
       }
@@ -32,12 +33,15 @@ describe('terminal UI controller', () => {
     controller.openTerminal(SESSION)
     await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('open') })
     expect(store.getSnapshot().terminalId).toBe(TERMINAL)
-    await controller.refreshTerminal(SESSION, TERMINAL)
-    expect(store.getSnapshot().output).toBe('output')
+    const output = await controller.readTerminal(SESSION, TERMINAL, 1)
+    expect(output.chunks).toEqual(['output'])
+    expect(store.getSnapshot().outputCursor).toBe(2)
     await controller.writeTerminal(SESSION, TERMINAL, 'pwd\r')
+    await controller.resizeTerminal(SESSION, TERMINAL, 100, 30)
     await controller.closeTerminal(SESSION, TERMINAL)
     expect(store.getSnapshot().status).toBe('closed')
     expect(call).toHaveBeenCalledWith('/terminal', 'write', { sessionId: SESSION, terminalId: TERMINAL, data: 'pwd\r' })
+    expect(call).toHaveBeenCalledWith('/terminal', 'resize', { sessionId: SESSION, terminalId: TERMINAL, cols: 100, rows: 30 })
   })
 
   it('cancels an in-flight open before a terminal id exists', async () => {
@@ -58,7 +62,7 @@ describe('terminal UI controller', () => {
     await controller.closeTerminal(SESSION)
     expect(openSignal?.aborted).toBe(true)
     expect(store.getSnapshot().status).toBe('closed')
-    resolveOpen(result({ terminalId: TERMINAL, type: 'shell', status: { kind: 'running' }, motd: '' }))
+    resolveOpen(result({ terminalId: TERMINAL, type: 'shell', status: { kind: 'running' }, motd: '', initialOutput: '', outputCursor: 0, outputTruncated: false }))
     await Promise.resolve()
     expect(store.getSnapshot().status).toBe('closed')
   })

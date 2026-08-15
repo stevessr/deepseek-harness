@@ -52,6 +52,7 @@ class StubSession implements TerminalBackendSession {
   pid?: number
   readonly writes: string[] = []
   readonly signals: TerminalSignal[] = []
+  readonly resizes: Array<[number, number]> = []
   statusValue: TerminalSessionStatus = { kind: 'running' }
   writeError: unknown
 
@@ -79,6 +80,15 @@ class StubSession implements TerminalBackendSession {
 
   read() {
     return { text: this.writes.join(''), totalLines: this.writes.length, lineBegin: 0, lineEnd: this.writes.length, truncated: false }
+  }
+
+  readOutput() {
+    return { chunks: [], cursor: 0, truncated: false }
+  }
+
+  resize(size: { cols: number; rows: number }): Promise<void> {
+    this.resizes.push([size.cols, size.rows])
+    return Promise.resolve()
   }
 
   async signal(signal: TerminalSignal) {
@@ -150,6 +160,10 @@ describe('terminal-web loopback bridge', () => {
     const write = await handler('write', { sessionId, terminalId, data: 'echo hi\r' }, new AbortController().signal)
     expect(write).toEqual({ ok: true, value: { written: true } })
     expect(session.writes).toEqual(['echo hi\r'])
+    expect(await handler('resize', { sessionId, terminalId, cols: 100, rows: 30 }, new AbortController().signal)).toEqual({ ok: true, value: { resized: true } })
+    expect(session.resizes).toEqual([[100, 30]])
+    expect(await handler('readOutput', { sessionId, terminalId, cursor: 0 }, new AbortController().signal)).toMatchObject({ ok: true, value: { chunks: [], cursor: 0, truncated: false } })
+    expect(await handler('readOutput', { sessionId, terminalId }, new AbortController().signal)).toMatchObject({ ok: true, value: { chunks: [], cursor: 0, truncated: false } })
     expect(await handler('read', { sessionId, terminalId, offset: 0, count: 10 }, new AbortController().signal)).toMatchObject({ ok: true, value: { text: 'echo hi\r' } })
     expect(await handler('read', { sessionId, terminalId }, new AbortController().signal)).toMatchObject({ ok: true, value: { text: 'echo hi\r' } })
     expect(await handler('signal', { sessionId, terminalId, signal: 'SIGINT' }, new AbortController().signal)).toMatchObject({ ok: true, value: { delivered: true } })
@@ -166,6 +180,8 @@ describe('terminal-web loopback bridge', () => {
     const payload = { sessionId: agent.id, terminalId: 'missing', data: 'x' }
     expect((await handler('open', { sessionId: agent.id }, signal)).ok).toBe(false)
     expect((await handler('write', payload, signal)).ok).toBe(false)
+    expect((await handler('resize', { sessionId: agent.id, terminalId: 'missing', cols: 80, rows: 24 }, signal)).ok).toBe(false)
+    expect((await handler('readOutput', { sessionId: agent.id, terminalId: 'missing' }, signal)).ok).toBe(false)
     expect((await handler('read', { sessionId: agent.id, terminalId: 'missing' }, signal)).ok).toBe(false)
     expect((await handler('signal', { sessionId: agent.id, terminalId: 'missing', signal: 'SIGINT' }, signal)).ok).toBe(false)
     expect((await handler('close', { sessionId: agent.id, terminalId: 'missing' }, signal)).ok).toBe(false)
@@ -181,11 +197,15 @@ describe('terminal-web loopback bridge', () => {
     const open = await handler('open', { sessionId: agent.id }, signal)
     const terminalId = (open as { ok: true; value: { terminalId: WebTerminalId } }).value.terminalId
     expect((await handler('write', { sessionId: agent.id, terminalId }, signal)).ok).toBe(false)
+    expect((await handler('readOutput', { sessionId: agent.id, terminalId, cursor: -1 }, signal)).ok).toBe(false)
+    expect((await handler('resize', { sessionId: agent.id, terminalId, cols: 0, rows: 24 }, signal)).ok).toBe(false)
     expect((await handler('read', { sessionId: agent.id }, signal)).ok).toBe(false)
     expect((await handler('signal', { sessionId: agent.id, terminalId, signal: 'BAD' }, signal)).ok).toBe(false)
     expect((await handler('close', { sessionId: agent.id }, signal)).ok).toBe(false)
     expect((await handler('list', {}, signal)).ok).toBe(false)
     expect((await handler('write', { sessionId: 'missing', terminalId, data: 'x' }, signal)).ok).toBe(false)
+    expect((await handler('resize', { sessionId: 'missing', terminalId, cols: 80, rows: 24 }, signal)).ok).toBe(false)
+    expect((await handler('readOutput', { sessionId: 'missing', terminalId }, signal)).ok).toBe(false)
     expect((await handler('read', { sessionId: 'missing', terminalId }, signal)).ok).toBe(false)
     expect((await handler('signal', { sessionId: 'missing', terminalId, signal: 'SIGINT' }, signal)).ok).toBe(false)
     expect((await handler('close', { sessionId: 'missing', terminalId }, signal)).ok).toBe(false)

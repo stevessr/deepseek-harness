@@ -4,7 +4,7 @@
 
 这是浏览器交互式 PTY 的 loopback-only 桥接插件。它通过 `ctx.connection` 提供小型 JSON RPC 通道，并把所有权留在 `@deepseek-ai/dsh-terminal`：每个请求都携带一个存活 Agent session，打开、读取、写入、发送信号和关闭操作均由终端注册表执行精确 owner 校验。
 
-浏览器界面是面向行的终端并轮询有界 scrollback。它不会向受信任的局域网 authority 暴露主机 shell，不持久化 PTY 数据，也不宣称支持全屏终端模拟。
+浏览器界面把保留的 PTY 原始数据写入 Ghostty Web 终端，转发键盘数据和视口变化，同时保留清理后 scrollback 路径供其他消费方使用。它不会向受信任的局域网 authority 暴露主机 shell，也不持久化 PTY 数据。
 
 ## Model Experience
 
@@ -25,5 +25,6 @@
 ## Known Limitations and Deferred Work
 
 - 桥接仅允许 loopback，并且当前 session 的 Agent preset 必须挂载 PTY backend。
-- 第一版浏览器界面使用有界 scrollback 轮询，而不是双向字节流和完整终端模拟器。
+- 原始输出使用有界 cursor 轮询，而不是双向字节流；cursor 出现缺口时，浏览器模拟器会重置视图，并只重放仍保留的输出。
+- 视口 resize 委托给选中的 PTY provider；provider 没有 resize 原语时可能失败。
 - PTY 状态只存在于进程内，主机退出后会丢失。

@@ -23,7 +23,29 @@ export interface WebTerminalView {
 
 /** Initial terminal creation result. */
 export interface WebTerminalOpenView extends WebTerminalView {
+  /** Sanitized startup text retained for line-oriented consumers. */
   motd: string
+  /** Raw startup bytes for the browser terminal emulator. */
+  initialOutput: string
+  /** Cursor after the returned startup output. */
+  outputCursor: number
+  /** Whether the startup output was clipped by the raw-output bound. */
+  outputTruncated: boolean
+}
+
+/** Incremental raw PTY output for one browser cursor. */
+export interface WebTerminalReadOutputView {
+  /** Raw output chunks in PTY delivery order. */
+  chunks: string[]
+  /** Cursor to send with the next read. */
+  cursor: number
+  /** Whether output before the returned chunks was dropped. */
+  truncated: boolean
+}
+
+/** Acknowledgement of one browser-requested viewport resize. */
+export interface WebTerminalResizeView {
+  resized: true
 }
 
 /** Bounded retained output page. */
@@ -58,6 +80,21 @@ export const terminalReadRequestSchema = z.object({
   count: z.number().int().positive().max(10_000).optional(),
 })
 
+/** Validate one raw-output cursor request at the host wire boundary. */
+export const terminalReadOutputRequestSchema = z.object({
+  sessionId: z.string().min(1),
+  terminalId: z.string().min(1),
+  cursor: z.number().int().nonnegative().optional(),
+})
+
+/** Validate one PTY viewport resize at the host wire boundary. */
+export const terminalResizeRequestSchema = z.object({
+  sessionId: z.string().min(1),
+  terminalId: z.string().min(1),
+  cols: z.number().int().min(1).max(1_000),
+  rows: z.number().int().min(1).max(1_000),
+})
+
 /** Validate one allowed-process-signal request at the host wire boundary. */
 export const terminalSignalRequestSchema = z.object({
   sessionId: z.string().min(1),
@@ -90,7 +127,18 @@ const terminalViewSchema = z.object({
 })
 
 /** Validate the open response at the browser wire boundary. */
-export const terminalOpenValueSchema = terminalViewSchema.extend({ motd: z.string() })
+export const terminalOpenValueSchema = terminalViewSchema.extend({
+  motd: z.string(),
+  initialOutput: z.string(),
+  outputCursor: z.number().int().nonnegative(),
+  outputTruncated: z.boolean(),
+})
+/** Validate one raw output response at the browser wire boundary. */
+export const terminalReadOutputValueSchema = z.object({
+  chunks: z.array(z.string()),
+  cursor: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+})
 /** Validate one read response at the browser wire boundary. */
 export const terminalReadValueSchema = z.object({
   text: z.string(),
@@ -101,6 +149,8 @@ export const terminalReadValueSchema = z.object({
 })
 /** Validate the write acknowledgement at the browser wire boundary. */
 export const terminalWriteValueSchema = z.object({ written: z.literal(true) })
+/** Validate the resize acknowledgement at the browser wire boundary. */
+export const terminalResizeValueSchema = z.object({ resized: z.literal(true) })
 /** Validate the close acknowledgement at the browser wire boundary. */
 export const terminalCloseValueSchema = z.object({ closed: z.boolean() })
 /** Validate the list response at the browser wire boundary. */

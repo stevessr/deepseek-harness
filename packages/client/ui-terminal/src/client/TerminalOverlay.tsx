@@ -1,41 +1,116 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { FitAddon, init, Terminal } from 'ghostty-web'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { IconCloseOutline16, IconStopFill16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './Terminal.module.css'
 import type { TerminalOverlayProps } from './props.ts'
 
-/** Frame-wide line-oriented terminal overlay. */
+const OUTPUT_POLL_INTERVAL_MS = 250
+
+function messageOf(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason)
+}
+
+/** Frame-wide full-screen terminal overlay backed by the owner-scoped PTY. */
 export function TerminalOverlay(props: TerminalOverlayProps): ReactNode {
   const visible = props.useStore(state => state.visible)
   const status = props.useStore(state => state.status)
   const sessionId = props.useStore(state => state.sessionId)
   const terminalId = props.useStore(state => state.terminalId)
-  const output = props.useStore(state => state.output)
+  const initialOutput = props.useStore(state => state.initialOutput)
+  const outputCursor = props.useStore(state => state.outputCursor)
   const error = props.useStore(state => state.error)
-  const [draft, setDraft] = useState('')
-  const outputRef = useRef<HTMLPreElement>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
+  const terminalRef = useRef<Terminal | undefined>(undefined)
+  const cursorRef = useRef(outputCursor)
+  const initialOutputRef = useRef(initialOutput)
 
-  const refreshTerminal = props.refreshTerminal
-  const setError = props.actions.setError
   useEffect(() => {
-    if (status !== 'open' || sessionId === undefined || terminalId === undefined) return
+    cursorRef.current = outputCursor
+  }, [outputCursor])
+
+  useEffect(() => {
+    initialOutputRef.current = initialOutput
+  }, [initialOutput])
+
+  useEffect(() => {
+    if (!visible || status !== 'open' || sessionId === undefined || terminalId === undefined) return
+    const host = hostRef.current as HTMLDivElement
     let disposed = false
-    const refresh = (): void => {
-      void refreshTerminal(sessionId, terminalId).catch((reason: unknown) => {
-        if (!disposed) setError(reason instanceof Error ? reason.message : String(reason))
-      })
+    let pollTimer: ReturnType<typeof setInterval> | undefined
+    let terminal: Terminal | undefined
+    let fit: FitAddon | undefined
+    let dataSubscription: { dispose(): void } | undefined
+    let resizeSubscription: { dispose(): void } | undefined
+
+    const setError = props.actions.setError
+    const readTerminal = props.readTerminal
+    const writeTerminal = props.writeTerminal
+    const resizeTerminal = props.resizeTerminal
+    const currentSessionId = sessionId
+    const currentTerminalId = terminalId
+
+    const report = (reason: unknown): void => {
+      if (!disposed) setError(messageOf(reason))
     }
-    refresh()
-    const timer = setInterval(refresh, 500)
+
+    const poll = async (activeTerminal: Terminal): Promise<void> => {
+      try {
+        const value = await readTerminal(currentSessionId, currentTerminalId, cursorRef.current)
+        if (disposed) return
+        if (value.truncated) activeTerminal.reset()
+        for (const chunk of value.chunks) activeTerminal.write(chunk)
+        cursorRef.current = value.cursor
+      } catch (reason: unknown) {
+        report(reason)
+      }
+    }
+
+    const setup = async (): Promise<void> => {
+      try {
+        await init()
+        if (disposed) return
+        terminal = new Terminal({
+          fontFamily: 'var(--dsw-font-family-mono)',
+          fontSize: 12,
+          cursorBlink: true,
+          theme: {
+            background: 'transparent',
+            foreground: 'var(--dsw-alias-label-primary)',
+          },
+        })
+        const activeTerminal = terminal
+        activeTerminal.open(host)
+        fit = new FitAddon()
+        activeTerminal.loadAddon(fit)
+        fit.fit()
+        activeTerminal.write(initialOutputRef.current)
+        terminalRef.current = activeTerminal
+        dataSubscription = activeTerminal.onData((data) => {
+          void writeTerminal(currentSessionId, currentTerminalId, data).catch(report)
+        })
+        resizeSubscription = activeTerminal.onResize(({ cols, rows }) => {
+          void resizeTerminal(currentSessionId, currentTerminalId, cols, rows).catch(report)
+        })
+        pollTimer = setInterval(() => { void poll(activeTerminal) }, OUTPUT_POLL_INTERVAL_MS)
+        await poll(activeTerminal)
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- Unmount can race terminal initialization.
+        if (!disposed) activeTerminal.focus()
+      } catch (reason: unknown) {
+        report(reason)
+      }
+    }
+
+    void setup()
     return () => {
       disposed = true
-      clearInterval(timer)
+      if (pollTimer !== undefined) clearInterval(pollTimer)
+      dataSubscription?.dispose()
+      resizeSubscription?.dispose()
+      fit?.dispose()
+      terminal?.dispose()
+      terminalRef.current = undefined
     }
-  }, [refreshTerminal, sessionId, setError, status, terminalId])
-
-  useLayoutEffect(() => {
-    const element = outputRef.current
-    if (element !== null) element.scrollTop = element.scrollHeight
-  }, [output])
+  }, [props.actions, props.readTerminal, props.resizeTerminal, props.writeTerminal, sessionId, status, terminalId, visible])
 
   if (!visible) return null
 
@@ -45,23 +120,16 @@ export function TerminalOverlay(props: TerminalOverlayProps): ReactNode {
       return
     }
     void props.closeTerminal(sessionId, terminalId).catch((reason: unknown) => {
-      props.actions.setError(reason instanceof Error ? reason.message : String(reason))
+      props.actions.setError(messageOf(reason))
     })
   }
 
-  const send = (data: string): void => {
-    if (sessionId === undefined || terminalId === undefined || data.length === 0) return
-    void props.writeTerminal(sessionId, terminalId, data).then(
-      () => { void props.refreshTerminal(sessionId, terminalId) },
-      (reason: unknown) => { props.actions.setError(reason instanceof Error ? reason.message : String(reason)) },
-    )
-  }
-
-  const submit = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault()
-    if (draft.length === 0) return
-    send(`${draft}\r`)
-    setDraft('')
+  const interrupt = (): void => {
+    if (sessionId === undefined || terminalId === undefined || status !== 'open') return
+    void props.writeTerminal(sessionId, terminalId, '\u0003').catch((reason: unknown) => {
+      props.actions.setError(messageOf(reason))
+    })
+    terminalRef.current?.focus()
   }
 
   return (
@@ -73,22 +141,14 @@ export function TerminalOverlay(props: TerminalOverlayProps): ReactNode {
           <IconCloseOutline16 size={16} />
         </button>
       </header>
-      <pre ref={outputRef} className={css.output} aria-live="polite">{error === undefined ? output : `${output}\n${error}`}</pre>
-      <form className={css.inputRow} onSubmit={submit}>
-        <span className={css.prompt} aria-hidden="true">$</span>
-        <input
-          className={css.input}
-          value={draft}
-          onChange={(event) => { setDraft(event.target.value) }}
-          disabled={status !== 'open'}
-          aria-label={props.t('input')}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <button type="button" className={css.controlButton} onClick={() => { send('\u0003') }} disabled={status !== 'open'} title={props.t('interrupt')} aria-label={props.t('interrupt')}>
+      <div ref={hostRef} className={css.terminal} role="application" aria-label={props.t('input')} />
+      {error !== undefined && <p className={css.error} role="alert">{error}</p>}
+      <footer className={css.controls}>
+        <span className={css.hint}>{props.t('hint')}</span>
+        <button type="button" className={css.controlButton} onClick={interrupt} disabled={status !== 'open'} title={props.t('interrupt')} aria-label={props.t('interrupt')}>
           <IconStopFill16 size={14} />
         </button>
-      </form>
+      </footer>
     </section>
   )
 }

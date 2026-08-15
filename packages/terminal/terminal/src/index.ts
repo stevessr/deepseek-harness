@@ -10,6 +10,8 @@ import { TerminalBackendCleanupError } from './types.ts'
 import type {
   TerminalBackend,
   TerminalBackendSession,
+  TerminalOutputReadRequest,
+  TerminalOutputReadResult,
   TerminalReadRequest,
   TerminalReadResult,
   TerminalSendOperation,
@@ -18,6 +20,7 @@ import type {
   TerminalSessionSnapshot,
   TerminalSignal,
   TerminalSignalResult,
+  TerminalSize,
   TerminalSpawnRequest,
   TerminalSpawnResult,
 } from './types.ts'
@@ -26,6 +29,8 @@ export type {
   TerminalBackend,
   TerminalBackendSession,
   TerminalBackendSpawnSpec,
+  TerminalOutputReadRequest,
+  TerminalOutputReadResult,
   TerminalReadRequest,
   TerminalReadResult,
   TerminalSendOperation,
@@ -36,6 +41,7 @@ export type {
   TerminalSessionStatus,
   TerminalSignal,
   TerminalSignalResult,
+  TerminalSize,
   TerminalSpawnRequest,
   TerminalSpawnResult,
   TerminalWaitReason,
@@ -276,6 +282,33 @@ export class TerminalSessionService extends Service {
    */
   read(owner: Agent, id: TerminalSessionId, request: TerminalReadRequest = {}): TerminalReadResult {
     return this.expectOwned(owner, id).session.read(request)
+  }
+
+  /**
+   * Read raw PTY output after an independent cursor.
+   * @param owner - exact session owner.
+   * @param id - target PTY identity.
+   * @param request - optional cursor from the previous output read.
+   * @returns raw output chunks and the next cursor.
+   */
+  readOutput(owner: Agent, id: TerminalSessionId, request: TerminalOutputReadRequest = {}): TerminalOutputReadResult {
+    return this.expectOwned(owner, id).session.readOutput(request)
+  }
+
+  /**
+   * Set the viewport dimensions of an owned PTY.
+   * @param owner - exact session owner.
+   * @param id - target PTY identity.
+   * @param size - positive terminal columns and rows.
+   * @returns completion of the backend resize.
+   */
+  resize(owner: Agent, id: TerminalSessionId, size: TerminalSize): Promise<void> {
+    if (!Number.isSafeInteger(size.cols) || size.cols <= 0) throw new Error('PTY resize columns must be a positive safe integer')
+    if (!Number.isSafeInteger(size.rows) || size.rows <= 0) throw new Error('PTY resize rows must be a positive safe integer')
+    const record = this.expectOwned(owner, id)
+    if (record.closing !== undefined) throw new Error(`PTY session ${id} is closing`)
+    if (record.active !== undefined) throw new TerminalError(`PTY session ${id} already has an active send`, 'SEND_ACTIVE')
+    return record.session.resize(size)
   }
 
   /**

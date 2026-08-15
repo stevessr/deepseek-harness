@@ -2,7 +2,8 @@ import type { ClientConnectionRpc } from '@deepseek-ai/dsh-client-connection/cli
 import {
   terminalCloseValueSchema,
   terminalOpenValueSchema,
-  terminalReadValueSchema,
+  terminalReadOutputValueSchema,
+  terminalResizeValueSchema,
   terminalWriteValueSchema,
 } from '@deepseek-ai/dsh-terminal-web/protocol'
 import type { BakedActions } from '@deepseek-ai/dsh-client-ui-slots'
@@ -36,7 +37,7 @@ export function createTerminalController(
         .then((result) => {
           if (request.signal.aborted) return
           const value = resultValue(result, terminalOpenValueSchema)
-          actions.opened(value.terminalId, sessionId, value.motd)
+          actions.opened(value.terminalId, sessionId, value.initialOutput, value.outputCursor)
         })
         .catch((error: unknown) => {
           if (!request.signal.aborted) actions.setError(error instanceof Error ? error.message : String(error))
@@ -45,14 +46,19 @@ export function createTerminalController(
           if (pendingOpen === request) pendingOpen = undefined
         })
     },
-    refreshTerminal: async (sessionId, terminalId) => {
-      const result = await rpc.call('/terminal', 'read', { sessionId, terminalId, count: 10_000 })
-      const value = resultValue(result, terminalReadValueSchema)
-      actions.setOutput(value.text)
+    readTerminal: async (sessionId, terminalId, cursor) => {
+      const result = await rpc.call('/terminal', 'readOutput', { sessionId, terminalId, cursor })
+      const value = resultValue(result, terminalReadOutputValueSchema)
+      actions.setOutputCursor(value.cursor)
+      return value
     },
     writeTerminal: async (sessionId, terminalId, data) => {
       const result = await rpc.call('/terminal', 'write', { sessionId, terminalId, data })
       resultValue(result, terminalWriteValueSchema)
+    },
+    resizeTerminal: async (sessionId, terminalId, cols, rows) => {
+      const result = await rpc.call('/terminal', 'resize', { sessionId, terminalId, cols, rows })
+      resultValue(result, terminalResizeValueSchema)
     },
     closeTerminal: async (sessionId, terminalId) => {
       if (terminalId === undefined) {

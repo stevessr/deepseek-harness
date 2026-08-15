@@ -108,6 +108,30 @@ export interface TerminalReadRequest {
   count?: number
 }
 
+/** Cursor for one independent raw-output reader. */
+export interface TerminalOutputReadRequest {
+  /** Next output chunk sequence to return; zero starts at the oldest retained chunk. */
+  cursor?: number
+}
+
+/** Incremental raw PTY output returned to one independent reader. */
+export interface TerminalOutputReadResult {
+  /** Raw terminal data in provider delivery order. */
+  chunks: string[]
+  /** Cursor to send with the next read. */
+  cursor: number
+  /** Whether output before the returned cursor was dropped by the retained bound. */
+  truncated: boolean
+}
+
+/** Terminal viewport dimensions. */
+export interface TerminalSize {
+  /** Positive terminal column count. */
+  cols: number
+  /** Positive terminal row count. */
+  rows: number
+}
+
 /** Bounded scrollback page. */
 export interface TerminalReadResult {
   /** Retained text in chronological order. */
@@ -156,6 +180,10 @@ export interface TerminalBackendSession {
   write(data: string): Promise<void>
   /** Read one bounded page from retained scrollback. */
   read(request: TerminalReadRequest): TerminalReadResult
+  /** Read raw output after one independent cursor. */
+  readOutput(request: TerminalOutputReadRequest): TerminalOutputReadResult
+  /** Set the PTY viewport dimensions. */
+  resize(size: TerminalSize): Promise<void>
   /** Signal the verified foreground process group. */
   signal(signal: TerminalSignal): Promise<TerminalSignalResult>
   /** Observe top-level process status. */

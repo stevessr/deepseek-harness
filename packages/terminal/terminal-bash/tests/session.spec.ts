@@ -45,6 +45,7 @@ class FakeTerminal implements SubprocessTerminalHandle {
   pid = 123
   readonly output = new PassThrough()
   readonly writes: string[] = []
+  readonly resizes: Array<[number, number]> = []
   readonly kills: string[] = []
   readonly outcome = Promise.withResolvers<SubprocessOutcome>()
   readonly done = this.outcome.promise
@@ -85,6 +86,8 @@ class FakeTerminal implements SubprocessTerminalHandle {
     if (this.throwWrite) throw new Error('write failed')
     this.writes.push(data)
   }
+
+  resize(cols: number, rows: number): void { this.resizes.push([cols, rows]) }
 
   async inspectForeground() {
     const processGroupId = this.inspector.foregroundPgid()
@@ -1183,6 +1186,43 @@ describe('LocalPtySession bounds, signals, and teardown', () => {
     await vi.advanceTimersByTimeAsync(60)
     await tinyOperation.done
     expect(tiny.read({ offset: 0, count: 1 }).text).toBe('')
+  })
+
+  it('retains raw control sequences for independent browser cursors and resizes the PTY', async () => {
+    vi.useFakeTimers()
+    const terminal = new FakeTerminal()
+    const session = new LocalPtySession(terminal, config())
+    expect(session.readOutput({}).cursor).toBe(0)
+    await initialize(session, terminal)
+    const startup = session.readOutput({ cursor: 0 })
+    expect(startup.chunks.join('')).toContain('\u001b]133;D;0')
+    terminal.emitData('\u001b[2Jraw')
+    const incremental = session.readOutput({ cursor: startup.cursor })
+    expect(incremental.chunks).toEqual(['\u001b[2Jraw'])
+    expect(session.readOutput({ cursor: incremental.cursor }).chunks).toEqual([])
+    expect(() => session.readOutput({ cursor: -1 })).toThrow('cursor')
+
+    const boundedTerminal = new FakeTerminal()
+    const bounded = new LocalPtySession(boundedTerminal, config({ scrollbackMaxBytes: 4 }))
+    await initialize(bounded, boundedTerminal)
+    boundedTerminal.emitData('12345')
+    boundedTerminal.emitData('6789')
+    const clipped = bounded.readOutput({ cursor: 0 })
+    expect(clipped.truncated).toBe(true)
+    expect(bounded.readOutput({ cursor: clipped.cursor }).truncated).toBe(false)
+    await bounded.close('bounded raw-output test')
+
+    await session.resize({ cols: 100, rows: 30 })
+    expect(terminal.resizes).toEqual([[100, 30]])
+    await session.close('raw-output test')
+    await expect(session.resize({ cols: 80, rows: 24 })).rejects.toThrow('closing')
+
+    const exitedTerminal = new FakeTerminal()
+    const exited = new LocalPtySession(exitedTerminal, config())
+    await initialize(exited, exitedTerminal)
+    exitedTerminal.emitFailure(new Error('exit failure'))
+    await expect(exitedTerminal.done).rejects.toThrow('exit failure')
+    await expect(exited.resize({ cols: 80, rows: 24 })).rejects.toThrow('exited')
   })
 
   it('signals verified groups and refuses unresolved or shell-targeted hard kills', async () => {

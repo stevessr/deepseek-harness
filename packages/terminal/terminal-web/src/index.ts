@@ -12,12 +12,16 @@ import {
   terminalCloseRequestSchema,
   terminalListRequestSchema,
   terminalOpenRequestSchema,
+  terminalReadOutputRequestSchema,
   terminalReadRequestSchema,
+  terminalResizeRequestSchema,
   terminalSignalRequestSchema,
   terminalWriteRequestSchema,
   type WebTerminalCloseView,
   type WebTerminalOpenView,
+  type WebTerminalReadOutputView,
   type WebTerminalReadView,
+  type WebTerminalResizeView,
   type WebTerminalStatus,
   type WebTerminalView,
   type WebTerminalWriteView,
@@ -49,8 +53,13 @@ function projectSnapshot(snapshot: TerminalSessionSnapshot): WebTerminalView {
   }
 }
 
-function projectOpen(snapshot: TerminalSessionSnapshot & { motd: string }): WebTerminalOpenView {
-  return { ...projectSnapshot(snapshot), motd: snapshot.motd }
+function projectOpen(
+  snapshot: TerminalSessionSnapshot & { motd: string },
+  initialOutput: string,
+  outputCursor: number,
+  outputTruncated: boolean,
+): WebTerminalOpenView {
+  return { ...projectSnapshot(snapshot), motd: snapshot.motd, initialOutput, outputCursor, outputTruncated }
 }
 
 function serviceFor(ctx: Context, agent: Agent): TerminalSessionService | undefined {
@@ -96,7 +105,8 @@ export function apply(ctx: Context): void {
             ...parsed.data.name === undefined ? {} : { name: parsed.data.name },
             ...parsed.data.cwd === undefined ? {} : { cwd: parsed.data.cwd },
           }, signal)
-          return { ok: true, value: projectOpen(snapshot) } satisfies RpcResult<WebTerminalOpenView>
+          const initial = service.readOutput(owner, snapshot.sessionId, { cursor: 0 })
+          return { ok: true, value: projectOpen(snapshot, initial.chunks.join(''), initial.cursor, initial.truncated) } satisfies RpcResult<WebTerminalOpenView>
         }
         case 'write': {
           const parsed = terminalWriteRequestSchema.safeParse(payload)
@@ -107,6 +117,16 @@ export function apply(ctx: Context): void {
           if ('ok' in service) return service
           await service.write(owner, TerminalSessionId(parsed.data.terminalId), parsed.data.data)
           return { ok: true, value: { written: true } satisfies WebTerminalWriteView }
+        }
+        case 'resize': {
+          const parsed = terminalResizeRequestSchema.safeParse(payload)
+          if (!parsed.success) return failure(`invalid terminal.resize payload: ${parsed.error.message}`)
+          const owner = resolveOwner(ctx, parsed.data.sessionId)
+          if ('ok' in owner) return owner
+          const service = terminalService(ctx, owner)
+          if ('ok' in service) return service
+          await service.resize(owner, TerminalSessionId(parsed.data.terminalId), { cols: parsed.data.cols, rows: parsed.data.rows })
+          return { ok: true, value: { resized: true } satisfies WebTerminalResizeView }
         }
         case 'read': {
           const parsed = terminalReadRequestSchema.safeParse(payload)
@@ -120,6 +140,18 @@ export function apply(ctx: Context): void {
             ...parsed.data.count === undefined ? {} : { count: parsed.data.count },
           })
           return { ok: true, value: value satisfies WebTerminalReadView }
+        }
+        case 'readOutput': {
+          const parsed = terminalReadOutputRequestSchema.safeParse(payload)
+          if (!parsed.success) return failure(`invalid terminal.readOutput payload: ${parsed.error.message}`)
+          const owner = resolveOwner(ctx, parsed.data.sessionId)
+          if ('ok' in owner) return owner
+          const service = terminalService(ctx, owner)
+          if ('ok' in service) return service
+          const value = service.readOutput(owner, TerminalSessionId(parsed.data.terminalId), {
+            ...parsed.data.cursor === undefined ? {} : { cursor: parsed.data.cursor },
+          })
+          return { ok: true, value: value satisfies WebTerminalReadOutputView }
         }
         case 'signal': {
           const parsed = terminalSignalRequestSchema.safeParse(payload)
@@ -164,7 +196,9 @@ export type {
   WebTerminalCloseView,
   WebTerminalId,
   WebTerminalOpenView,
+  WebTerminalReadOutputView,
   WebTerminalReadView,
+  WebTerminalResizeView,
   WebTerminalStatus,
   WebTerminalView,
   WebTerminalWriteView,
