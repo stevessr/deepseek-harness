@@ -16,6 +16,8 @@
 
 清单 Remote（`skillManager/inventory`）把 `$DSH_HOME/skills/.system`、`$DSH_BUNDLED_SKILL_DIR` 和 `customSkillDirs` 归入系统组；把 `$DSH_HOME/skills` 与 `~/.agents/skills` 归入用户组；并把每个已注册工作区的 `.dsh/skills` 与 `.agents/skills` 归入该工作区自己的分组。本地文件系统提供方也会以 `source: system-dsh` 发现 `$DSH_HOME/skills/.system`，使系统 skills 参与常规 agent 发现。
 
+清单还返回 `orphaned` 列表：已持久化但没有匹配到任何当前被发现 skill 的覆盖键（skill 被删除或重命名，或工作区不再挂载）。清理 Remote（`skillManager/clearOrphanedEntries`）通过带 revision 保护的 settings replace 只移除这些键——并发模式写入会以 `SETTINGS_CONFLICT` 拒绝，移除操作会重新计算一次——并返回移除数量。孤儿键在清理前一直保留，因此覆盖项能在工作区暂时缺席后随其恢复。
+
 ## 模型体验
 
 `ctx.skills.list()` 与 `ctx.skills.get()` 应用生效后的调用覆盖项，因此 `dsh-tool-skill` 的持久目录、`skill` 工具和用户 `/name` 手势都会在不变更自身执行代码的情况下遵守所选模式。`name` 模式使目录条目渲染为 `- \`name\`` 且不带描述；`disabled` 与 `hidden` 会从模型目录和加载器中移除该 skill。已有会话会在下一个 step 重新发布替换目录。
@@ -28,4 +30,4 @@
 
 - **仅限本地文件系统 skills** —— runtime 与远程提供方 skills 没有稳定的文件路径，因此不能设置覆盖项，也不会出现在清单中。
 - **工作区清单为只读** —— 工作区成员来自 Workspace 注册表；管理器不会创建工作区，也不会修改 SKILL.md frontmatter。
-- **每个 SKILL.md 路径一个覆盖键** —— 移动或重命名 skill 或工作区后，其覆盖项会孤立，直到清理 settings 文档。
+- **每个 SKILL.md 路径一个覆盖键** —— 移动或重命名 skill 或工作区后，其覆盖项会孤立。清单会展示孤儿项，`clearOrphanedEntries` 会按需移除它们；没有任何机制自动清理。

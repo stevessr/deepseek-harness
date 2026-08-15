@@ -16,9 +16,10 @@ import z from '@deepseek-ai/schemastery'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { discoverSkillRoot, type SkillRoot } from '@deepseek-ai/dsh-skill-filesystem'
 import type { SkillCandidate, SkillPolicy, SkillPolicyResolver } from '@deepseek-ai/dsh-skill'
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
+import { settingsNamespace, SettingsConflictError } from '@deepseek-ai/dsh-settings'
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  SkillManagerClearResult,
   SkillManagerEntry,
   SkillManagerInventory,
   SkillManagerMode,
@@ -31,6 +32,8 @@ export type * from './types.ts'
 export const SKILL_MANAGER_SETTINGS_NS = settingsNamespace('skills')
 
 const SKILL_MANAGER_MODES = ['default', 'name', 'original', 'disabled', 'hidden'] as const
+/** Conflicting cleanup retries before a request fails to the caller. */
+const MAX_CLEAR_ATTEMPTS = 2
 
 /** Settings section accepted by the manager. */
 export const SkillManagerSettingsSchema = z.object({
@@ -135,10 +138,71 @@ export class SkillManagerService extends TypertRemoteService implements SkillPol
 
   /**
    * Publish the grouped inventory for the WebUI settings page.
-   * @returns system, user, and per-workspace skill rows with their current modes.
+   * @returns system, user, and per-workspace skill rows with their current
+   *   modes, plus persisted overrides that match no discovered skill.
    */
   @Remote('inventory')
   async inventory(): Promise<SkillManagerInventory> {
+    const groups = await this.collectGroups()
+    const discovered = this.discoveredIds(groups)
+    const orphaned = [...this.modes.entries()]
+      .filter(([id]) => !discovered.has(id))
+      .map(([id, mode]) => ({ id, mode }))
+      .sort((left, right) => left.id.localeCompare(right.id))
+    return { ...groups, orphaned }
+  }
+
+  /**
+   * Remove persisted overrides whose keys match no currently discovered skill.
+   * The removal is a settings replace guarded by the namespace revision, so a
+   * concurrent mode write rejects with {@link SettingsConflictError} and the
+   * request recomputes once against the fresh entries.
+   * @returns how many stale keys this request removed.
+   */
+  @Remote('clearOrphanedEntries')
+  async clearOrphanedEntries(): Promise<SkillManagerClearResult> {
+    const orphanedIds = await this.scanOrphanedIds()
+    return this.removeOrphaned(orphanedIds, 0)
+  }
+
+  private async scanOrphanedIds(): Promise<ReadonlySet<string>> {
+    const discovered = this.discoveredIds(await this.collectGroups())
+    return new Set([...this.modes.keys()].filter(id => !discovered.has(id)))
+  }
+
+  private discoveredIds(groups: {
+    readonly system: readonly SkillManagerEntry[]
+    readonly user: readonly SkillManagerEntry[]
+    readonly workspaces: readonly SkillManagerWorkspaceGroup[]
+  }): Set<string> {
+    const discovered = new Set<string>()
+    for (const entry of [...groups.system, ...groups.user, ...groups.workspaces.flatMap(group => group.skills)]) {
+      discovered.add(entry.id)
+    }
+    return discovered
+  }
+
+  private async removeOrphaned(ids: ReadonlySet<string>, attempt: number): Promise<SkillManagerClearResult> {
+    const remaining: Record<string, SkillManagerMode> = {}
+    for (const [id, mode] of this.modes) if (!ids.has(id)) remaining[id] = mode
+    const cleared = this.modes.size - Object.keys(remaining).length
+    if (cleared === 0) return { cleared: 0 }
+    const revision = this.ctx.settings.describe()
+      .find(descriptor => descriptor.ns === SKILL_MANAGER_SETTINGS_NS)?.revision
+    try {
+      await this.ctx.settings.replace(SKILL_MANAGER_SETTINGS_NS, { entries: remaining }, revision)
+      return { cleared }
+    } catch (error) {
+      if (!(error instanceof SettingsConflictError) || attempt >= MAX_CLEAR_ATTEMPTS - 1) throw error
+      return this.removeOrphaned(ids, attempt + 1)
+    }
+  }
+
+  private async collectGroups(): Promise<{
+    system: SkillManagerEntry[]
+    user: SkillManagerEntry[]
+    workspaces: SkillManagerWorkspaceGroup[]
+  }> {
     const workspaceRegistry = this.ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
     const workspaces: readonly WorkspaceLike[] = workspaceRegistry?.list() ?? [{
       id: 'workspace',

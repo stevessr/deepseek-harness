@@ -2,9 +2,10 @@
 
 /** Locale keys this section renders. */
 export type SkillsSettingsLocaleKey =
-  | 'nav' | 'title' | 'intro' | 'loading' | 'loadError' | 'retry'
+  | 'nav' | 'title' | 'intro' | 'loading' | 'loadError' | 'retry' | 'refresh'
   | 'unavailable' | 'readOnly' | 'saving' | 'saveFailed'
   | 'systemGroup' | 'userGroup' | 'workspaceGroup' | 'empty' | 'emptyGroup'
+  | 'orphanedGroup' | 'orphanedIntro' | 'cleanOrphans' | 'cleaning' | 'cleanFailed'
   | 'pathLabel' | 'modeLabel' | 'modelBadge' | 'userBadge'
   | 'modeDefault' | 'modeDefaultHint'
   | 'modeName' | 'modeNameHint'
@@ -20,6 +21,7 @@ export const en: Record<SkillsSettingsLocaleKey, string> = {
   loading: 'Loading skills…',
   loadError: 'Could not load the skill inventory.',
   retry: 'Retry',
+  refresh: 'Refresh',
   unavailable: 'Skill management is not available in this deployment.',
   readOnly: 'The settings document is read-only.',
   saving: 'Saving…',
@@ -29,6 +31,11 @@ export const en: Record<SkillsSettingsLocaleKey, string> = {
   workspaceGroup: 'Workspace',
   empty: 'No skills found.',
   emptyGroup: 'No skills in this group.',
+  orphanedGroup: 'Stale overrides',
+  orphanedIntro: 'These settings reference skills that no longer exist (deleted, renamed, or moved workspace). They have no effect and can be cleaned up.',
+  cleanOrphans: 'Clean up',
+  cleaning: 'Cleaning up…',
+  cleanFailed: 'Could not clean up stale overrides.',
   pathLabel: 'Location',
   modeLabel: 'Injection and visibility',
   modelBadge: 'Model',
@@ -53,6 +60,7 @@ export const zh: Record<SkillsSettingsLocaleKey, string> = {
   loading: '正在加载 skills…',
   loadError: '无法加载 skill 清单。',
   retry: '重试',
+  refresh: '刷新',
   unavailable: '当前部署未提供 skills 管理。',
   readOnly: '设置文档为只读。',
   saving: '正在保存…',
@@ -62,6 +70,11 @@ export const zh: Record<SkillsSettingsLocaleKey, string> = {
   workspaceGroup: '工作区',
   empty: '未发现任何 skills。',
   emptyGroup: '该分组没有 skills。',
+  orphanedGroup: '失效的覆盖项',
+  orphanedIntro: '以下设置项对应的 skill 已不存在(已删除、重命名或工作区变更),不再生效,可一键清理。',
+  cleanOrphans: '清理失效项',
+  cleaning: '正在清理…',
+  cleanFailed: '清理失败,请重试。',
   pathLabel: '位置',
   modeLabel: '注入与可见性',
   modelBadge: '模型',

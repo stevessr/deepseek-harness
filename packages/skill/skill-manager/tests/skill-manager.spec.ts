@@ -3,8 +3,9 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
-import SkillManagerService from '../src/index.ts'
+import SkillManagerService, { SKILL_MANAGER_SETTINGS_NS } from '../src/index.ts'
 import type { SkillManagerMode } from '../src/types.ts'
+import { SettingsConflictError } from '@deepseek-ai/dsh-settings'
 
 async function tempDir(name: string): Promise<string> {
   return await mkdtemp(join(tmpdir(), `dsh-skill-manager-${name}-`))
@@ -19,18 +20,25 @@ async function writeSkill(root: string, name: string, description: string, body 
 }
 
 function fakeSettings(entries: Record<string, SkillManagerMode> = {}) {
+  let stored = { ...entries }
   let callback: ((next: { entries: Record<string, SkillManagerMode> }) => void) | undefined
+  const describe = vi.fn(() => [{ ns: SKILL_MANAGER_SETTINGS_NS, revision: 3 }])
+  const replace = vi.fn(async (_ns: unknown, section: { entries: Record<string, SkillManagerMode> }) => {
+    stored = { ...section.entries }
+    callback?.({ entries: stored })
+  })
   const scope = {
-    get: () => ({ entries }),
+    get: () => ({ entries: stored }),
     watch: vi.fn((next: typeof callback extends undefined ? never : NonNullable<typeof callback>) => {
       callback = next
       return () => { callback = undefined }
     }),
     publish(next: { entries: Record<string, SkillManagerMode> }): void {
+      stored = { ...next.entries }
       callback?.(next)
     },
   }
-  return scope
+  return { scope, describe, replace }
 }
 
 async function harness(
@@ -41,12 +49,12 @@ async function harness(
 ) {
   const { settings = {}, workspaces = [], ...pluginConfig } = config
   const ctx = new Context()
-  const scope = fakeSettings(settings)
-  ctx.provide('settings', { register: () => scope, ...scope })
+  const { scope, describe, replace } = fakeSettings(settings)
+  ctx.provide('settings', { register: () => scope, ...scope, describe, replace })
   ctx.provide('workspaceRegistry', { list: () => workspaces })
   await ctx.plugin(SkillManagerService, pluginConfig)
   const manager = ctx.get('skillManager') as InstanceType<typeof SkillManagerService>
-  return { ctx, manager, scope }
+  return { ctx, manager, scope, describe, replace }
 }
 
 describe('dsh-skill-manager', () => {
@@ -119,13 +127,13 @@ describe('dsh-skill-manager', () => {
         workspaceId: 'ws-1',
         path: first,
         title: 'First',
-        skills: [{ name: 'first-skill', id: firstWorkspace, location: 'workspace', mode: 'original' }].map(value => expect.objectContaining(value)),
+        skills: [expect.objectContaining({ name: 'first-skill', id: firstWorkspace, location: 'workspace', mode: 'original' })],
       },
       {
         workspaceId: 'ws-2',
         path: second,
         title: 'Second',
-        skills: [{ name: 'second-skill', id: secondWorkspace, location: 'workspace', mode: 'original' }].map(value => expect.objectContaining(value)),
+        skills: [expect.objectContaining({ name: 'second-skill', id: secondWorkspace, location: 'workspace', mode: 'original' })],
       },
     ])
 
@@ -146,5 +154,74 @@ describe('dsh-skill-manager', () => {
     expect((await manager.inventory()).user[0]?.mode).toBe('hidden')
     scope.publish({ entries: { [skill]: 'disabled' } })
     expect(manager.resolve({ name: 'watched-skill', source: 'user-dsh', provider: 'filesystem', path: skill })?.mode).toBe('disabled')
+  })
+
+  it('reports persisted overrides with no matching skill as orphaned', async () => {
+    const root = await tempDir('orphaned')
+    const home = join(root, 'home')
+    const skill = await writeSkill(join(home, 'skills'), 'living', 'Living skill')
+    const stale = join(home, 'skills', 'renamed', 'SKILL.md')
+    const { manager } = await harness({
+      dshHome: home,
+      agentsHome: join(root, 'agents'),
+      settings: { [skill]: 'hidden', [stale]: 'name' },
+    })
+
+    const inventory = await manager.inventory()
+    expect(inventory.orphaned).toEqual([{ id: stale, mode: 'name' }])
+    expect(inventory.user.map(entry => entry.name)).toEqual(['living'])
+  })
+
+  it('removes only orphaned overrides and reports the removed count', async () => {
+    const root = await tempDir('clear')
+    const home = join(root, 'home')
+    const skill = await writeSkill(join(home, 'skills'), 'living', 'Living skill')
+    const stale = join(home, 'skills', 'renamed', 'SKILL.md')
+    const { manager, replace } = await harness({
+      dshHome: home,
+      agentsHome: join(root, 'agents'),
+      settings: { [skill]: 'hidden', [stale]: 'name' },
+    })
+
+    const result = await manager.clearOrphanedEntries()
+    expect(result).toEqual({ cleared: 1 })
+    expect(replace).toHaveBeenCalledWith(
+      SKILL_MANAGER_SETTINGS_NS,
+      { entries: { [skill]: 'hidden' } },
+      3,
+    )
+    expect((await manager.inventory()).orphaned).toEqual([])
+  })
+
+  it('recomputes once after a concurrent settings write', async () => {
+    const root = await tempDir('conflict')
+    const home = join(root, 'home')
+    const skill = await writeSkill(join(home, 'skills'), 'living', 'Living skill')
+    const stale = join(home, 'skills', 'renamed', 'SKILL.md')
+    const { manager, replace } = await harness({
+      dshHome: home,
+      agentsHome: join(root, 'agents'),
+      settings: { [skill]: 'hidden', [stale]: 'name' },
+    })
+    replace.mockRejectedValueOnce(new SettingsConflictError(SKILL_MANAGER_SETTINGS_NS, 1, 2))
+
+    const result = await manager.clearOrphanedEntries()
+    expect(result).toEqual({ cleared: 1 })
+    expect(replace).toHaveBeenCalledTimes(2)
+    expect((await manager.inventory()).orphaned).toEqual([])
+  })
+
+  it('leaves the settings document untouched when nothing is orphaned', async () => {
+    const root = await tempDir('noop')
+    const home = join(root, 'home')
+    const skill = await writeSkill(join(home, 'skills'), 'living', 'Living skill')
+    const { manager, replace } = await harness({
+      dshHome: home,
+      agentsHome: join(root, 'agents'),
+      settings: { [skill]: 'default' },
+    })
+
+    expect(await manager.clearOrphanedEntries()).toEqual({ cleared: 0 })
+    expect(replace).not.toHaveBeenCalled()
   })
 })

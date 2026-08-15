@@ -10,11 +10,11 @@ Status: implemented
 
 ## Decision
 
-`@deepseek-ai/dsh-skill-manager` 是基于 settings 的管理服务。它拥有 `skills` settings 命名空间（`entries` 以 SKILL.md 路径为键）、实时 watch，并发布一个 Typert Remote：`skillManager/inventory`。清单把安装级 skills（`$DSH_HOME/skills/.system`、`$DSH_BUNDLED_SKILL_DIR`、`customSkillDirs`）、用户 skills（`$DSH_HOME/skills`、`~/.agents/skills`）以及每个已注册工作区的 `.dsh/skills` 与 `.agents/skills` 归入相互独立的列表；工作区条目保留在各自所属工作区组内。
+`@deepseek-ai/dsh-skill-manager` 是基于 settings 的管理服务。它拥有 `skills` settings 命名空间（`entries` 以 SKILL.md 路径为键）、实时 watch，并发布两个 Typert Remote。`skillManager/inventory` 把安装级 skills（`$DSH_HOME/skills/.system`、`$DSH_BUNDLED_SKILL_DIR`、`customSkillDirs`）、用户 skills（`$DSH_HOME/skills`、`~/.agents/skills`）以及每个已注册工作区的 `.dsh/skills` 与 `.agents/skills` 归入相互独立的列表——工作区条目保留在各自所属工作区组内——并追加已存储但没有被发现 skill 的 `orphaned` 键。`skillManager/clearOrphanedEntries` 通过带命名空间 revision 保护的 settings `replace` 只移除这些孤儿键；并发写入以 `SETTINGS_CONFLICT` 拒绝时会重新计算一次，并返回移除数量。
 
 每个路径键覆盖项选择五种模式之一。`default` 强制模型与用户调用可见，并渲染常规“名称 + 描述”目录行；`name` 同样强制两者可见，但目录行只渲染名称；`original` 表示没有覆盖项，由 frontmatter 控制；`disabled` 保留用户调用，同时移除模型目录与加载器访问；`hidden` 两者都移除。`ctx.skills.list()` 与 `ctx.skills.get()` 对每个获胜候选解析可选的 `ctx.skillManager` 策略，`dsh-tool-skill` 在渲染目录条目时读取解析后的呈现标记，因此现有消费者无需二次查询即可执行覆盖项。
 
-本地文件系统提供方现在以 `source: system-dsh` 发现 `$DSH_HOME/skills/.system`（rank 450，低于项目与 custom 根，高于 user agents 与 bundled），而用户 `.dsh/skills` 根继续跳过该子目录，使系统 skills 恰好出现一次。WebUI 包 `@deepseek-ai/dsh-client-ui-settings-skills` 注册 Skills 设置页，渲染分组清单，并通过客户端 settings scope 写入模式变更；选择 `original` 会删除对应键。
+本地文件系统提供方现在以 `source: system-dsh` 发现 `$DSH_HOME/skills/.system`（rank 450，低于项目与 custom 根，高于 user agents 与 bundled），而用户 `.dsh/skills` 根继续跳过该子目录，使系统 skills 恰好出现一次。WebUI 包 `@deepseek-ai/dsh-client-ui-settings-skills` 注册 Skills 设置页，渲染分组清单，并通过客户端 settings scope 写入模式变更；选择 `original` 会删除对应键。设置页在每次挂载以及点击刷新按钮时重新读取清单，并把孤儿键渲染为独立分组，其清理操作连接到 `clearOrphanedEntries`。
 
 ## Alternatives considered
 
@@ -26,6 +26,8 @@ Status: implemented
 
 **继续隐藏 `.system`，只把 bundled 当系统管理。** 否决：安装管理的 skills 在 `$DSH_HOME/skills/.system` 下已有保留位置；继续不发现它会让系统分组成为设置页的摆设。
 
+**每次扫描时自动清理孤儿覆盖项。** 否决：暂时缺席的工作区（未挂载、稍后重命名）会看起来像孤儿，自动删除会静默丢弃用户仍需要的覆盖项。孤儿项保持存储，由清单展示，仅在显式清理请求时移除。
+
 ## Consequences
 
-WebUI 设置面板新增 Skills 页，系统、用户和每个工作区独立分组。模式变更是普通 settings 写入：实时发布到管理器，在下一次注册表读取时改变生效调用与呈现策略，并让 `dsh-tool-skill` 重新发布持久目录。没有稳定 SKILL.md 路径的 skills（runtime 与远程提供方）仍不受管理、不列入清单。移动 skill 文件会让其 settings 键孤立，直到手动清理。
+WebUI 设置面板新增 Skills 页，系统、用户和每个工作区独立分组。模式变更是普通 settings 写入：实时发布到管理器，在下一次注册表读取时改变生效调用与呈现策略，并让 `dsh-tool-skill` 重新发布持久目录。没有稳定 SKILL.md 路径的 skills（runtime 与远程提供方）仍不受管理、不列入清单。移动 skill 文件会让其 settings 键孤立；清单会展示该孤儿项，设置页按需清理。

@@ -16,6 +16,8 @@ The persisted section is `entries: { "<SKILL.md path>": mode }`. `original` is t
 
 The inventory Remote (`skillManager/inventory`) scans `$DSH_HOME/skills/.system`, `$DSH_BUNDLED_SKILL_DIR`, and `customSkillDirs` into the system group; `$DSH_HOME/skills` and `~/.agents/skills` into the user group; and each registered workspace's `.dsh/skills` and `.agents/skills` into its own workspace group. The local filesystem provider also discovers `$DSH_HOME/skills/.system` as `source: system-dsh` so system skills participate in normal agent discovery.
 
+The inventory also returns an `orphaned` list: persisted override keys that match no currently discovered skill (a deleted or renamed skill, or a workspace that stopped mounting). The cleanup Remote (`skillManager/clearOrphanedEntries`) removes exactly those keys through a revision-guarded settings replace — a concurrent mode write rejects with `SETTINGS_CONFLICT` and the removal recomputes once — and reports the removed count. Orphaned keys stay stored until cleanup runs, so an override survives a temporarily absent workspace and reappears with it.
+
 ## Model Experience
 
 Effective invocation overrides are applied by `ctx.skills.list()` and `ctx.skills.get()`, so the durable `dsh-tool-skill` catalog, the `skill` tool, and the user `/name` gesture all observe the selected mode without changing their own enforcement code. `name` mode makes catalog entries render as `- \`name\`` with no description; `disabled` and `hidden` remove the skill from the model catalog and loader. Existing sessions republish a replacement catalog on their next step when the persisted mode changes.
@@ -28,4 +30,4 @@ Catalog messages change only when effective entries change. `default`/`name` tra
 
 - **Local filesystem skills only** — runtime and remote-provider skills have no stable file path, so they cannot receive an override and are not listed in the inventory.
 - **Workspace inventory is read-only** — workspace membership comes from the Workspace registry; the manager never creates workspaces or edits SKILL.md frontmatter.
-- **One override key per SKILL.md path** — moving or renaming a skill or workspace orphans its override until the settings document is cleaned.
+- **One override key per SKILL.md path** — moving or renaming a skill or workspace orphans its override. The inventory surfaces orphans and `clearOrphanedEntries` removes them on request; nothing prunes them automatically.

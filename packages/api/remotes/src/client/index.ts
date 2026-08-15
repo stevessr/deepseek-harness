@@ -12,11 +12,13 @@ import type { TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 export type { TypertClientRemote as ClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 export type { PluginInventorySnapshot } from '@deepseek-ai/dsh-host-plugin-inventory/types'
 export type {
+  SkillManagerClearResult,
   SkillManagerEntry,
   SkillManagerInventory,
   SkillManagerInvocation,
   SkillManagerLocation,
   SkillManagerMode,
+  SkillManagerOrphanedEntry,
   SkillManagerWorkspaceGroup,
 } from '@deepseek-ai/dsh-skill-manager/types'
 export type {} from '@deepseek-ai/dsh-commands/remote'

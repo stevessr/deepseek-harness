@@ -1,6 +1,6 @@
 /** Settings page for per-skill injection and visibility management. */
 
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import type {
   SkillManagerEntry,
   SkillManagerMode,
@@ -152,11 +152,23 @@ function WorkspaceGroup(props: {
 /** Render the grouped Skills management page. */
 export function SkillsSettingsSection(props: SkillsSettingsSectionProps): ReactNode {
   const state = props.useSkillSettings(snapshot => snapshot)
+  useEffect(() => {
+    // The inventory mirrors skills on disk, which can change while this
+    // section is unmounted; re-read it on every visit.
+    props.load()
+  }, [props.load])
   if (!state.available) return <p className={css.message}>{props.t('unavailable')}</p>
   const disabled = !state.writable || state.saving
   return (
     <div className={css.section} aria-busy={state.inventory.status === 'loading' || state.saving}>
-      <h2 className={css.title}>{props.t('title')}</h2>
+      <div className={css.header}>
+        <h2 className={css.title}>{props.t('title')}</h2>
+        {state.inventory.status === 'ready' ? (
+          <button type="button" className={css.refresh} onClick={props.load} disabled={state.saving}>
+            {props.t('refresh')}
+          </button>
+        ) : null}
+      </div>
       <p className={css.intro}>{props.t('intro')}</p>
       {!state.writable ? <p className={css.message} role="status">{props.t('readOnly')}</p> : null}
       {state.failed ? <p className={css.error} role="status">{props.t('saveFailed')}</p> : null}
@@ -207,6 +219,32 @@ export function SkillsSettingsSection(props: SkillsSettingsSectionProps): ReactN
             && state.inventory.value.workspaces.length === 0
             ? <p className={css.empty}>{props.t('empty')}</p>
             : null}
+          {state.inventory.value.orphaned.length > 0 ? (
+            <section className={css.orphans} data-skill-group="orphaned">
+              <h3 className={css.groupTitle}>{props.t('orphanedGroup')}</h3>
+              <p className={css.intro}>{props.t('orphanedIntro')}</p>
+              <ul className={css.rows}>
+                {state.inventory.value.orphaned.map(orphan => (
+                  <li key={orphan.id} className={css.orphanRow} data-orphan-id={orphan.id}>
+                    <code className={css.path}>{orphan.id}</code>
+                    <span className={css.orphanMode}>{props.t(modeKey(orphan.mode))}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className={css.orphanActions}>
+                <button
+                  type="button"
+                  className={css.cleanOrphans}
+                  onClick={props.clearOrphans}
+                  disabled={disabled || state.clearing}
+                >
+                  {props.t('cleanOrphans')}
+                </button>
+                {state.clearing ? <p className={css.message} role="status">{props.t('cleaning')}</p> : null}
+                {state.clearFailed ? <p className={css.error} role="status">{props.t('cleanFailed')}</p> : null}
+              </div>
+            </section>
+          ) : null}
         </div>
       ) : null}
     </div>

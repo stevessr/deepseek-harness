@@ -65,6 +65,20 @@ export interface SkillManagerWorkspaceGroup {
   readonly skills: readonly SkillManagerEntry[]
 }
 
+/** A persisted override key whose id no longer matches any discovered skill. */
+export interface SkillManagerOrphanedEntry {
+  /** Stored override key; for filesystem skills this is the SKILL.md path. */
+  readonly id: string
+  /** The stored mode, now without effect. */
+  readonly mode: SkillManagerMode
+}
+
+/** Result of one stale-override cleanup request. */
+export interface SkillManagerClearResult {
+  /** Number of stale override keys removed by this request. */
+  readonly cleared: number
+}
+
 /** Complete grouped inventory rendered by the settings page. */
 export interface SkillManagerInventory {
   /** Installation-owned skills (`$DSH_HOME/skills/.system`, bundled, custom dirs). */
@@ -73,4 +87,6 @@ export interface SkillManagerInventory {
   readonly user: readonly SkillManagerEntry[]
   /** One group per registered workspace; workspace skills are never flattened. */
   readonly workspaces: readonly SkillManagerWorkspaceGroup[]
+  /** Persisted overrides with no matching discovered skill, sorted by id. */
+  readonly orphaned: readonly SkillManagerOrphanedEntry[]
 }

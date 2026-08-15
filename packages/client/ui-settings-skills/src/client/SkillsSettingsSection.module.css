@@ -5,6 +5,13 @@
   width: 100%;
 }
 
+.header {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
 .title {
   font-size: 18px;
   font-weight: 650;
@@ -34,6 +41,8 @@
 }
 
 .retry,
+.refresh,
+.cleanOrphans,
 .mode select {
   background: var(--dsh-color-surface, inherit);
   border: 1px solid var(--dsh-color-border, currentColor);
@@ -133,4 +142,31 @@
 .modeHint {
   font-size: 12px;
   opacity: 0.8;
+}
+
+.orphans {
+  border: 1px dashed var(--dsh-color-border, currentColor);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.orphanRow {
+  align-items: baseline;
+  display: flex;
+  gap: 12px;
+}
+
+.orphanMode {
+  font-size: 12px;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.orphanActions {
+  align-items: center;
+  display: flex;
+  gap: 12px;
 }

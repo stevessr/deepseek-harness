@@ -13,9 +13,12 @@ import type { SkillsSettingsFace } from '../src/client/settings-controller.ts'
 usePinnedBrowserLanguages('zh-CN')
 afterEach(cleanup)
 
-const EMPTY = { system: [], user: [], workspaces: [] }
+const EMPTY = { system: [], user: [], workspaces: [], orphaned: [] }
 type InventoryResult =
   | { readonly ok: true; readonly value: typeof EMPTY }
+  | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
+type ClearResult =
+  | { readonly ok: true; readonly value: { readonly cleared: number } }
   | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
 
 async function bench() {
@@ -31,7 +34,9 @@ async function bench() {
   new RemoteService(ctx)
   const inventory = vi.fn<() => Promise<InventoryResult>>()
     .mockResolvedValue({ ok: true, value: EMPTY })
-  ctx.provide('remote.skillManager', { inventory })
+  const clearOrphanedEntries = vi.fn<() => Promise<ClearResult>>()
+    .mockResolvedValue({ ok: true, value: { cleared: 0 } })
+  ctx.provide('remote.skillManager', { inventory, clearOrphanedEntries })
   const scope = {
     getSnapshot: () => ({ status: 'ready', value: { entries: {} }, base: {}, user: {}, revision: 1, writable: true, mode: 'host' }),
     subscribe: vi.fn(() => () => {}),
@@ -65,8 +70,12 @@ describe('ui-settings-skills browser plugin', () => {
     expect(entry.locale).toBe(NS)
     expect(resolveSlotLabel(entry.options.label)).toBe('Skills 管理')
 
-    await vi.waitFor(() => { expect(b.inventory).toHaveBeenCalledOnce() })
     const face = (entry.inject as unknown as () => SkillsSettingsFace)()
+    // Inventory loading is mount-driven, so plugin activation alone stays idle.
+    expect(b.inventory).not.toHaveBeenCalled()
+    expect(face.hooks.skillSettings.getSnapshot().inventory).toEqual({ status: 'loading' })
+    face.load()
+    await vi.waitFor(() => { expect(b.inventory).toHaveBeenCalledOnce() })
     expect(face.hooks.skillSettings.getSnapshot()).toMatchObject({
       available: true,
       writable: true,

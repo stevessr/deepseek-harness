@@ -53,6 +53,11 @@ export function apply(ctx: ClientContext): void {
       if (!result.ok) return { ok: false as const, error: { code: result.error.code, message: result.error.message } }
       return { ok: true as const, value: result.value }
     },
+    clearOrphanedEntries: async () => {
+      const result = await ctx.remote.skillManager.clearOrphanedEntries()
+      if (!result.ok) return { ok: false as const, error: { code: result.error.code, message: result.error.message } }
+      return { ok: true as const, value: result.value }
+    },
   })
 
   const injected = () => controller.inject()
