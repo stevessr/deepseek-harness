@@ -123,6 +123,45 @@ describe('ModelSelect reasoning effort', () => {
     expect(within(effortFlyout).getByRole('menuitemradio', { name: /MaxLargest budget/ })).toBeTruthy()
   })
 
+  it('anchors a provider model card to the hovered provider row', async () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      groups: [
+        state().groups[0]!,
+        { id: 'openai', name: 'OpenAI', models: [{ id: 'gpt-5', name: 'GPT-5' }] },
+      ],
+    }))
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={vi.fn().mockResolvedValue(true)}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /更多设置/ }))
+    const providerRow = screen.getByRole('menuitem', { name: /提供方与模型/ })
+    fireEvent.mouseEnter(providerRow.parentElement as HTMLElement)
+    const providerFlyout = screen.getByRole('menu', { name: '提供方' })
+    const openAi = within(providerFlyout).getByRole('menuitem', { name: /OpenAI/ })
+    vi.spyOn(openAi, 'getBoundingClientRect').mockReturnValue({
+      bottom: 284,
+      height: 44,
+      left: 100,
+      right: 332,
+      toJSON: () => ({}),
+      top: 240,
+      width: 232,
+      x: 100,
+      y: 240,
+    })
+
+    fireEvent.mouseEnter(openAi)
+    const modelFlyout = await screen.findByRole('menu', { name: 'OpenAI 的模型' })
+    await waitFor(() => { expect(modelFlyout.style.top).toBe('240px') })
+  })
+
   it('shows provider speed tiers and submits their resolved model id', async () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state({
       groups: [{

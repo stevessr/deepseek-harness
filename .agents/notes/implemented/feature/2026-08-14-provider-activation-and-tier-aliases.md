@@ -16,6 +16,8 @@ Provider metadata accepts `fast` and `ultrafast` aliases whose values are model 
 
 The Web conversation directory derives client-only Fast and Ultrafast rows from valid Provider aliases and labels ordinary entries Standard when any tier is available. Alias rows use opaque IDs and submit the target's ordinary provider/model pair through `session.selectModel`. No tier field is added to `ModelSelection` or `request/header`; resume, routing, and provider requests therefore continue to use the existing provider/model/effort values.
 
+The provider model flyout is anchored to the provider option under the pointer or keyboard focus. Its viewport placement therefore follows that provider row instead of remaining at the top of the provider list.
+
 ## Alternatives considered
 
 **Delete disabled Providers.** Rejected because it destroys credentials, endpoint settings, and model declarations merely to stop serving requests.
@@ -31,3 +33,5 @@ Operators can suspend and restore Provider routes without re-entering their conf
 ## Testing
 
 Provider tests cover disabled registration, atomic restoration, alias validation, inherited alias removal, and metadata publication. Settings components cover Provider and tier checkboxes plus model-target selection. Model-selection components cover Standard, Fast, and Ultrafast rows and verify that alias clicks submit the ordinary provider/model selection.
+
+The model-selection component also verifies that the provider model flyout follows the hovered provider row.

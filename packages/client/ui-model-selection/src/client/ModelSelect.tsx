@@ -219,6 +219,11 @@ export function ModelSelect(
   const searchRef = useRef<HTMLInputElement | null>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const providerRowRef = useRef<HTMLDivElement | null>(null)
+  // The model card belongs to the provider option currently under the
+  // pointer/focus, not to the provider card itself. Keeping the anchor in a
+  // ref lets placement observe that exact row without adding DOM nodes to
+  // the model directory state.
+  const hoveredProviderRef = useRef<HTMLButtonElement | null>(null)
   const effortRowRef = useRef<HTMLDivElement | null>(null)
   const providerFlyoutRef = useRef<HTMLDivElement | null>(null)
   const modelFlyoutRef = useRef<HTMLDivElement | null>(null)
@@ -320,7 +325,7 @@ export function ModelSelect(
   const modelFlyoutPosition = useFlyoutPlacement(
     settingsOpen && settingsSection === 'provider'
       && hoveredProvider !== undefined && providerFlyoutPosition !== null,
-    providerFlyoutRef,
+    hoveredProviderRef,
     modelFlyoutRef,
     `${providerFlyoutPosition?.left ?? ''}:${providerFlyoutPosition?.top ?? ''}:${modelContentKey}`,
   )
@@ -385,6 +390,7 @@ export function ModelSelect(
     cancelSettingsFlyoutClose()
     setSettingsSection(null)
     setHoveredProviderId(null)
+    hoveredProviderRef.current = null
   }
 
   const openSettingsFlyout = (section: Exclude<SettingsSection, null>): void => {
@@ -399,12 +405,16 @@ export function ModelSelect(
     settingsCloseTimerRef.current = setTimeout(() => {
       settingsCloseTimerRef.current = null
       setSettingsSection(current => current === section ? null : current)
-      if (section === 'provider') setHoveredProviderId(null)
+      if (section === 'provider') {
+        setHoveredProviderId(null)
+        hoveredProviderRef.current = null
+      }
     }, FLYOUT_CLOSE_DELAY)
   }
 
-  const showProviderModels = (providerId: string): void => {
+  const showProviderModels = (providerId: string, anchor: HTMLButtonElement): void => {
     cancelSettingsFlyoutClose()
+    hoveredProviderRef.current = anchor
     setHoveredProviderId(providerId)
   }
 
@@ -780,9 +790,9 @@ export function ModelSelect(
                               )}
                               key={group.id}
                               title={group.name}
-                              onMouseEnter={() => { showProviderModels(group.id) }}
-                              onFocus={() => { showProviderModels(group.id) }}
-                              onClick={() => { showProviderModels(group.id) }}
+                              onMouseEnter={(event) => { showProviderModels(group.id, event.currentTarget) }}
+                              onFocus={(event) => { showProviderModels(group.id, event.currentTarget) }}
+                              onClick={(event) => { showProviderModels(group.id, event.currentTarget) }}
                             >
                               <span className={css.optionCopy}>
                                 <span className={css.modelName}>{group.name}</span>
