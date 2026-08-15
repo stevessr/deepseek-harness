@@ -1,15 +1,14 @@
 /**
  * ModelSelect: the composer's named model seat (`conversation.input.model`).
- * The picker first lists providers, then the selected provider's models. The
- * provider and model panes share one search field. The current model's
- * adapter-owned reasoning levels are directly adjustable in the composer and
- * remain available as named choices in the expanded picker. Data and
- * submission ride the SAME per-session ModelDirectory as the /model popup;
- * no model or effort vocabulary is owned by the browser.
+ * The first dropdown surface lists the current provider's models and the
+ * adapter-owned reasoning levels. More settings expands to a provider/model
+ * preview and an effort preview without introducing a second catalog. Data
+ * and submission ride the SAME per-session ModelDirectory as the /model
+ * popup; no model or effort vocabulary is owned by the browser.
  */
 import {
   useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
-  type CSSProperties, type FocusEvent, type KeyboardEvent,
+  type FocusEvent, type KeyboardEvent,
 } from 'react'
 import clsx from 'clsx'
 import type {
@@ -17,15 +16,17 @@ import type {
 } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   IconCheckOutline16, IconChevronDownOutline14, IconChevronLeftOutline14,
-  IconChevronRightOutline14, IconSearchOutline16, IconThinkOutline14,
-  IconWarningOutline16, Toast,
+  IconChevronRightOutline14, IconSearchOutline16, IconWarningOutline16, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ModelSelectInjected } from './slots.ts'
 import css from './ModelSelect.module.css'
 
 /** Which pane the dropdown shows. */
-type Pane = 'providers' | 'models'
+type Pane = 'models' | 'settings'
+
+/** Section shown by the expanded settings surface. */
+type SettingsSection = 'provider' | 'effort'
 
 /** One dynamic effort row; undefined means preserve the provider default. */
 interface EffortChoice {
@@ -115,11 +116,12 @@ export function ModelSelect(
     () => directory.getSnapshot(),
   )
   const [open, setOpen] = useState(false)
-  const [pane, setPane] = useState<Pane>('providers')
+  const [pane, setPane] = useState<Pane>('models')
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [pendingEffortIndex, setPendingEffortIndex] = useState<number | null>(null)
-  const committedEffortIndexRef = useRef<number | null>(null)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('provider')
+  const [hoveredProviderId, setHoveredProviderId] = useState<string | null>(null)
+  const [hoveredEffortId, setHoveredEffortId] = useState<string | undefined>(undefined)
   // The in-menu error strip serves catalog loads (its Retry re-runs the
   // load); a rejected selection announces through the transient toast
   // instead, so the strip renders only while the latest action was a load.
@@ -170,10 +172,6 @@ export function ModelSelect(
         ...effort.description === undefined ? {} : { description: effort.description },
       })),
     ], [reasoning, t])
-  const selectedEffortIndex = effortChoices.findIndex(choice => choice.effort === effectiveEffort)
-  const effortSliderIndex = pendingEffortIndex
-    ?? (selectedEffortIndex === -1 ? 0 : selectedEffortIndex)
-  const effortSliderChoice = effortChoices[effortSliderIndex]
   const busy = state.status === 'selecting'
   const normalizedSearch = search.trim().toLowerCase()
   const selectedGroup = selectedProviderId === null
@@ -192,6 +190,21 @@ export function ModelSelect(
     ? selectedChoices
     : selectedChoices.filter(choice => choice.searchText.includes(normalizedSearch)),
   [normalizedSearch, selectedChoices])
+  const hoveredProvider = visibleGroups.find(group => group.id === hoveredProviderId)
+    ?? visibleGroups[0]
+  const hoveredProviderChoices = hoveredProvider === undefined
+    ? []
+    : choicesByProvider.get(hoveredProvider.id) ?? []
+  const visibleHoveredProviderChoices = normalizedSearch === ''
+    ? hoveredProviderChoices
+    : hoveredProvider !== undefined
+      && (hoveredProvider.name.toLowerCase().includes(normalizedSearch)
+        || hoveredProvider.id.toLowerCase().includes(normalizedSearch))
+      ? hoveredProviderChoices
+      : hoveredProviderChoices.filter(choice => choice.searchText.includes(normalizedSearch))
+  const hoveredEffort = effortChoices.find(choice => choice.key === hoveredEffortId)
+    ?? effortChoices.find(choice => choice.effort === effectiveEffort)
+    ?? effortChoices[0]
 
   const reload = (): void => {
     lastActionRef.current = 'load'
@@ -207,11 +220,11 @@ export function ModelSelect(
   }, [available, load])
 
   useEffect(() => {
-    if (pane === 'models' && selectedGroup === undefined) {
-      setPane('providers')
+    if (pane === 'models' && selectedGroup === undefined && state.groups.length > 0) {
+      setPane('settings')
       setSelectedProviderId(null)
     }
-  }, [pane, selectedGroup])
+  }, [pane, selectedGroup, state.groups.length])
 
   useEffect(() => {
     if (!open) return
@@ -226,17 +239,26 @@ export function ModelSelect(
   if (!available) return null
 
   const show = (): void => {
-    setPane('providers')
-    setSelectedProviderId(currentChoice?.group.id ?? null)
+    setPane('models')
+    setSelectedProviderId(currentChoice?.group.id ?? state.current?.provider ?? null)
     setSearch('')
     setOpen(true)
     reload()
   }
 
+  const showSettings = (): void => {
+    setSettingsSection('provider')
+    setHoveredProviderId(selectedProviderId ?? state.groups[0]?.id ?? null)
+    setHoveredEffortId(effortChoices.find(choice => choice.effort === effectiveEffort)?.key)
+    setPane('settings')
+  }
+
   const close = (restoreFocus = false): void => {
     setOpen(false)
-    setPane('providers')
+    setPane('models')
     setSelectedProviderId(null)
+    setHoveredProviderId(null)
+    setHoveredEffortId(undefined)
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
   }
 
@@ -253,7 +275,7 @@ export function ModelSelect(
     if (event.key === 'Escape' && open) {
       event.preventDefault()
       // Escape backs out of the model pane first, then closes.
-      if (pane === 'models') setPane('providers')
+      if (pane === 'settings') setPane('models')
       else close(true)
       return
     }
@@ -270,8 +292,6 @@ export function ModelSelect(
   }
 
   const settleSelection = (accepted: boolean): void => {
-    setPendingEffortIndex(null)
-    committedEffortIndexRef.current = null
     if (accepted) {
       if (rootRef.current !== null) close(true)
       return
@@ -292,15 +312,12 @@ export function ModelSelect(
     void select(selection).then(settleSelection)
   }
 
-  const chooseEffort = (effort: string | undefined, index?: number): void => {
+  const chooseEffort = (effort: string | undefined): void => {
     if (state.current === null) return
     if (effectiveEffort === effort) {
-      setPendingEffortIndex(null)
-      if (index !== undefined) return
       close(true)
       return
     }
-    if (index !== undefined) setPendingEffortIndex(index)
     const selection: ModelSelection = {
       provider: state.current.provider,
       model: state.current.model,
@@ -310,25 +327,6 @@ export function ModelSelect(
     void select(selection).then(settleSelection)
   }
 
-  const commitEffortIndex = (index: number): void => {
-    const choice = effortChoices[index]
-    if (choice === undefined || committedEffortIndexRef.current === index) return
-    committedEffortIndexRef.current = index
-    chooseEffort(choice.effort, index)
-  }
-
-  const openProvider = (group: ModelProviderGroup): void => {
-    const groupChoices = choicesByProvider.get(group.id) ?? []
-    const providerMatches = group.name.toLowerCase().includes(normalizedSearch)
-      || group.id.toLowerCase().includes(normalizedSearch)
-    const modelMatches = groupChoices.some(choice => choice.searchText.includes(normalizedSearch))
-    setSelectedProviderId(group.id)
-    setPane('models')
-    // A provider-only query should not hide every model after drilling in;
-    // a model query remains active so the second step shows its match.
-    if (normalizedSearch !== '' && providerMatches && !modelMatches) setSearch('')
-  }
-
   const modelLabel = currentChoice?.model.name ?? t('trigger.fallback')
   const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
   const triggerAria = currentChoice === undefined
@@ -336,8 +334,8 @@ export function ModelSelect(
     : effortLabel === undefined
       ? t('trigger.aria', { model: modelLabel })
       : t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
-  const searchPlaceholder = pane === 'providers' ? t('search.providers') : t('search.models')
-  const searchAria = pane === 'providers' ? t('search.providersAria') : t('search.modelsAria')
+  const searchPlaceholder = pane === 'models' ? t('search.models') : t('search.providers')
+  const searchAria = pane === 'models' ? t('search.modelsAria') : t('search.providersAria')
   itemRefs.current = []
   let itemIndex = 0
   const itemRef = () => {
@@ -366,36 +364,6 @@ export function ModelSelect(
         <IconChevronDownOutline14 className={clsx(css.chevron, open && css.chevronOpen)} />
       </button>
 
-      {effortChoices.length > 1 && (
-        <label className={css.effortSlider} title={effortSliderChoice?.description ?? effortSliderChoice?.label}>
-          <IconThinkOutline14 className={css.effortSliderIcon} aria-hidden="true" />
-          <input
-            className={css.effortSliderInput}
-            type="range"
-            min={0}
-            max={effortChoices.length - 1}
-            step={1}
-            value={effortSliderIndex}
-            aria-label={t('effort.sliderAria')}
-            aria-valuetext={effortSliderChoice?.label ?? effortLabel}
-            disabled={locked || busy}
-            style={{ '--dsh-effort-progress': `${effortSliderIndex / (effortChoices.length - 1) * 100}%` } as CSSProperties}
-            onChange={(event) => {
-              committedEffortIndexRef.current = null
-              setPendingEffortIndex(Number(event.currentTarget.value))
-            }}
-            onPointerUp={(event) => { commitEffortIndex(Number(event.currentTarget.value)) }}
-            onKeyUp={(event) => {
-              if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') {
-                commitEffortIndex(Number(event.currentTarget.value))
-              }
-            }}
-            onBlur={(event) => { commitEffortIndex(Number(event.currentTarget.value)) }}
-          />
-          <span className={css.effortSliderValue}>{effortSliderChoice?.label ?? effortLabel}</span>
-        </label>
-      )}
-
       {open && (
         <div
           id={`${id}-menu`}
@@ -418,7 +386,7 @@ export function ModelSelect(
             />
           </label>
 
-          {pane === 'providers' && (
+          {pane === 'models' && (
             <>
               {state.status === 'loading' && <div className={css.status}>{t('status.loading')}</div>}
               {state.error !== null && lastActionRef.current === 'load' && (
@@ -433,68 +401,6 @@ export function ModelSelect(
                   <button type="button" className={css.retry} onClick={reload}>{t('action.reload')}</button>
                 </div>
               ))}
-              <div className={clsx(css.groups, 'scrollable')}>
-                {visibleGroups.map((group) => {
-                  const selected = state.current?.provider === group.id
-                  const groupChoices = choicesByProvider.get(group.id) ?? []
-                  const providerMatches = normalizedSearch !== ''
-                    && (group.name.toLowerCase().includes(normalizedSearch)
-                      || group.id.toLowerCase().includes(normalizedSearch))
-                  const matchedModels = normalizedSearch === '' || providerMatches
-                    ? group.models.length
-                    : groupChoices.filter(choice => choice.searchText.includes(normalizedSearch)).length
-                  return (
-                    <button
-                      ref={itemRef()}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      aria-haspopup="menu"
-                      className={clsx(css.provider, selected && css.selected)}
-                      key={group.id}
-                      title={group.name}
-                      onClick={() => { openProvider(group) }}
-                    >
-                      <span className={css.optionCopy}>
-                        <span className={css.modelName}>{group.name}</span>
-                        <span className={css.description}>
-                          {t('provider.models', { count: matchedModels })}
-                        </span>
-                      </span>
-                      <span className={css.providerAction}>
-                        {selected ? <IconCheckOutline16 /> : null}
-                        <IconChevronRightOutline14 />
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              {state.status === 'ready' && visibleGroups.length === 0 && (
-                <div className={css.empty}>{t('empty.providers')}</div>
-              )}
-            </>
-          )}
-
-          {pane === 'models' && (
-            <>
-              <button
-                ref={itemRef()}
-                type="button"
-                role="menuitem"
-                aria-label={t('action.back')}
-                className={css.back}
-                onClick={() => { setPane('providers') }}
-              >
-                <IconChevronLeftOutline14 className={css.backIcon} />
-                <span>{selectedGroup?.name ?? t('menu.providers')}</span>
-              </button>
-              {state.status === 'loading' && <div className={css.status}>{t('status.loading')}</div>}
-              {state.error !== null && lastActionRef.current === 'load' && (
-                <div className={css.error}>
-                  <span>{t('error.action', { message: state.error })}</span>
-                  <button type="button" className={css.retry} onClick={reload}>{t('action.reload')}</button>
-                </div>
-              )}
               {selectedGroup !== undefined && (
                 <div className={clsx(css.groups, 'scrollable')}>
                   <section role="group" aria-labelledby={`${id}-models`} className={css.group}>
@@ -529,36 +435,240 @@ export function ModelSelect(
                   </section>
                 </div>
               )}
-              {state.status === 'ready' && visibleModels.length === 0 && (
+              {state.status === 'ready' && (selectedGroup === undefined || visibleModels.length === 0) && (
                 <div className={css.empty}>{t('empty.models')}</div>
               )}
+
+              {effortChoices.length > 0 && (
+                <div className={css.effortBar} role="group" aria-label={t('effort.quickAria')}>
+                  <div className={css.effortBarLabel}>{t('effort.quick')}</div>
+                  <div className={css.effortOptions}>
+                    {effortChoices.map((level) => {
+                      const selected = effectiveEffort === level.effort
+                      return (
+                        <button
+                          ref={itemRef()}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          className={clsx(css.effortOption, selected && css.effortSelected)}
+                          key={level.key}
+                          title={level.description ?? level.label}
+                          disabled={busy}
+                          onClick={() => { chooseEffort(level.effort) }}
+                        >
+                          {level.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <button
+                ref={itemRef()}
+                type="button"
+                role="menuitem"
+                className={css.moreSettings}
+                onClick={showSettings}
+              >
+                <span className={css.optionCopy}>
+                  <span className={css.modelName}>{t('action.moreSettings')}</span>
+                  <span className={css.description}>{t('menu.settings')}</span>
+                </span>
+                <IconChevronRightOutline14 className={css.moreSettingsIcon} />
+              </button>
             </>
           )}
 
-          {effortChoices.length > 0 && (
-            <div className={css.effortBar} role="group" aria-label={t('effort.quickAria')}>
-              <div className={css.effortBarLabel}>{t('effort.quick')}</div>
-              <div className={css.effortOptions}>
-                {effortChoices.map((level) => {
-                  const selected = effectiveEffort === level.effort
-                  return (
-                    <button
-                      ref={itemRef()}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      className={clsx(css.effortOption, selected && css.effortSelected)}
-                      key={level.key}
-                      title={level.description ?? level.label}
-                      disabled={busy}
-                      onClick={() => { chooseEffort(level.effort) }}
-                    >
-                      {level.label}
-                    </button>
-                  )
-                })}
+          {pane === 'settings' && (
+            <>
+              <button
+                ref={itemRef()}
+                type="button"
+                role="menuitem"
+                aria-label={t('action.back')}
+                className={css.back}
+                onClick={() => { setPane('models') }}
+              >
+                <IconChevronLeftOutline14 className={css.backIcon} />
+                <span>{t('action.back')}</span>
+              </button>
+              {state.status === 'loading' && <div className={css.status}>{t('status.loading')}</div>}
+              {state.error !== null && lastActionRef.current === 'load' && (
+                <div className={css.error}>
+                  <span>{t('error.action', { message: state.error })}</span>
+                  <button type="button" className={css.retry} onClick={reload}>{t('action.reload')}</button>
+                </div>
+              )}
+              {state.failures.map(failure => (
+                <div className={css.warning} key={failure.id}>
+                  <span>{t('warning.groupLoad', { name: failure.name, message: failure.message })}</span>
+                  <button type="button" className={css.retry} onClick={reload}>{t('action.reload')}</button>
+                </div>
+              ))}
+
+              <div className={css.settingsLayout}>
+                <div className={css.settingsRail} role="group" aria-label={t('menu.settings')}>
+                  <button
+                    ref={itemRef()}
+                    type="button"
+                    role="menuitem"
+                    aria-pressed={settingsSection === 'provider'}
+                    className={clsx(css.settingsRow, settingsSection === 'provider' && css.settingsRowActive)}
+                    onMouseEnter={() => { setSettingsSection('provider') }}
+                    onFocus={() => { setSettingsSection('provider') }}
+                    onClick={() => { setSettingsSection('provider') }}
+                  >
+                    <span className={css.settingsRowCopy}>
+                      <span className={css.settingsRowLabel}>{t('settings.provider')}</span>
+                      <span className={css.settingsRowValue}>{selectedGroup?.name ?? t('settings.unavailable')}</span>
+                    </span>
+                    <IconChevronRightOutline14 className={css.settingsRowIcon} />
+                  </button>
+                  <button
+                    ref={itemRef()}
+                    type="button"
+                    role="menuitem"
+                    aria-pressed={settingsSection === 'effort'}
+                    className={clsx(css.settingsRow, settingsSection === 'effort' && css.settingsRowActive)}
+                    disabled={effortChoices.length === 0}
+                    onMouseEnter={() => { setSettingsSection('effort') }}
+                    onFocus={() => { setSettingsSection('effort') }}
+                    onClick={() => { setSettingsSection('effort') }}
+                  >
+                    <span className={css.settingsRowCopy}>
+                      <span className={css.settingsRowLabel}>{t('settings.effort')}</span>
+                      <span className={css.settingsRowValue}>{effortLabel ?? t('settings.unavailable')}</span>
+                    </span>
+                    <IconChevronRightOutline14 className={css.settingsRowIcon} />
+                  </button>
+                </div>
+
+                {settingsSection === 'provider' ? (
+                  <div className={css.settingsPanel} role="group" aria-label={t('settings.provider')}>
+                    <div className={css.settingsPanelTitle}>
+                      {hoveredProvider?.name ?? t('empty.providers')}
+                    </div>
+                    <div className={css.settingsPanelBody}>
+                      <div className={clsx(css.settingsProviderList, 'scrollable')}>
+                        {visibleGroups.map((group) => {
+                          const groupChoices = choicesByProvider.get(group.id) ?? []
+                          const providerMatches = normalizedSearch !== ''
+                            && (group.name.toLowerCase().includes(normalizedSearch)
+                              || group.id.toLowerCase().includes(normalizedSearch))
+                          const matchedModels = normalizedSearch === '' || providerMatches
+                            ? group.models.length
+                            : groupChoices.filter(choice => choice.searchText.includes(normalizedSearch)).length
+                          const hovered = hoveredProvider?.id === group.id
+                          return (
+                            <button
+                              ref={itemRef()}
+                              type="button"
+                              role="menuitem"
+                              aria-current={hovered ? 'true' : undefined}
+                              className={clsx(css.settingsProviderOption, hovered && css.settingsProviderOptionActive)}
+                              key={group.id}
+                              title={group.name}
+                              onMouseEnter={() => { setHoveredProviderId(group.id) }}
+                              onFocus={() => { setHoveredProviderId(group.id) }}
+                              onClick={() => { setHoveredProviderId(group.id) }}
+                            >
+                              <span className={css.optionCopy}>
+                                <span className={css.modelName}>{group.name}</span>
+                                <span className={css.description}>
+                                  {t('provider.models', { count: matchedModels })}
+                                </span>
+                              </span>
+                            </button>
+                          )
+                        })}
+                        {state.status === 'ready' && visibleGroups.length === 0 && (
+                          <div className={css.empty}>{t('empty.providers')}</div>
+                        )}
+                      </div>
+                      <div className={clsx(css.settingsModelPreview, 'scrollable')}>
+                        {visibleHoveredProviderChoices.map((choice) => {
+                          const selected = state.current?.provider === choice.group.id
+                            && state.current.model === choice.model.id
+                          return (
+                            <button
+                              ref={itemRef()}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={selected}
+                              className={clsx(css.option, selected && css.selected)}
+                              key={choice.key}
+                              title={choice.label}
+                              disabled={busy}
+                              onClick={() => { choose(choice.selection) }}
+                            >
+                              <span className={css.optionCopy}>
+                                <span className={css.modelName}>{choice.label}</span>
+                                {choice.description !== undefined && (
+                                  <span className={css.description}>{choice.description}</span>
+                                )}
+                              </span>
+                              <span className={css.check}>
+                                {selected ? <IconCheckOutline16 /> : null}
+                              </span>
+                            </button>
+                          )
+                        })}
+                        {state.status === 'ready' && visibleHoveredProviderChoices.length === 0 && (
+                          <div className={css.empty}>{t('empty.models')}</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className={css.settingsPanel} role="group" aria-label={t('settings.effort')}>
+                    <div className={css.settingsPanelTitle}>{t('effort.quick')}</div>
+                    {effortChoices.length > 0 ? (
+                      <>
+                        <div className={css.settingsEffortOptions}>
+                          {effortChoices.map((level) => {
+                            const selected = effectiveEffort === level.effort
+                            return (
+                              <button
+                                ref={itemRef()}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={selected}
+                                className={clsx(css.settingsEffortOption, selected && css.effortSelected)}
+                                key={level.key}
+                                title={level.description ?? level.label}
+                                disabled={busy}
+                                onMouseEnter={() => { setHoveredEffortId(level.key) }}
+                                onFocus={() => { setHoveredEffortId(level.key) }}
+                                onClick={() => { chooseEffort(level.effort) }}
+                              >
+                                <span className={css.optionCopy}>
+                                  <span className={css.modelName}>{level.label}</span>
+                                  {level.description !== undefined && (
+                                    <span className={css.description}>{level.description}</span>
+                                  )}
+                                </span>
+                                <span className={css.check}>
+                                  {selected ? <IconCheckOutline16 /> : null}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                        {hoveredEffort !== undefined && (
+                          <div className={css.settingsDescription}>
+                            {hoveredEffort.description ?? hoveredEffort.label}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className={css.empty}>{t('settings.unavailable')}</div>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
+            </>
           )}
         </div>
       )}

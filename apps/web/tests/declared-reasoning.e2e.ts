@@ -1,5 +1,5 @@
 // Web e2e scenario: a hand-declared model's `reasoningEfforts` reaches the
-// composer's inline effort slider and expanded picker — the levels a settings
+// composer's model dropdown and expanded settings — the levels a settings
 // profile declares are exactly what the UI offers, and picking one records it
 // with the Agent default.
 // Zero model calls: declaring, describing, and switching are settings/llm
@@ -86,16 +86,25 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await expect.poll(() => trigger.getAttribute('aria-label'), { timeout: 10_000 })
       .toBe('选择模型，当前 Acme Think，推理等级 High')
 
-    // The compact composer slider uses the same advertised levels. End is the
-    // keyboard equivalent of dragging the thumb to Max and commits on release.
-    const slider = page.getByRole('slider', { name: '推理强度' })
-    await expect.poll(() => slider.getAttribute('aria-valuetext'), { timeout: 10_000 }).toBe('High')
-    await slider.press('End')
+    // More settings keeps the provider and effort inventories discoverable
+    // without changing the common current-provider surface. Hovering a
+    // provider reveals its model preview and hovering the effort row reveals
+    // exactly the same adapter-owned levels.
+    await trigger.click()
+    await page.getByRole('menuitem', { name: /更多设置/ }).click()
+    await page.getByRole('group', { name: '提供方' })
+      .getByRole('menuitem', { name: /Acme Gateway/ }).hover()
+    await expect.poll(() => page.getByRole('menuitemradio', { name: 'Acme Think' }).count(), { timeout: 10_000 })
+      .toBe(1)
+    await page.getByRole('menuitem', { name: /推理强度/ }).hover()
+    const settingsLevels = page.getByRole('group', { name: '推理强度' }).getByRole('menuitemradio')
+    await expect.poll(async () => settingsLevels.allTextContents(), { timeout: 10_000 })
+      .toEqual(['Default', 'Off', 'High', 'Max'])
+    await settingsLevels.filter({ hasText: 'Max' }).click()
     await expect.poll(
       async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'),
       { timeout: 10_000 },
     ).toContain('reasoningEffort: max')
-    await expect.poll(() => slider.getAttribute('aria-valuetext'), { timeout: 10_000 }).toBe('Max')
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

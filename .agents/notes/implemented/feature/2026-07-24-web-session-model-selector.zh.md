@@ -16,7 +16,7 @@ Web Host 为每个新建或恢复的 Agent 安装 `ModelSelection`。如果会�
 
 浏览器中的 `ModelDirectoryResolver` 为每个实时会话持有一个 `ModelDirectory`。其快照包含当前完整的 `ModelSelection`、分组目录、提供方失败记录、操作错误，以及 `idle`、`loading`、`ready`、`selecting`、`error` 状态。挂载时会预先填充触发器标签，此后每次打开菜单都会刷新目录。目录与选择调用共用操作代次，防止较早响应覆盖较新结果；连接重置会先丢弃当前进程中的投影，再恢复 Host 选择。失败时保留先前的选择和可用分组。
 
-`@deepseek-ai/dsh-client-ui-conversation` 将会话作用域的单实例 slot `conversation.input.model` 声明为其输入栏 entry 的子 slot。InputBar 在尾部控件区将该 seat 渲染于 pending 指示器与主按钮之前；该 seat 接收输入栏的 `locked` owner prop 与会话作用域。`@deepseek-ai/dsh-client-ui-model-selection` 占用该 seat，并在同一目录上提供 `/model`。其紧凑型触发器显示目录中的确切模型名称，composer 旁边直接显示 ChatGPT 风格的推理强度拖动条。选择器先列出 Provider，再打开所选 Provider 的模型列表；共享搜索框会过滤 Provider 名称、ID 与模型元数据。当前选择不在分组中时，触发器显示 `Select model`，模型列表不标记任何活动行，拖动条与展开后的推理选项都保持隐藏；选择一个已列出的模型，会通过共享的选择路径赋值完整选择。展开选择器后直接呈现适配器排序的带名称推理级别；仅当适配器没有配置模型默认值时，才显示提供方默认值行。该呈现决策记录在[Provider 优先选择器说明](2026-08-15-web-provider-first-model-picker.md)中。
+`@deepseek-ai/dsh-client-ui-conversation` 将会话作用域的单实例 slot `conversation.input.model` 声明为其输入栏 entry 的子 slot。InputBar 在尾部控件区将该 seat 渲染于 pending 指示器与主按钮之前；该 seat 接收输入栏的 `locked` owner prop 与会话作用域。`@deepseek-ai/dsh-client-ui-model-selection` 占用该 seat，并在同一目录上提供 `/model`。其紧凑型触发器显示目录中的确切模型名称。第一次打开下拉栏时显示当前 Provider 的模型和确切模型由适配器提供的推理级别；点击“更多设置”后进入 Provider／模型预览与推理强度布局，悬停 Provider 显示其模型，悬停推理强度显示可用级别。第一个界面的搜索框过滤当前 Provider 模型，设置界面过滤 Provider／模型元数据。当前选择不在分组中时，触发器显示 `Select model`，模型列表不标记任何活动行，推理强度控件保持隐藏；选择一个已列出的模型，会通过共享的选择路径赋值完整选择。仅当适配器没有配置模型默认值时，才显示提供方默认值行。该呈现决策记录在[模型选择器设置说明](2026-08-15-web-provider-first-model-picker.md)中。
 
 生产环境的浏览器名册由 `apps/cli/config/base.cordis.yml` 与 `apps/cli/config/web.cordis.yml` 共同组装；模型功能对应其中一行 `dsh.client` 配置项，而不是 Web boot 代码中硬编码的包。其包 manifest（元数据清单）将加载顺序置于运行时与命令功能之后；Cordis 服务注入则等待 conversation slot 可用，再注册 composer 占用方。
 
@@ -36,8 +36,8 @@ Web Host 为每个新建或恢复的 Agent 安装 `ModelSelection`。如果会�
 
 ## 影响
 
-任何由 Host 支撑的 Web 对话（包括空白会话）都可以在动态发现的提供方分组、提供方声明的速度别名和适配器持有的推理级别之间切换，而无需显示重复的 `provider/model` 标签。实际采用的选择会在恢复和重连后保留；目录名称与 tier 标签仅用于呈现，而选择和持久化使用提供方／模型／推理强度 ID。某个提供方的目录或精确元数据不可用时，只有相应分组会降级。提供方／模型变更可能降低提供方侧的缓存复用率，但选择器不会添加任何提示词内容，也不会干扰正在执行的步骤。没有推理元数据的模型不显示内联拖动条或展开后的推理选项。
+任何由 Host 支撑的 Web 对话（包括空白会话）都可以在动态发现的提供方分组、提供方声明的速度别名和适配器持有的推理级别之间切换，而无需显示重复的 `provider/model` 标签。实际采用的选择会在恢复和重连后保留；目录名称与 tier 标签仅用于呈现，而选择和持久化使用提供方／模型／推理强度 ID。某个提供方的目录或精确元数据不可用时，只有相应分组会降级。提供方／模型变更可能降低提供方侧的缓存复用率，但选择器不会添加任何提示词内容，也不会干扰正在执行的步骤。没有推理元数据的模型不显示推理强度控件。
 
 ## 测试
 
-Host 测试固定分组发现、目录与精确元数据失败隔离、已记录推理强度恢复且不注入陈旧行、不受目录约束的未列出模型选择、不支持的推理强度拒绝、默认值具体化，以及切换仅影响下一次组装。客户端测试固定共享目录、重连恢复与完整选择提交。组件测试固定 Provider 优先导航、Provider／模型搜索、动态推理强度标签、说明、内联拖动条提交、展开后的推理选项、“标准／快／超快”行、别名选择，以及缺席模型行的 `Select model` 回退。无密钥 built-app fixture（测试前置数据）加载生产模型插件，选择 OpenAI 的 GPT-5 及其 Max 推理强度，发起一个轮次，并验证下一条生成的响应会报告两个 ID；DeepSeek 配置 fixture 会省略活动目录行，在选择替代模型之前固定该回退。
+Host 测试固定分组发现、目录与精确元数据失败隔离、已记录推理强度恢复且不注入陈旧行、不受目录约束的未列出模型选择、不支持的推理强度拒绝、默认值具体化，以及切换仅影响下一次组装。客户端测试固定共享目录、重连恢复与完整选择提交。组件测试固定当前 Provider 模型界面、设置界面的悬停预览、Provider／模型搜索、动态推理强度标签与说明、展开后的推理选项、“标准／快／超快”行、别名选择、选择错误，以及缺席模型行的 `Select model` 回退。无密钥 built-app fixture（测试前置数据）加载生产模型插件，选择 OpenAI 的 GPT-5 及其 Max 推理强度，发起一个轮次，并验证下一条生成的响应会报告两个 ID；DeepSeek 配置 fixture 会省略活动目录行，在选择替代模型之前固定该回退。
