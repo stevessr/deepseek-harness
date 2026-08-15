@@ -93,6 +93,13 @@ export default defineConfig({
   plugins: [rejectStandaloneServe(), react()],
   build: {
     sourcemap: true,
+    // Chunk ceiling above Vite's 500 kB default. Both chunks that exceed it
+    // are deliberate and unsplittable: `vendor` (745 kB minified / 181 kB
+    // gzip) is ONE stable caching chunk by design (see VENDOR_PACKAGES), and
+    // lazy @shikijs/langs grammars ship one chunk per language — cpp alone is
+    // 638 kB minified / 47 kB gzip. 800 kB keeps the warning meaningful for
+    // any future chunk that grows past these without being split.
+    chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
         // Output layout: the two main chunks stay at assets/ root; lazy
