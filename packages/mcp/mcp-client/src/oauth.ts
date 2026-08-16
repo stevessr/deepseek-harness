@@ -293,6 +293,8 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
   private readonly listeners = new Set<() => void>()
   private readonly stateStore: McpOAuthStateStore | undefined
   private readonly stateReady: Promise<void>
+  /** Distinguishes an absent credential from a persisted OAuth record, including logout state. */
+  private restoredRecord = false
   /** Prevents status consumers from treating an asynchronous restore as an unauthenticated state. */
   private stateLoaded: boolean
   private persistTail: Promise<void> = Promise.resolve()
@@ -358,6 +360,17 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
   clientInformation(): OAuthClientInformationMixed | undefined | Promise<OAuthClientInformationMixed | undefined> {
     if (this.stateStore === undefined) return this.clientInfo
     return this.stateReady.then(() => this.clientInfo)
+  }
+
+  /**
+   * Wait for durable state loading and report whether a persisted OAuth record
+   * existed. An empty record after logout remains positive evidence that this
+   * endpoint has an OAuth session, while an absent record does not.
+   * @returns whether durable state identified this endpoint as OAuth-managed.
+   */
+  async restoreReady(): Promise<boolean> {
+    await this.stateReady
+    return this.restoredRecord
   }
 
   /** @param clientInformation - registration response committed for future sessions. */
@@ -471,6 +484,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
     try {
       const state = await store.load()
       if (state === undefined) return
+      this.restoredRecord = true
       if (this.staticClientId === undefined && state.clientInformation !== undefined) {
         this.clientInfo = state.clientInformation
       }

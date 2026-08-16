@@ -24,8 +24,8 @@ import { createTransport } from './transport.ts'
 import { syncTools } from './tools.ts'
 import type { McpToolInventoryEntry, ToolBridgeOptions, ToolDisposers, ToolSyncManagement } from './tools.ts'
 import type { McpServerConfig } from './index.ts'
-import { automaticMcpOAuthConfig, createMcpOAuthStateStore, ensureMcpOAuthRegistry, McpOAuthProvider } from './oauth.ts'
-import type { McpOAuthControl, McpOAuthServerControl } from './oauth.ts'
+import { automaticMcpOAuthConfig, ensureMcpOAuthRegistry, McpOAuthProvider } from './oauth.ts'
+import type { McpOAuthControl, McpOAuthServerControl, McpOAuthStateStore } from './oauth.ts'
 /** Automatic reconnect policy for one MCP server connection. */
 export interface ReconnectConfig {
   /** Reconnect automatically after a lost connection (default true). */
@@ -98,6 +98,14 @@ export interface ConnectionOutcome {
   error?: unknown
 }
 
+/** OAuth dependencies resolved by the plugin's owning lifecycle before connection startup. */
+export interface ConnectionDependencies {
+  /** Confidential-client secret resolved from the active credential provider. */
+  oauthClientSecret?: string
+  /** Durable OAuth state store bound to the active credential provider. */
+  oauthStateStore?: McpOAuthStateStore
+}
+
 /** Handle for one plugin instance's supervised connection. */
 export interface ConnectionHandle {
   /** Settles when the first connection attempt completes (success or failure). */
@@ -115,14 +123,14 @@ export interface ConnectionHandle {
  * @param ctx - Cordis context providing the `tools` registry and logger.
  * @param config - Resolved plugin config selecting the transport and server identity.
  * @param policy - Resolved reconnect policy from {@link resolveReconnectPolicy}.
- * @param oauthClientSecret - credential-provider value for a pre-registered confidential client.
+ * @param dependencies - OAuth secrets and durable state resolved by the owning plugin lifecycle.
  * @returns Handle with a `ready` promise for startup-await and a `dispose` for teardown.
  */
 export function startConnection(
   ctx: Context,
   config: McpServerConfig,
   policy: ResolvedReconnectPolicy,
-  oauthClientSecret?: string,
+  dependencies: ConnectionDependencies = {},
 ): ConnectionHandle {
   const label = `mcp-client(${config.serverName})`
   const opts: ToolBridgeOptions = {
@@ -142,14 +150,9 @@ export function startConnection(
   const oauthConfig = config.transport === 'streamable-http'
     ? config.oauth ?? automaticOAuth
     : undefined
-  const oauthStateStore = config.transport !== 'streamable-http' || oauthConfig === undefined
-    ? undefined
-    : (() => {
-      const credentials = ctx.get('credentials')
-      return credentials === undefined
-        ? undefined
-        : createMcpOAuthStateStore(credentials, config.serverName, config.url, oauthConfig.clientId)
-    })()
+  const oauthStateStore = config.transport === 'streamable-http' && oauthConfig !== undefined
+    ? dependencies.oauthStateStore
+    : undefined
   const registry = ensureMcpOAuthRegistry(ctx)
   let disposed = false
   /** Current generation: the connecting or connected client; undefined during backoff waits and after final failure. */
@@ -336,9 +339,11 @@ export function startConnection(
     })),
     setToolEnabled,
   }
+  let oauthAttached = false
   function registerOAuth(): void {
-    if (oauth === undefined) return
+    if (disposed || oauth === undefined || oauthAttached) return
     registry.attachOAuth(config.serverName, oauth)
+    oauthAttached = true
   }
   const unregisterManagement = registry.register(config.serverName, undefined, serverControl)
   const oauth = oauthConfig === undefined
@@ -346,10 +351,11 @@ export function startConnection(
     : new McpOAuthProvider(
       oauthConfig,
       () => { wakeReconnect() },
-      oauthClientSecret,
+      dependencies.oauthClientSecret,
       automaticOAuth === undefined ? undefined : registerOAuth,
       oauthStateStore,
     )
+  const restoredOAuth = oauth?.restoreReady() ?? Promise.resolve(false)
   if (oauth !== undefined && automaticOAuth === undefined) registerOAuth()
 
   /**
@@ -363,6 +369,8 @@ export function startConnection(
    * @param startup - Whether this is the plugin's activation attempt.
    */
   async function connectGeneration(startup: boolean): Promise<void> {
+    if (await restoredOAuth) registerOAuth()
+    if (disposed) return
     const generation = new Client(
       { name: 'dsh-mcp-client', version: '0.0.1' },
       { capabilities: {} },
@@ -459,8 +467,8 @@ export function startConnection(
     ready,
     ...oauth === undefined ? {} : { oauth },
     async dispose(): Promise<void> {
-      unregisterManagement?.()
       disposed = true
+      unregisterManagement()
       if (reconnectTimer !== undefined) {
         clearTimeout(reconnectTimer)
         reconnectTimer = undefined

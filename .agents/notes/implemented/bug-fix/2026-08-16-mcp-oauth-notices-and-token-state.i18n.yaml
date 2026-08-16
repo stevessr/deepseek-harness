@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-08-16-mcp-oauth-notices-and-token-state.md
-2026-08-16-mcp-oauth-notices-and-token-state.md: eadb0e92e8e56a5da60bfcc5fc7d369871de64e9
-2026-08-16-mcp-oauth-notices-and-token-state.zh.md: f97ef9e06a3d063e68674386be78ca1967d3bc62
+2026-08-16-mcp-oauth-notices-and-token-state.md: ddcf28abf5883d9f0556d1c6556c75aa2db5bb3e
+2026-08-16-mcp-oauth-notices-and-token-state.zh.md: 0208a3e2010e20b4d7dae1ce5b17947c8d1064f3

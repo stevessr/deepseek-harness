@@ -967,6 +967,7 @@ describe('createTransport', () => {
     const store = createMcpOAuthStateStore(credentials, 'remote', 'https://mcp.example.test')
     const config = { redirectUrl: 'http://127.0.0.1/callback' }
     const first = new McpOAuthProvider(config, () => {}, undefined, undefined, store)
+    await expect(first.restoreReady()).resolves.toBe(false)
 
     await Promise.resolve(first.saveClientInformation({
       client_id: 'registered-client',
@@ -985,6 +986,7 @@ describe('createTransport', () => {
     }))
 
     const restarted = new McpOAuthProvider(config, () => {}, undefined, undefined, store)
+    await expect(restarted.restoreReady()).resolves.toBe(true)
     await expect(restarted.tokens()).resolves.toEqual({
       access_token: 'rotated-access-secret',
       refresh_token: 'refresh-secret',
@@ -1001,7 +1003,31 @@ describe('createTransport', () => {
     await expect(restarted.tokens()).resolves.toBeUndefined()
     expect(restarted.getStatus()).toEqual({ configured: true, authorized: false })
     expect(JSON.parse(values.values().next().value as string)).not.toHaveProperty('tokens')
+    const loggedOutRestart = new McpOAuthProvider(config, () => {}, undefined, undefined, store)
+    await expect(loggedOutRestart.restoreReady()).resolves.toBe(true)
+    expect(loggedOutRestart.getStatus()).toEqual({ configured: true, authorized: false })
     expect(setCredential).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not treat a failed durable-state load as prior OAuth detection', async () => {
+    const provider = new McpOAuthProvider(
+      { redirectUrl: 'http://127.0.0.1/callback' },
+      () => {},
+      undefined,
+      undefined,
+      {
+        load: async () => { throw new Error('secret load detail') },
+        save: async () => {},
+      },
+    )
+
+    await expect(provider.restoreReady()).resolves.toBe(false)
+    expect(provider.getStatus()).toEqual({
+      configured: true,
+      authorized: false,
+      error: 'MCP OAuth saved authorization could not be loaded',
+    })
+    expect(JSON.stringify(provider.getStatus())).not.toContain('secret load detail')
   })
 
   it('rejects an authorization code paired with a different OAuth state', async () => {

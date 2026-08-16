@@ -184,6 +184,118 @@ describe('reconnect supervisor', () => {
     expect(instances).toHaveLength(2)
   })
 
+  it('restores automatic OAuth before the first connection and publishes authorized status', async () => {
+    ctx.provide('webServer', {
+      host: '127.0.0.1',
+      port: 4312,
+      register: () => () => {},
+    } as never)
+    const load: PromiseWithResolvers<{
+      tokens: { access_token: string; refresh_token: string; token_type: string }
+    } | undefined> = Promise.withResolvers()
+    const config = httpConfig()
+    delete config.oauth
+    const handle = startConnection(
+      ctx,
+      config,
+      resolveReconnectPolicy(config.reconnect, 'test reconnect'),
+      {
+        oauthStateStore: {
+          load: () => load.promise,
+          save: async () => {},
+        },
+      },
+    )
+
+    await Promise.resolve()
+    expect(instances).toHaveLength(0)
+    expect(ensureMcpOAuthRegistry(ctx).list()).toEqual([{
+      serverName: 'oauth-srv',
+      connected: false,
+      tools: [],
+    }])
+
+    load.resolve({
+      tokens: {
+        access_token: 'restored-access-secret',
+        refresh_token: 'restored-refresh-secret',
+        token_type: 'Bearer',
+      },
+    })
+    await handle.ready
+
+    expect(mockConnect).toHaveBeenCalledOnce()
+    expect(ensureMcpOAuthRegistry(ctx).list()).toEqual([{
+      serverName: 'oauth-srv',
+      status: { configured: true, authorized: true },
+      connected: true,
+      tools: [{ name: 'mcp__oauth-srv__remote', description: '', enabled: true }],
+    }])
+    expect(JSON.stringify(ensureMcpOAuthRegistry(ctx).list())).not.toContain('restored-access-secret')
+    await handle.dispose()
+  })
+
+  it('does not connect or publish OAuth after disposal during durable-state restore', async () => {
+    ctx.provide('webServer', {
+      host: '127.0.0.1',
+      port: 4312,
+      register: () => () => {},
+    } as never)
+    const load: PromiseWithResolvers<{
+      tokens: { access_token: string; token_type: string }
+    } | undefined> = Promise.withResolvers()
+    const config = httpConfig()
+    delete config.oauth
+    const handle = startConnection(
+      ctx,
+      config,
+      resolveReconnectPolicy(config.reconnect, 'test reconnect'),
+      {
+        oauthStateStore: {
+          load: () => load.promise,
+          save: async () => {},
+        },
+      },
+    )
+
+    const disposing = handle.dispose()
+    load.resolve({ tokens: { access_token: 'restored-secret', token_type: 'Bearer' } })
+    await disposing
+    await handle.ready
+
+    expect(instances).toHaveLength(0)
+    expect(ensureMcpOAuthRegistry(ctx).list()).toEqual([])
+  })
+
+  it('does not publish automatic OAuth for an absent persisted record', async () => {
+    ctx.provide('webServer', {
+      host: '127.0.0.1',
+      port: 4312,
+      register: () => () => {},
+    } as never)
+    const config = httpConfig()
+    delete config.oauth
+    const handle = startConnection(
+      ctx,
+      config,
+      resolveReconnectPolicy(config.reconnect, 'test reconnect'),
+      {
+        oauthStateStore: {
+          load: async () => undefined,
+          save: async () => {},
+        },
+      },
+    )
+
+    await handle.ready
+    expect(ensureMcpOAuthRegistry(ctx).list()).toEqual([{
+      serverName: 'oauth-srv',
+      connected: true,
+      tools: [{ name: 'mcp__oauth-srv__remote', description: '', enabled: true }],
+    }])
+    await handle.dispose()
+  })
+
   it('lets an OAuth card toggle synchronized tools and manually reconnect after automatic retries are disabled', async () => {
     ctx.provide('webServer', {
       host: '127.0.0.1',

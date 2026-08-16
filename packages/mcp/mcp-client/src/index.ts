@@ -16,20 +16,21 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
-import type { ConnectionHandle, ReconnectConfig } from './connection.ts'
+import type { ConnectionDependencies, ConnectionHandle, ReconnectConfig } from './connection.ts'
 // Side-effect type import: declaration-merges `ctx.tools` onto Context.
 import type {} from '@deepseek-ai/dsh-tools'
+import { createMcpOAuthStateStore } from './oauth.ts'
 
 export type {
   McpManagedTool, McpOAuthControl, McpOAuthEntry, McpOAuthPersistedState, McpOAuthRegistry, McpOAuthServerControl,
   McpOAuthStateStore, McpOAuthStatus,
 } from './oauth.ts'
 export { automaticMcpOAuthConfig, MCP_OAUTH_CALLBACK_PATH, McpOAuthProvider } from './oauth.ts'
-export type { ConnectionHandle, ConnectionOutcome } from './connection.ts'
+export type { ConnectionDependencies, ConnectionHandle, ConnectionOutcome } from './connection.ts'
 export { resolveReconnectPolicy, startConnection } from './connection.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
 /** Cordis plugin name used by loader diagnostics. */
@@ -286,10 +287,12 @@ function validateConfig(config: Config): void {
   validateServerConfig(config)
 }
 
-async function resolveOAuthClientSecret(ctx: Context, config: StreamableHttpConfig): Promise<string | undefined> {
+async function resolveOAuthClientSecret(
+  credentials: CredentialProvider | undefined,
+  config: StreamableHttpConfig,
+): Promise<string | undefined> {
   const reference = config.oauth?.clientSecretEnv
   if (reference === undefined) return undefined
-  const credentials = ctx.get('credentials')
   if (credentials === undefined) {
     throw new Error(`mcp-client(${config.serverName}): oauth.clientSecretEnv requires the credentials service`)
   }
@@ -300,12 +303,23 @@ async function resolveOAuthClientSecret(ctx: Context, config: StreamableHttpConf
   return value
 }
 
+async function resolveConnectionDependencies(ctx: Context, config: McpServerConfig): Promise<ConnectionDependencies> {
+  if (config.transport !== 'streamable-http') return {}
+  const credentials = ctx.get('credentials')
+  const oauthClientSecret = await resolveOAuthClientSecret(credentials, config)
+  const oauthStateStore = credentials === undefined
+    ? undefined
+    : createMcpOAuthStateStore(credentials, config.serverName, config.url, config.oauth?.clientId)
+  return {
+    ...oauthClientSecret === undefined ? {} : { oauthClientSecret },
+    ...oauthStateStore === undefined ? {} : { oauthStateStore },
+  }
+}
+
 async function startConfiguredConnection(ctx: Context, config: McpServerConfig): Promise<ConnectionHandle> {
   const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`)
-  const oauthClientSecret = config.transport === 'streamable-http'
-    ? await resolveOAuthClientSecret(ctx, config)
-    : undefined
-  return startConnection(ctx, config, reconnect, oauthClientSecret)
+  const dependencies = await resolveConnectionDependencies(ctx, config)
+  return startConnection(ctx, config, reconnect, dependencies)
 }
 
 /** OAuth-capable HTTP connections keep activation responsive while authorization waits for the user. */

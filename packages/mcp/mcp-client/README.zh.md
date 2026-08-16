@@ -80,10 +80,13 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 | 服务 | 用途 |
 |---|---|
 | `ctx.tools` | 注册／注销 MCP 工具 |
+| `ctx.settings` | 可选地加载并监听设置驱动的服务器列表 |
+| `ctx.webServer` | 可选地承载自动 OAuth redirect 与 callback |
+| `ctx.credentials` | 可选地解析 client secret 并持久化 OAuth 注册信息与 token；Web 组合包会在启动 MCP manager 前要求该服务就绪 |
 
 ## Streamable HTTP 的 OAuth 2.0
 
-每个 Streamable HTTP 连接在存在 WebServer 时都会自动探测 OAuth：MCP SDK 使用一个实时状态保存在内存中的 OAuth provider，先在没有 token 的情况下发送首个请求，只有服务器返回认证 challenge 后才开始 RFC 9728／RFC 8414 discovery。因此公开服务不需要手动勾选 OAuth。自动生成的回调地址是 `http://127.0.0.1:<绑定端口>/mcp/oauth/callback?serverName=<名称>`。静态组合可用 `oauth` 提供回调 URL、client 名称、预注册 client ID、client secret 的凭据引用和 scopes；设置驱动的管理器会拒绝该字段，自定义 MCP 页面也没有 OAuth 覆盖项控件。secret reference 必须同时配置 client ID，并通过 `ctx.credentials` 解析；动态 client 注册信息与 token 集会使用按服务器生成的凭据引用写入凭据存储，而 discovery 状态与 PKCE 只保存在进程内。恢复的状态会在 provider 报告待处理授权 URL 前加载；授权服务器省略新的 refresh token 时，access token 更新会保留已有的 refresh token。静态 `headers` 仍受支持，并会与 OAuth 请求一起发送。具备 OAuth 能力的 HTTP 激活不论 `failOnStartupError` 取值都会延后等待状态，使 Host 与 Web UI 可在发现或授权待完成期间加载。
+每个 Streamable HTTP 连接在存在 WebServer 时都会自动探测 OAuth。没有已保存状态时，MCP SDK 先在没有 token 的情况下发送首个请求，只有服务器返回认证 challenge 后才开始 RFC 9728／RFC 8414 discovery，因此公开服务不需要手动勾选 OAuth。存在已保存状态时，注册信息与 token 会在首次网络请求前完成加载，恢复的自动 OAuth 服务也会立即在管理界面显示为已授权。自动生成的回调地址是 `http://127.0.0.1:<绑定端口>/mcp/oauth/callback?serverName=<名称>`。静态组合可用 `oauth` 提供回调 URL、client 名称、预注册 client ID、client secret 的凭据引用和 scopes；设置驱动的管理器会拒绝该字段，自定义 MCP 页面也没有 OAuth 覆盖项控件。secret reference 必须同时配置 client ID，并通过 `ctx.credentials` 解析；动态 client 注册信息与 token 集会使用按服务器生成的凭据引用写入凭据存储，而 discovery 状态与 PKCE 只保存在进程内。交付的 Web profile 默认等待凭据提供方，并将这些记录持久化到 `$DSH_HOME/.credentials.yaml`。需要持久登录的自定义组合必须组合一个可写的凭据提供方，并在 MCP 配置项的 `inject` 列表中声明 `credentials`；没有该服务时，OAuth 状态只保存在进程内，Host 重启后需要重新授权。授权服务器省略新的 refresh token 时，access token 更新会保留已有的 refresh token。静态 `headers` 仍受支持，并会与 OAuth 请求一起发送。具备 OAuth 能力的 HTTP 激活不论 `failOnStartupError` 取值都会延后等待状态，使 Host 与 Web UI 可在发现或授权待完成期间加载。
 
 按 effect 作用域注册的回调地址是 `/mcp/oauth/callback`。它要求授权 code 与匹配的 OAuth state，并接受可选的 server 名称；省略名称时必须恰好完成一个待处理流程，然后唤醒连接 supervisor 重连。Host 在内部完成该回调；浏览器绝不会提交授权 code。发现确认某台 OAuth 服务器后，其“插件配置”卡片可打开或复制待处理授权 URL、请求手动重连，以及启用或停用最近一次成功同步中的工具。工具选择只保存在进程内，在连接释放或 Host 重启时重置。回调响应是固定文本，使用 `no-store` 缓存，并且绝不会回显 code、token、verifier 或 client secret。没有存活的 OAuth HTTP client 时，可选 Host bridge 与卡片会干净地隐藏。
 

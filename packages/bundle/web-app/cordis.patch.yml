@@ -112,9 +112,11 @@
 
     # Settings-backed MCP manager. The manager is dormant until the WebUI
     # writes one or more custom server entries under the `mcp` namespace.
+    # Credentials are a lifecycle dependency so restored OAuth state is loaded
+    # before the manager creates an HTTP connection.
     - id: mcp-client-settings
       name: '@deepseek-ai/dsh-mcp-client'
-      inject: [webServer]
+      inject: [webServer, credentials]
       config:
         servers: []
 
