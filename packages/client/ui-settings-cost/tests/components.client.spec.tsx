@@ -238,7 +238,8 @@ describe('CostSection', () => {
     const chart = document.querySelector('[data-cost-timeline]')
     expect(chart).not.toBeNull()
     expect(chart?.querySelector('svg')).not.toBeNull()
-    expect(chart?.querySelectorAll('path').length).toBeGreaterThan(0)
+    expect(chart?.querySelectorAll('.recharts-area-dot, .recharts-line-dot').length).toBeGreaterThan(0)
+    expect(chart?.querySelector('.recharts-tooltip-wrapper')).not.toBeNull()
     expect(chart?.querySelector('table')).toBeNull()
     // Pricing rows with display names and source badges.
     expect(screen.getByText('DeepSeek Chat')).toBeDefined()

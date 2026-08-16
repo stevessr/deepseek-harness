@@ -7,7 +7,7 @@
  * reload.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {
   CostSummary, CostUsageDimension, CostUsageGranularity,
@@ -18,6 +18,8 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type { SessionListState, WorkspaceListState } from '@deepseek-ai/dsh-client-runtime/client'
 import { Button, IconPlusOutline16, Input, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-web-react'
+import { Area, AreaChart, CartesianGrid, Line, Tooltip, XAxis, YAxis } from 'recharts'
+import type { TooltipContentProps } from 'recharts'
 import {
   CostSettingsStore, DEFAULT_COST_SELECTION, formatBucketLabel, formatTokens, formatUsd, totalInputTokens,
   type CostUsageSelection,
@@ -166,11 +168,13 @@ function resolveSelection(
 
 const CHART_WIDTH = 720
 const CHART_HEIGHT = 280
-const CHART_LEFT = 52
-const CHART_RIGHT = 16
-const CHART_TOP = 18
-const CHART_BOTTOM = 42
 const SERIES_COLOR_COUNT = 4
+const SERIES_COLORS = [
+  'var(--dsw-alias-state-business-primary)',
+  'var(--dsw-alias-state-success-primary)',
+  'var(--dsw-alias-state-warn-primary)',
+  'var(--dsw-alias-state-error-primary)',
+] as const
 
 type UsageRecord = {
   readonly inputTokens: number
@@ -185,30 +189,6 @@ function usageVolume(usage: UsageRecord): number {
 }
 
 /** X coordinate for a chronological point in the chart. */
-function chartX(index: number, count: number): number {
-  const width = CHART_WIDTH - CHART_LEFT - CHART_RIGHT
-  return CHART_LEFT + (count <= 1 ? width / 2 : (index / (count - 1)) * width)
-}
-
-/** Y coordinate for a non-negative token volume. */
-function chartY(value: number, maxValue: number): number {
-  const height = CHART_HEIGHT - CHART_TOP - CHART_BOTTOM
-  return CHART_TOP + height - (Math.max(0, Math.min(value, maxValue)) / maxValue) * height
-}
-
-/** Build an SVG line path from chronological values. */
-function linePath(values: readonly number[], maxValue: number): string {
-  return values.map((value, index) => `${index === 0 ? 'M' : 'L'} ${chartX(index, values.length)} ${chartY(value, maxValue)}`).join(' ')
-}
-
-/** Build the filled area beneath a chronological value series. */
-function areaPath(values: readonly number[], maxValue: number): string {
-  const baseline = CHART_HEIGHT - CHART_BOTTOM
-  const lastX = chartX(values.length - 1, values.length)
-  const firstX = chartX(0, values.length)
-  return `${linePath(values, maxValue)} L ${lastX} ${baseline} L ${firstX} ${baseline} Z`
-}
-
 /** Keep date labels legible by showing no more than six x-axis ticks. */
 function chartTickIndexes(count: number): readonly number[] {
   if (count <= 6) return Array.from({ length: count }, (_, index) => index)
@@ -219,7 +199,76 @@ function chartTickIndexes(count: number): readonly number[] {
   return [...new Set(indexes)]
 }
 
-/** Usage timeline rendered as a total area with one line per selected group. */
+interface TimelinePoint {
+  label: string
+  total: number
+  totalCost: number
+  [key: string]: number | string
+}
+
+interface TimelineSeries {
+  key: string
+  dataKey: string
+  costKey: string
+  color: (typeof SERIES_COLORS)[number]
+  colorIndex: number
+}
+
+function isTimelinePoint(value: unknown): value is TimelinePoint {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Record<string, unknown>
+  return typeof candidate.label === 'string'
+    && typeof candidate.total === 'number'
+    && typeof candidate.totalCost === 'number'
+}
+
+function numberValue(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+/** Render themed interactive tooltip content for one chronological bucket. */
+function TimelineTooltip(props: TooltipContentProps & {
+  series: readonly TimelineSeries[]
+  t: CostT
+}): ReactNode {
+  if (!props.active || props.payload.length === 0) return null
+  const rawPoint: unknown = props.payload[0]?.payload
+  if (!isTimelinePoint(rawPoint)) return null
+  const entries = props.payload.flatMap((item) => {
+    const dataKey = typeof item.dataKey === 'string' ? item.dataKey : undefined
+    if (dataKey === 'total') {
+      return [{ label: props.t('seriesTotal'), value: rawPoint.total, cost: rawPoint.totalCost, color: SERIES_COLORS[0] }]
+    }
+    const entry = props.series.find(candidate => candidate.dataKey === dataKey)
+    if (entry === undefined) return []
+    return [{
+      label: entry.key,
+      value: numberValue(item.value),
+      cost: numberValue(rawPoint[entry.costKey]),
+      color: entry.color,
+    }]
+  })
+  return (
+    <div className={styles['chartTooltip']} role="status">
+      <strong className={styles['chartTooltipTitle']}>{String(props.label ?? rawPoint.label)}</strong>
+      <ul className={styles['chartTooltipList']}>
+        {entries.map(entry => (
+          <li className={styles['chartTooltipItem']} key={entry.label}>
+            <span className={styles['chartTooltipName']}>
+              <span className={styles['chartTooltipSwatch']} style={{ background: entry.color }} aria-hidden="true" />
+              {entry.label}
+            </span>
+            <span className={styles['chartTooltipValue']}>
+              {formatTokens(entry.value)} · {formatUsd(entry.cost)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Usage timeline rendered as a soft monotone curve and interactive tooltip. */
 function UsageTimelineChart({ summary, granularity, t }: {
   summary: CostSummary
   granularity: CostUsageGranularity
@@ -227,82 +276,101 @@ function UsageTimelineChart({ summary, granularity, t }: {
 }): ReactNode {
   const buckets = [...summary.buckets].reverse()
   const labels = buckets.map(bucket => formatBucketLabel(bucket.start, bucket.end, granularity))
-  const totals = buckets.map(bucket => usageVolume(bucket.totals))
-  const maxValue = Math.max(1, ...totals)
-  const chartTotal = totals.reduce((sum, value) => sum + value, 0)
-  const chartCost = buckets.reduce((sum, bucket) => sum + bucket.totals.costUsd, 0)
-  const series = summary.rows.map((row, seriesIndex) => {
-    const values = buckets.map((bucket) => {
-      const group = bucket.groups.find(candidate => candidate.key === row.key)
-      return group === undefined ? 0 : usageVolume(group)
-    })
-    const costs = buckets.map(bucket => bucket.groups.find(candidate => candidate.key === row.key)?.costUsd ?? 0)
-    return { key: row.key, values, costs, colorIndex: seriesIndex % SERIES_COLOR_COUNT }
+  const series: TimelineSeries[] = summary.rows.map((row, seriesIndex) => ({
+    key: row.key,
+    dataKey: `series-${String(seriesIndex)}`,
+    costKey: `series-${String(seriesIndex)}-cost`,
+    color: SERIES_COLORS[seriesIndex % SERIES_COLOR_COUNT] ?? SERIES_COLORS[0],
+    colorIndex: seriesIndex % SERIES_COLOR_COUNT,
+  }))
+  const data: TimelinePoint[] = buckets.map((bucket, bucketIndex) => {
+    const point: TimelinePoint = {
+      label: labels[bucketIndex] ?? '',
+      total: usageVolume(bucket.totals),
+      totalCost: bucket.totals.costUsd,
+    }
+    for (const entry of series) {
+      const group = bucket.groups.find(candidate => candidate.key === entry.key)
+      point[entry.dataKey] = group === undefined ? 0 : usageVolume(group)
+      point[entry.costKey] = group?.costUsd ?? 0
+    }
+    return point
   })
+  const chartTotal = data.reduce((sum, point) => sum + point.total, 0)
+  const chartCost = buckets.reduce((sum, bucket) => sum + bucket.totals.costUsd, 0)
   const tickIndexes = chartTickIndexes(buckets.length)
-  const yTicks = [maxValue, maxValue / 2, 0]
-  const plotRight = CHART_WIDTH - CHART_RIGHT
-  const plotBottom = CHART_HEIGHT - CHART_BOTTOM
+  const ticks = tickIndexes.map(index => labels[index] ?? '')
+  const gradientId = `cost-area-${useId().replaceAll(':', '')}`
 
   return (
-    <figure className={styles['seriesChart']} data-cost-timeline>
+    <figure className={styles['seriesChart']} data-cost-timeline aria-label={t('seriesChartDescription')}>
       <figcaption className={styles['chartCaption']}>
         <span>{t('seriesChartDescription')}</span>
         <strong>{formatTokens(chartTotal)} · {formatUsd(chartCost)}</strong>
       </figcaption>
       <div className={styles['chartFrame']}>
-        <svg
-          className={styles['chartSvg']}
-          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-          role="img"
-          aria-label={t('seriesChartDescription')}
+        <AreaChart
+          width={CHART_WIDTH}
+          height={CHART_HEIGHT}
+          data={data}
+          margin={{ top: 18, right: 16, left: 12, bottom: 24 }}
         >
           <title>{t('seriesTitle')}</title>
           <desc>{t('seriesChartDescription')}</desc>
-          {yTicks.map((value, index) => {
-            const y = chartY(value, maxValue)
-            return (
-              <g key={`y-${index}`}>
-                <line className={styles['chartGrid']} x1={CHART_LEFT} x2={plotRight} y1={y} y2={y} />
-                <text className={styles['chartAxisLabel']} x={CHART_LEFT - 8} y={y + 4} textAnchor="end">
-                  {formatTokens(value)}
-                </text>
-              </g>
-            )
-          })}
-          <path className={styles['seriesArea']} d={areaPath(totals, maxValue)} />
-          <path className={styles['totalLine']} d={linePath(totals, maxValue)} />
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="var(--dsw-alias-state-business-primary)" stopOpacity={0.24} />
+              <stop offset="95%" stopColor="var(--dsw-alias-state-business-primary)" stopOpacity={0.03} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid className={styles['chartGrid']} stroke="var(--dsw-alias-border-l2)" strokeDasharray="4 4" vertical={false} />
+          <XAxis
+            dataKey="label"
+            ticks={ticks}
+            interval={0}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }}
+          />
+          <YAxis
+            width={44}
+            domain={[0, 'dataMax']}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }}
+            tickFormatter={value => formatTokens(Number(value))}
+          />
+          <Tooltip
+            cursor={{ stroke: 'var(--dsw-alias-border-l3)', strokeDasharray: '4 4' }}
+            content={props => <TimelineTooltip {...props} series={series} t={t} />}
+            isAnimationActive={false}
+          />
+          <Area
+            type="monotone"
+            dataKey="total"
+            name={t('seriesTotal')}
+            stroke="var(--dsw-alias-state-business-primary)"
+            strokeWidth={2}
+            strokeLinecap="round"
+            fill={`url(#${gradientId})`}
+            isAnimationActive={false}
+          />
           {series.map(entry => (
-            <g key={entry.key}>
-              <path className={styles[`seriesLine${entry.colorIndex}`]} d={linePath(entry.values, maxValue)} />
-              {entry.values.map((value, index) => (
-                <circle
-                  key={`${entry.key}-${index}`}
-                  className={styles[`seriesPoint${entry.colorIndex}`]}
-                  cx={chartX(index, buckets.length)}
-                  cy={chartY(value, maxValue)}
-                  r="3"
-                >
-                  <title>
-                    {`${labels[index] ?? ''} · ${entry.key}: ${formatTokens(value)} (${formatUsd(entry.costs[index] ?? 0)})`}
-                  </title>
-                </circle>
-              ))}
-            </g>
+            <Line
+              key={entry.key}
+              type="monotone"
+              dataKey={entry.dataKey}
+              name={entry.key}
+              stroke={entry.color}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              dot={{ r: 3, fill: 'var(--dsw-alias-bg-layer-3)', stroke: entry.color, strokeWidth: 2 }}
+              activeDot={{ r: 5, fill: 'var(--dsw-alias-bg-layer-3)', stroke: entry.color, strokeWidth: 2 }}
+              isAnimationActive={false}
+            />
           ))}
-          <line className={styles['chartAxis']} x1={CHART_LEFT} x2={plotRight} y1={plotBottom} y2={plotBottom} />
-          {tickIndexes.map(index => (
-            <text
-              key={`x-${index}`}
-              className={styles['chartAxisLabel']}
-              x={chartX(index, buckets.length)}
-              y={CHART_HEIGHT - 12}
-              textAnchor={index === 0 ? 'start' : index === buckets.length - 1 ? 'end' : 'middle'}
-            >
-              {labels[index] ?? ''}
-            </text>
-          ))}
-        </svg>
+        </AreaChart>
       </div>
       <div className={styles['chartLegend']} role="list">
         <span className={styles['legendItem']} role="listitem">

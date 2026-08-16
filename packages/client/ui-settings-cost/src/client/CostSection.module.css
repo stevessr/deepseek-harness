@@ -260,8 +260,12 @@
   overflow: hidden;
 }
 
-.chartSvg {
-  display: block;
+.chartFrame :global(.recharts-wrapper) {
+  width: 100% !important;
+  max-width: 720px;
+}
+
+.chartFrame :global(.recharts-surface) {
   width: 100%;
   height: auto;
   min-height: 180px;
@@ -273,72 +277,64 @@
   stroke-width: 1;
 }
 
-.chartAxis {
-  stroke: var(--dsw-alias-border-l3);
-  stroke-width: 1;
+.chartTooltip {
+  min-width: 180px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: var(--dsw-shadow-lv2);
+  color: var(--dsw-alias-label-primary);
 }
 
-.chartAxisLabel {
-  fill: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-family);
+.chartTooltipTitle {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+.chartTooltipList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chartTooltipItem,
+.chartTooltipName,
+.chartTooltipValue {
+  display: flex;
+  align-items: center;
+}
+
+.chartTooltipItem {
+  justify-content: space-between;
+  gap: 12px;
   font-size: 12px;
   line-height: 18px;
 }
 
-.seriesArea {
-  fill: var(--dsw-alias-state-business-tertiary);
-  opacity: 0.65;
+.chartTooltipName {
+  min-width: 0;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
 }
 
-.totalLine {
-  fill: none;
-  stroke: var(--dsw-alias-state-business-primary);
-  stroke-width: 2;
-  opacity: 0.7;
+.chartTooltipSwatch {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
 }
 
-.seriesLine0,
-.seriesLine1,
-.seriesLine2,
-.seriesLine3 {
-  fill: none;
-  stroke-width: 2;
-}
-
-.seriesLine0,
-.seriesPoint0,
-.seriesSwatch0 {
-  stroke: var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-state-business-primary);
-}
-
-.seriesLine1,
-.seriesPoint1,
-.seriesSwatch1 {
-  stroke: var(--dsw-alias-state-success-primary);
-  background: var(--dsw-alias-state-success-primary);
-}
-
-.seriesLine2,
-.seriesPoint2,
-.seriesSwatch2 {
-  stroke: var(--dsw-alias-state-warn-primary);
-  background: var(--dsw-alias-state-warn-primary);
-}
-
-.seriesLine3,
-.seriesPoint3,
-.seriesSwatch3 {
-  stroke: var(--dsw-alias-state-error-primary);
-  background: var(--dsw-alias-state-error-primary);
-}
-
-.seriesPoint0,
-.seriesPoint1,
-.seriesPoint2,
-.seriesPoint3 {
-  fill: var(--dsw-alias-bg-layer-3);
-  stroke-width: 2;
+.chartTooltipValue {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .chartLegend {
@@ -373,6 +369,22 @@
 
 .seriesSwatch {
   height: 3px;
+}
+
+.seriesSwatch0 {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.seriesSwatch1 {
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.seriesSwatch2 {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.seriesSwatch3 {
+  background: var(--dsw-alias-state-error-primary);
 }
 
 @media (max-width: 620px) {

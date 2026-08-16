@@ -14,7 +14,7 @@ The `usageCost` projection stores provider route, whole-log model totals, and pe
 
 The cost summary request is a discriminated scope union: `all`, `workspace` by exact `SessionHeader.cwd`, or `session` by branded session id. It also selects `day`, `week`, or `month` buckets and the `api` or `model` dimension. Weeks begin on Monday. Responses carry complete-scope `rows` and `totals` plus newest-first `buckets`; series limits trim buckets without trimming whole-scope totals.
 
-The Web API validates required scope targets at the wire boundary. The settings client exposes the three selector families, resolves default workspace/session targets from framework hooks, shows total input volume alongside its separate billing classes and secondary spend, renders the timeline as a chronological total area with one line per API/model group, and keeps workspace and session target pickers visible together in session scope. The client fixture mirrors host-local calendar bucketing so GUI tests exercise the same response fields as the host.
+The Web API validates required scope targets at the wire boundary. The settings client exposes the three selector families, resolves default workspace/session targets from framework hooks, shows total input volume alongside its separate billing classes and secondary spend, renders the timeline with the interactive Recharts area chart using soft monotone curves for each API/model group, and keeps workspace and session target pickers visible together in session scope. The client fixture mirrors host-local calendar bucketing so GUI tests exercise the same response fields as the host.
 
 ## Alternatives considered
 
@@ -25,6 +25,8 @@ The Web API validates required scope targets at the wire boundary. The settings 
 **Return one ungrouped matrix containing both API and model keys.** Rejected because the API route and model id are different user questions and a mixed key space cannot provide stable row semantics. The explicit dimension selector keeps each row and bucket group unambiguous.
 
 **Persist selector state in the cost settings namespace.** Rejected because scope and target are viewing state, not accounting policy; persisting a session id or workspace path would make a later settings visit point at a potentially removed object. The mounted page starts from 全部 / 天 / 模型.
+
+**Keep the timeline as hand-built SVG polylines.** Rejected because the custom renderer had no shared interaction model for hover, focus, and responsive chart layout; the maintained Recharts components provide those behaviors while its monotone interpolation keeps the series soft rather than angular.
 
 ## Consequences
 

@@ -12,7 +12,7 @@ The section presents Chinese controls for:
 - `天`, `周`, and `月` calendar buckets.
 - `API` and `模型` grouping. API rows use the provider route; model rows use the provider model id.
 
-The summary table shows total input tokens (uncached input plus cache-read and cache-write tokens), the uncached input component, output, cache-read, cache-write, calls, and secondary spend. The usage timeline is a chronological area chart for total token volume with one line per API or model group; hovering a point shows that group's tokens and spend. A scoped query carries a fixed presentation limit: 30 day buckets or 12 week/month buckets. The host retains whole-scope rows and totals when that limit trims the timeline. The billing fields remain separate so each price class is charged once.
+The summary table shows total input tokens (uncached input plus cache-read and cache-write tokens), the uncached input component, output, cache-read, cache-write, calls, and secondary spend. The usage timeline uses an interactive Recharts area chart with soft monotone curves for each API or model group; hovering a point shows that group's tokens and spend. A scoped query carries a fixed presentation limit: 30 day buckets or 12 week/month buckets. The host retains whole-scope rows and totals when that limit trims the timeline. The billing fields remain separate so each price class is charged once.
 
 The session and workspace target lists come from the framework's `useSessions` and `useWorkspaces` hooks. If a requested scope has no target, the page explains the missing session or workspace instead of sending an invalid query. The selected scope, target, granularity, and dimension live for the mounted page and are not persisted as user settings.
 
