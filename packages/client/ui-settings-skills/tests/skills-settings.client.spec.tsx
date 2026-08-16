@@ -18,6 +18,9 @@ type ClearResult =
   | { readonly ok: true; readonly value: { readonly cleared: number } }
   | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
 
+const noopClearOrphanedEntries = vi.fn<() => Promise<ClearResult>>()
+  .mockResolvedValue({ ok: true, value: { cleared: 0 } })
+
 function scope(
   value: Record<string, 'default' | 'name' | 'original' | 'disabled' | 'hidden'> = {},
   options: { writable?: boolean; status?: 'loading' | 'ready' | 'unavailable' } = {},
@@ -101,7 +104,7 @@ describe('SkillsSettingsController', () => {
     const inventory = vi.fn<() => Promise<Result>>()
       .mockResolvedValue({ ok: true, value: INVENTORY })
     const settings = scope({ 'user-path': 'hidden' })
-    const controller = new SkillsSettingsController(settings, { inventory })
+    const controller = new SkillsSettingsController(settings, { inventory, clearOrphanedEntries: noopClearOrphanedEntries })
     const face = controller.inject()
 
     // The section mount drives the load; the controller itself stays idle.
@@ -128,6 +131,7 @@ describe('SkillsSettingsSection', () => {
     const settings = scope()
     const controller = new SkillsSettingsController(settings, {
       inventory: vi.fn<() => Promise<Result>>().mockResolvedValue({ ok: true, value: INVENTORY }),
+      clearOrphanedEntries: noopClearOrphanedEntries,
     })
     const view = render(<SkillsSettingsSection {...props(controller)} />)
     await waitFor(() => { expect(controller.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
@@ -153,7 +157,7 @@ describe('SkillsSettingsSection', () => {
 
   it('refreshes the inventory from the ready state without remounting', async () => {
     const inventory = vi.fn<() => Promise<Result>>().mockResolvedValue({ ok: true, value: INVENTORY })
-    const controller = new SkillsSettingsController(scope(), { inventory })
+    const controller = new SkillsSettingsController(scope(), { inventory, clearOrphanedEntries: noopClearOrphanedEntries })
     const view = render(<SkillsSettingsSection {...props(controller)} />)
     await waitFor(() => { expect(inventory).toHaveBeenCalledTimes(1) })
 
@@ -209,7 +213,7 @@ describe('SkillsSettingsSection view states', () => {
     const inventory = vi.fn<() => Promise<Result>>()
       .mockResolvedValueOnce({ ok: false, error: { code: 'remote', message: 'down' } })
       .mockResolvedValue({ ok: true, value: EMPTY })
-    const controller = new SkillsSettingsController(settings, { inventory })
+    const controller = new SkillsSettingsController(settings, { inventory, clearOrphanedEntries: noopClearOrphanedEntries })
 
     const view = render(<SkillsSettingsSection {...props(controller)} />)
     expect(screen.getByText(zh.loading)).toBeTruthy()
@@ -224,6 +228,7 @@ describe('SkillsSettingsSection view states', () => {
   it('renders unavailable, read-only, saving, and save-failed notices', async () => {
     const unavailable = new SkillsSettingsController(scope({}, { status: 'unavailable' }), {
       inventory: vi.fn<() => Promise<Result>>().mockResolvedValue({ ok: true, value: EMPTY }),
+      clearOrphanedEntries: noopClearOrphanedEntries,
     })
     const unavailableView = render(<SkillsSettingsSection {...props(unavailable)} />)
     expect(screen.getByText(zh.unavailable)).toBeTruthy()
@@ -232,6 +237,7 @@ describe('SkillsSettingsSection view states', () => {
     const readOnlySettings = scope({}, { writable: false })
     const readOnly = new SkillsSettingsController(readOnlySettings, {
       inventory: vi.fn<() => Promise<Result>>().mockResolvedValue({ ok: true, value: INVENTORY }),
+      clearOrphanedEntries: noopClearOrphanedEntries,
     })
     const readOnlyView = render(<SkillsSettingsSection {...props(readOnly)} />)
     await waitFor(() => { expect(readOnly.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
@@ -244,6 +250,7 @@ describe('SkillsSettingsSection view states', () => {
     savingSettings.set.mockImplementation(() => new Promise<void>((resolve) => { release = resolve }))
     const saving = new SkillsSettingsController(savingSettings, {
       inventory: vi.fn<() => Promise<Result>>().mockResolvedValue({ ok: true, value: INVENTORY }),
+      clearOrphanedEntries: noopClearOrphanedEntries,
     })
     const savingView = render(<SkillsSettingsSection {...props(saving)} />)
     await waitFor(() => { expect(saving.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
@@ -259,6 +266,7 @@ describe('SkillsSettingsSection view states', () => {
     failedSettings.set.mockRejectedValueOnce(new Error('conflict'))
     const failed = new SkillsSettingsController(failedSettings, {
       inventory: vi.fn<() => Promise<Result>>().mockResolvedValue({ ok: true, value: INVENTORY }),
+      clearOrphanedEntries: noopClearOrphanedEntries,
     })
     const failedView = render(<SkillsSettingsSection {...props(failed)} />)
     await waitFor(() => { expect(failed.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
@@ -282,6 +290,7 @@ describe('SkillsSettingsSection view states', () => {
           orphaned: [],
         },
       }),
+      clearOrphanedEntries: noopClearOrphanedEntries,
     })
     const view = render(<SkillsSettingsSection {...props(controller)} />)
     await waitFor(() => { expect(controller.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
@@ -294,6 +303,7 @@ describe('SkillsSettingsSection view states', () => {
     const settings = scope()
     const controller = new SkillsSettingsController(settings, {
       inventory: vi.fn<() => Promise<Result>>().mockResolvedValue({ ok: true, value: INVENTORY }),
+      clearOrphanedEntries: noopClearOrphanedEntries,
     })
     const view = render(<SkillsSettingsSection {...props(controller)} />)
     await waitFor(() => { expect(controller.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
