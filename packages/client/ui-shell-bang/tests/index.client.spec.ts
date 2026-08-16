@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import type { CandidateRequest, InputTriggerCandidate, InputTriggerPick } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
-import { apply } from '../src/client/index.ts'
+import { apply, inject } from '../src/client/index.ts'
 
 interface RegisteredSource {
   candidates: (session: { sessionId: string }, req: CandidateRequest) => Promise<readonly InputTriggerCandidate[]>
@@ -48,6 +48,10 @@ function pick(candidate: InputTriggerCandidate): InputTriggerPick {
 }
 
 describe('shell-bang client source', () => {
+  it('declares the settings service used for completion cache invalidation', () => {
+    expect(inject).toEqual(['sessions', 'inputTriggers', 'slots', 'settingsScope'])
+  })
+
   it('fetches bounded valid rows with the active session identity', async () => {
     const { source } = runtime()
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({

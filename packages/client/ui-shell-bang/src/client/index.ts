@@ -17,7 +17,8 @@ import { ShellModeMarker } from './ShellMode.tsx'
 import { completeWithCache } from './completion-cache.ts'
 import type { CompletionCacheEntry } from './completion-cache.ts'
 
-export const inject = ['sessions', 'inputTriggers', 'slots']
+/** Services used by the trigger source and its settings-backed cache key. */
+export const inject = ['sessions', 'inputTriggers', 'slots', 'settingsScope']
 
 /** Host route the shell-bang plugin registers in the web composition. */
 const COMPLETIONS_PATH = '/api/shell-bang/complete'

@@ -7,7 +7,7 @@
 浏览器端注册两项贡献：
 
 - 无渲染的 `conversation.input.overlay` 标记：草稿以 `!` 开头时发布 `data-shell-mode`。内置样式为 composer 卡片绘制错误边框与色调，并减少文本层左内边距，使开头的 `!` 位于卡片边缘。
-- `!` 输入触发源：候选来自主机端点 `/api/shell-bang/complete`。浏览器发送活动 session id，主机从该 session 解析 cwd，并使用配置的默认 shell 执行对象，因此补全遵循其语法。浏览器按 session／工作区／settings revision 键保留成功响应并限制缓存大小；query 只追加非空格字符时在本地细化；候选携带完整插入提示，因此按 token 返回的 shell 结果仍会保留已输入的命令前缀。Enter 仍提交整行，主机插件使用同一个配置的默认 shell 执行它。
+- `!` 输入触发源：候选来自主机端点 `/api/shell-bang/complete`。浏览器发送活动 session id，主机从该 session 解析 cwd，并使用配置的默认 shell 执行对象，因此补全遵循其语法。激活时会通过 `ctx.settingsScope` 绑定 `shell` settings 命名空间，因此 settings revision 变化会使补全缓存失效。浏览器按 session／工作区／settings revision 键保留成功响应并限制缓存大小；query 只追加非空格字符时在本地细化；候选携带完整插入提示，因此按 token 返回的 shell 结果仍会保留已输入的命令前缀。Enter 仍提交整行，主机插件使用同一个配置的默认 shell 执行它。
 
 输入触发管线把开头的 `!` 视为整行触发器，包括首个 token 后的空格，因此 fish 可以补全 `git checkout ` 及文件参数。
 
