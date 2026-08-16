@@ -1,8 +1,7 @@
-/* Persistent frame-wide strip for MCP servers waiting on OAuth
-   authorization: contrast fill like the transient Toast, but it stays until
-   the server reports authorized. Rendered inside the shell overlay layer,
-   whose content is click-through, so the banner opts back into pointer
-   events for its own box only. */
+/* Persistent frame-wide warning strip for MCP servers waiting on OAuth
+   authorization. Rendered inside the shell overlay layer, whose content is
+   click-through, so the banner opts back into pointer events for its own box
+   only. */
 
 .banner {
   position: absolute;
@@ -24,8 +23,9 @@
   min-width: 0;
   padding: 10px 14px;
   border-radius: 12px;
-  background: var(--dsw-alias-button-contrast-fill);
-  color: var(--dsw-alias-label-primary-inverted);
+  border: 1px solid var(--dsw-alias-state-warn-secondary);
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-label-primary);
   font-size: 14px;
   line-height: 22px;
   box-shadow: var(--dsw-shadow-lv3);
@@ -35,7 +35,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  color: var(--dsw-alias-state-warn-label);
+  color: var(--dsw-alias-state-warn-primary);
 }
 
 .text {
@@ -54,9 +54,9 @@
   line-height: 1.4;
   cursor: pointer;
   background: none;
-  color: var(--dsw-alias-label-primary-inverted);
+  color: var(--dsw-alias-state-warn-label);
 }
 
 .action:hover {
-  background: var(--dsw-alias-button-floating-hover);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
