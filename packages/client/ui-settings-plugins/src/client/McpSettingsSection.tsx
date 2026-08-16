@@ -1,6 +1,7 @@
 /** MCP settings page for user-managed servers and runtime management. */
 
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { IconChevronDownOutline14, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { PluginsSettingsLocaleKey } from './locales.ts'
 import type { McpServerDraft, McpServerPatch, McpSettingsFace } from './mcp-settings-controller.ts'
@@ -51,6 +52,51 @@ function TextInput(props: {
       disabled={props.disabled}
       aria-invalid={props.invalid === true ? true : undefined}
       onChange={(event) => { props.onChange(event.target.value) }}
+    />
+  )
+}
+
+function TransportMenu(props: {
+  label: string
+  value: McpServerDraft['transport']
+  disabled: boolean
+  t: Copy
+  onSelect: (transport: McpServerDraft['transport']) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const items = [
+    { id: 'stdio', label: props.t('mcpStdio') },
+    { id: 'streamable-http', label: props.t('mcpHttp') },
+  ] as const
+  const selected = items.find(item => item.id === props.value)
+  return (
+    <Menu
+      open={open}
+      onClose={() => { setOpen(false) }}
+      items={items}
+      selectedId={props.value}
+      onSelect={(value) => {
+        setOpen(false)
+        if (value !== 'stdio' && value !== 'streamable-http') return
+        props.onSelect(value)
+      }}
+      align="start"
+      portal
+      className={css['selectMenu'] ?? ''}
+      anchor={(
+        <button
+          type="button"
+          className={css['selectTrigger']}
+          aria-label={props.label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={props.disabled}
+          onClick={() => { setOpen(value => !value) }}
+        >
+          <span className={css['selectValue']}>{selected?.label ?? props.value}</span>
+          <IconChevronDownOutline14 className={css['selectChevron']} />
+        </button>
+      )}
     />
   )
 }
@@ -221,20 +267,17 @@ function ServerCard(props: {
           />
         </Field>
         <Field label={t('mcpTransport')}>
-          <select
-            className={css.select}
+          <TransportMenu
+            label={t('mcpTransport')}
             value={server.transport}
             disabled={props.disabled}
-            onChange={(event) => {
-              const transport = event.target.value as McpServerDraft['transport']
+            t={t}
+            onSelect={(transport) => {
               props.onEdit(transport === 'stdio'
                 ? { transport, command: '', args: [], env: {}, cwd: '', url: undefined, headers: undefined }
                 : { transport, url: '', headers: {}, command: undefined, args: undefined, env: undefined, cwd: undefined })
             }}
-          >
-            <option value="stdio">{t('mcpStdio')}</option>
-            <option value="streamable-http">{t('mcpHttp')}</option>
-          </select>
+          />
         </Field>
         {server.transport === 'stdio' ? (
           <>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useSyncExternalStore } from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SkillsSettingsController } from '../src/client/settings-controller.ts'
 import { SkillsSettingsSection } from '../src/client/SkillsSettingsSection.tsx'
@@ -148,8 +148,9 @@ describe('SkillsSettingsSection', () => {
     expect(rows[2]?.getAttribute('data-location')).toBe('workspace')
     expect(rows[2]?.getAttribute('data-mode')).toBe('original')
 
-    const selects = screen.getAllByRole('combobox')
-    await act(async () => { fireEvent.change(selects[0]!, { target: { value: 'name' } }) })
+    const trigger = screen.getByRole('button', { name: 'system-skill: 原版管理方式' })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: zh.modeName }))
     await waitFor(() => { expect(settings.set).toHaveBeenCalledWith('entries', { 'system-path': 'name' }) })
     view.rerender(<SkillsSettingsSection {...props(controller)} />)
     expect(view.container.querySelector('[data-location="system"]')?.getAttribute('data-mode')).toBe('name')
@@ -242,7 +243,7 @@ describe('SkillsSettingsSection view states', () => {
     const readOnlyView = render(<SkillsSettingsSection {...props(readOnly)} />)
     await waitFor(() => { expect(readOnly.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
     expect(screen.getByText(zh.readOnly)).toBeTruthy()
-    expect(screen.getAllByRole('combobox')[0]?.hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'system-skill: 原版管理方式' })).toHaveProperty('disabled', true)
     readOnlyView.unmount()
 
     const savingSettings = scope({})
@@ -307,15 +308,16 @@ describe('SkillsSettingsSection view states', () => {
     })
     const view = render(<SkillsSettingsSection {...props(controller)} />)
     await waitFor(() => { expect(controller.inject().hooks.skillSettings.getSnapshot().inventory.status).toBe('ready') })
-    const select = screen.getAllByRole('combobox')[0]!
-    expect(screen.getAllByRole('option', { name: zh.modeDefault }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('option', { name: zh.modeName }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('option', { name: zh.modeOriginal }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('option', { name: zh.modeDisabled }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('option', { name: zh.modeHidden }).length).toBeGreaterThan(0)
+    const getTrigger = (): HTMLElement => screen.getByRole('button', { name: /^system-skill: / })
 
     for (const mode of ['default', 'name', 'disabled', 'hidden', 'original'] as const) {
-      fireEvent.change(select, { target: { value: mode } })
+      const label = mode === 'default' ? zh.modeDefault
+        : mode === 'name' ? zh.modeName
+          : mode === 'original' ? zh.modeOriginal
+            : mode === 'disabled' ? zh.modeDisabled
+              : zh.modeHidden
+      fireEvent.click(getTrigger())
+      fireEvent.click(screen.getByRole('menuitem', { name: label }))
       await waitFor(() => {
         const snapshot = controller.inject().hooks.skillSettings.getSnapshot()
         expect(snapshot.saving).toBe(false)

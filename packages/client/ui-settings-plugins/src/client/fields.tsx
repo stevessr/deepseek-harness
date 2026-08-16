@@ -83,6 +83,7 @@ function ChoiceMenu(props: ChoiceMenuProps): ReactNode {
           aria-label={props.ariaLabel}
           aria-haspopup="menu"
           aria-expanded={open}
+          aria-invalid={props.invalid || undefined}
           disabled={props.disabled}
           onClick={() => { setOpen(value => !value) }}
         >
@@ -383,37 +384,14 @@ export function ShellPathsField(props: FieldProps & {
  * @param props - the field's options, copy, staged value, and edit actions.
  * @returns the labelled choice control.
  */
-export function SelectField(props: FieldProps & {
+type ChoiceFieldProps = FieldProps & {
   /** Values the field accepts. */
   options: readonly SelectOption[]
   /** Label for the empty value; omit it when an empty draft is not allowed. */
   emptyLabel?: string
-}) {
-  const { options, emptyLabel, onEdit, ...frame } = props
-  return (
-    <FieldFrame {...frame}>
-      <select
-        id={frame.id}
-        className={frame.invalid ? css.selectInvalid : css.select}
-        {...frame.invalid ? { 'aria-invalid': true } : {}}
-        value={frame.text}
-        disabled={frame.disabled}
-        onChange={(event) => { onEdit(event.target.value) }}
-      >
-        {emptyLabel === undefined ? null : <option value="">{emptyLabel}</option>}
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-    </FieldFrame>
-  )
 }
 
-/** A token-styled menu field for settings whose choices should match page selectors. */
-export function MenuSelectField(props: FieldProps & {
-  /** Values the field accepts. */
-  options: readonly SelectOption[]
-  /** Label for the empty value; omit it when an empty draft is not allowed. */
-  emptyLabel?: string
-}) {
+function ChoiceField(props: ChoiceFieldProps): ReactNode {
   const { options, emptyLabel, onEdit, ...frame } = props
   const menuOptions = emptyLabel === undefined
     ? options
@@ -431,6 +409,20 @@ export function MenuSelectField(props: FieldProps & {
       />
     </FieldFrame>
   )
+}
+
+/**
+ * A staged choice field using the shared rounded menu trigger.
+ * @param props - the field's options, copy, staged value, and edit actions.
+ * @returns the labelled choice control.
+ */
+export function SelectField(props: ChoiceFieldProps) {
+  return <ChoiceField {...props} />
+}
+
+/** A token-styled menu field for settings whose choices should match page selectors. */
+export function MenuSelectField(props: ChoiceFieldProps) {
+  return <ChoiceField {...props} />
 }
 
 /**

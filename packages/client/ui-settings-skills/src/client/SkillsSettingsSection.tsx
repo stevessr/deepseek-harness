@@ -1,11 +1,12 @@
 /** Settings page for per-skill injection and visibility management. */
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type {
   SkillManagerEntry,
   SkillManagerMode,
   SkillManagerWorkspaceGroup,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import { IconChevronDownOutline14, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SkillsSettingsLocaleKey } from './locales.ts'
 import type { SkillsSettingsFace } from './settings-controller.ts'
@@ -41,6 +42,48 @@ function modeHint(mode: SkillManagerMode): SkillsSettingsLocaleKey {
   }
 }
 
+function ModeMenu(props: {
+  entry: SkillManagerEntry
+  mode: SkillManagerMode
+  disabled: boolean
+  t: Copy
+  setMode: (id: string, mode: SkillManagerMode) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const selectedLabel = props.t(modeKey(props.mode))
+  return (
+    <Menu
+      open={open}
+      onClose={() => { setOpen(false) }}
+      items={MODES.map(mode => ({ id: mode, label: props.t(modeKey(mode)) }))}
+      selectedId={props.mode}
+      onSelect={(value) => {
+        const next = MODES.find(mode => mode === value)
+        if (next === undefined) return
+        setOpen(false)
+        props.setMode(props.entry.id, next)
+      }}
+      align="start"
+      portal
+      className={css['modeMenu'] ?? ''}
+      anchor={(
+        <button
+          type="button"
+          className={css['select']}
+          aria-label={`${props.entry.name}: ${selectedLabel}`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={props.disabled}
+          onClick={() => { setOpen(value => !value) }}
+        >
+          <span className={css['selectValue']}>{selectedLabel}</span>
+          <IconChevronDownOutline14 className={css['selectChevron']} />
+        </button>
+      )}
+    />
+  )
+}
+
 function SkillRow(props: {
   entry: SkillManagerEntry
   mode: SkillManagerMode
@@ -66,17 +109,7 @@ function SkillRow(props: {
       </div>
       <label className={css.mode}>
         <span>{t('modeLabel')}</span>
-        <select
-          className={css.select}
-          value={mode}
-          disabled={disabled}
-          aria-label={`${entry.name}: ${t(modeKey(mode))}`}
-          onChange={(event) => { setMode(entry.id, event.currentTarget.value as SkillManagerMode) }}
-        >
-          {MODES.map(option => (
-            <option key={option} value={option}>{t(modeKey(option))}</option>
-          ))}
-        </select>
+        <ModeMenu entry={entry} mode={mode} disabled={disabled} t={t} setMode={setMode} />
         <span className={css.modeHint}>{t(modeHint(mode))}</span>
       </label>
     </li>

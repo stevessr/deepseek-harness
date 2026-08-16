@@ -32,7 +32,9 @@ describe('SkillsSettingsSection theme styles', () => {
   it('uses settings surfaces and state-aware controls', () => {
     expect(block('.row')).toContain('background: var(--dsw-alias-bg-layer-3)')
     expect(block('.row')).toContain('border: 1px solid var(--dsw-alias-border-l2)')
-    expect(block('.select')).toContain('background: var(--dsw-alias-bg-layer-1)')
+    expect(block('.select')).toContain('background: var(--dsw-alias-bg-module-platform)')
+    expect(block('.select')).toContain('border-radius: 18px')
+    expect(block('.select')).toContain('border: none')
     expect(block('.retry')).toContain('background: var(--dsw-alias-button-primary-fill)')
     expect(block('.orphans')).toContain('background: var(--dsw-alias-state-warn-tertiary)')
   })

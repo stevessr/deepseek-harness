@@ -163,12 +163,12 @@ describe('SelectField', () => {
     const onEdit = vi.fn()
     render(<SelectField {...selectFrame} text="normal" onEdit={onEdit} onReset={vi.fn()} />)
 
-    const select = screen.getByLabelText('Policy mode')
-    expect(select).toHaveProperty('value', 'normal')
-    expect(screen.getAllByRole('option').map(option => option.getAttribute('value')))
-      .toEqual(['', 'normal', 'always'])
+    const trigger = screen.getByRole('button', { name: 'Policy mode' })
+    expect(trigger.textContent).toContain('Bounded (normal)')
+    fireEvent.click(trigger)
+    expect(screen.getByRole('menuitem', { name: 'Use plugin default' })).toBeTruthy()
 
-    fireEvent.change(select, { target: { value: 'always' } })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Until cancellation (always)' }))
     expect(onEdit).toHaveBeenCalledWith('always')
   })
 
@@ -180,13 +180,13 @@ describe('SelectField', () => {
 
     expect(onReset).toHaveBeenCalledOnce()
     expect(screen.getByText('Choose a supported policy mode.')).toBeTruthy()
-    expect(screen.getByLabelText('Policy mode').getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Policy mode' }).getAttribute('aria-invalid')).toBe('true')
   })
 
   it('disables the menu and its reset while the document is read-only', () => {
     render(<SelectField {...selectFrame} disabled overridden text="normal" onEdit={vi.fn()} onReset={vi.fn()} />)
 
-    expect(screen.getByLabelText('Policy mode')).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Policy mode' })).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: 'Reset to default' })).toHaveProperty('disabled', true)
   })
 })

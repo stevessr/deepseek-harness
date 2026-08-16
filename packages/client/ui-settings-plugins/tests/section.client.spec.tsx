@@ -203,12 +203,13 @@ describe('RetryCard', () => {
     const { actions } = renderRetry()
     fireEvent.click(screen.getByText(en.retryTitle))
 
-    const mode = screen.getByRole('combobox', { name: en.retryMode })
-    expect(mode).toHaveProperty('value', 'normal')
+    const mode = screen.getByRole('button', { name: en.retryMode })
+    expect(mode.textContent).toContain(en.retryModeNormal)
     expect(screen.getByLabelText(en.retryMaxRetries)).toBeTruthy()
     expect(screen.getByLabelText(en.retryableCodes)).toBeTruthy()
 
-    fireEvent.change(mode, { target: { value: 'always' } })
+    fireEvent.click(mode)
+    fireEvent.click(screen.getByRole('menuitem', { name: en.retryModeAlways }))
 
     expect(actions.edit).toHaveBeenCalledWith('mode', 'always')
   })
@@ -217,7 +218,7 @@ describe('RetryCard', () => {
     renderRetry({ mode: field('always') })
     fireEvent.click(screen.getByText(en.retryTitle))
 
-    expect(screen.getByRole('combobox', { name: en.retryMode })).toHaveProperty('value', 'always')
+    expect(screen.getByRole('button', { name: en.retryMode })).toBeTruthy()
     expect(screen.queryByLabelText(en.retryMaxRetries)).toBeNull()
     expect(screen.queryByLabelText(en.retryableCodes)).toBeNull()
     expect(screen.getByLabelText(en.retryInitialDelay)).toBeTruthy()
@@ -296,11 +297,12 @@ describe('McpSettingsSection', () => {
         reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 },
       }],
     })
+    const edit = vi.fn()
     const props = {
       t,
       useMcpSettings: bindSnapshotSelector(store),
       add: vi.fn(),
-      edit: vi.fn(),
+      edit,
       remove: vi.fn(),
       save: vi.fn(),
       discard: vi.fn(),
@@ -309,6 +311,11 @@ describe('McpSettingsSection', () => {
 
     expect(screen.queryByText('Set OAuth 2.0 client overrides')).toBeNull()
     expect(screen.queryByText('OAuth 2.0 is detected automatically after the server requests authentication.')).toBeNull()
+    const transport = screen.getByRole('button', { name: en.mcpTransport })
+    expect(transport.textContent).toContain(en.mcpHttp)
+    fireEvent.click(transport)
+    fireEvent.click(screen.getByRole('menuitem', { name: en.mcpStdio }))
+    expect(edit).toHaveBeenCalledWith(0, expect.objectContaining({ transport: 'stdio' }))
   })
 })
 
