@@ -1383,6 +1383,7 @@ describe('API key field', () => {
   it('submits with a blank key field without writing a credential', async () => {
     const { mutate, set } = await mountSection()
     openEditor('openai')
+    expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).getAttribute('autocomplete')).toBe('new-password')
 
     // The field opens empty even for a provider whose key is stored, where it
     // means "keep that one" — so editing anything else must not require it.

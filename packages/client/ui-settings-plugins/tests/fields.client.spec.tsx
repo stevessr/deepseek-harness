@@ -246,6 +246,7 @@ describe('SecretField', () => {
 
     expect(onEdit).toHaveBeenCalledWith('ds-secret')
     expect(input).toHaveProperty('type', 'password')
+    expect(input.getAttribute('autocomplete')).toBe('new-password')
   })
 
   it('reports the configured state the Host holds', () => {

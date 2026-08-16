@@ -237,7 +237,9 @@ describe('ModelsSection', () => {
     // Nothing is reachable yet, and DeepSeek has no configured credential and
     // no stored apiKey → setup card.
     expect(screen.getByText('DeepSeek')).toBeTruthy()
-    expect(screen.getByLabelText(en.keyInput)).toBeTruthy()
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    expect(key).toBeTruthy()
+    expect(key.getAttribute('autocomplete')).toBe('new-password')
     expect(screen.getByText('openai')).toBeTruthy()
     expect(screen.queryByText('Active')).toBeNull()
     expect(screen.queryByText('Inactive')).toBeNull()
