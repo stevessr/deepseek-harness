@@ -287,12 +287,22 @@ resolve(skill: Pick<SkillCandidate, 'name' | 'source' | 'provider' | 'path'>): S
 
 /**
  * Publish the grouped inventory for the WebUI settings page.
- * @returns system, user, and per-workspace skill rows with their current modes.
+ * @returns system, user, and per-workspace skill rows with their current
+ *   modes, plus persisted overrides that match no discovered skill.
  */
 @Remote('inventory') async inventory(): Promise<SkillManagerInventory>
+
+/**
+ * Remove persisted overrides whose keys match no currently discovered skill.
+ * The removal is a settings replace guarded by the namespace revision, so a
+ * concurrent mode write rejects with {@link SettingsConflictError} and the
+ * request recomputes once against the fresh entries.
+ * @returns how many stale keys this request removed.
+ */
+@Remote('clearOrphanedEntries') async clearOrphanedEntries(): Promise<SkillManagerClearResult>
 ```
 
-Source: [`packages/skill/skill-manager/src/index.ts:94`](../../packages/skill/skill-manager/src/index.ts)
+Source: [`packages/skill/skill-manager/src/index.ts:97`](../../packages/skill/skill-manager/src/index.ts)
 
 <a id="ctxskills--skillregistry"></a>
 

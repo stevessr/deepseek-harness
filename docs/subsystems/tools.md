@@ -483,7 +483,7 @@ Host-side registry consumed by the API proxy and WebUI.
 
 ```ts cordis-catalog
 /**
- * List all OAuth-enabled MCP server instances.
+ * List all live MCP server instances, including servers without OAuth.
  * @returns detached, secret-free statuses ordered by server name.
  */
 list(): readonly McpOAuthEntry[]
@@ -497,10 +497,16 @@ list(): readonly McpOAuthEntry[]
 completePending(serverName: string | undefined, code: string, state: string): Promise<void>
 
 /**
- * Request a fresh connection generation for one OAuth-detected server.
+ * Request a fresh connection generation for one MCP server.
  * @param serverName - configured MCP server namespace.
  */
 reconnect(serverName: string): Promise<void>
+
+/**
+ * Remove saved authorization and restart one OAuth-enabled server.
+ * @param serverName - configured MCP server namespace.
+ */
+logout(serverName: string): Promise<void>
 
 /**
  * Change whether one synchronized tool is registered for model use.
@@ -511,16 +517,23 @@ reconnect(serverName: string): Promise<void>
 setToolEnabled(serverName: string, toolName: string, enabled: boolean): Promise<void>
 
 /**
- * Register a live server control.
+ * Attach OAuth controls to a registered MCP server.
  * @param serverName - configured MCP server namespace.
  * @param control - process-local authorization control.
- * @param server - process-local reconnect and tool controls.
+ */
+attachOAuth(serverName: string, control: McpOAuthControl): void
+
+/**
+ * Register a live server control.
+ * @param serverName - configured MCP server namespace.
+ * @param control - process-local authorization control, when configured.
+ * @param server - process-local reconnect, status, and tool controls.
  * @returns disposer releasing the server namespace.
  */
-register(serverName: string, control: McpOAuthControl, server: McpOAuthServerControl): () => void
+register(serverName: string, control: McpOAuthControl | undefined, server: McpOAuthServerControl): () => void
 ```
 
-Source: [`packages/mcp/mcp-client/src/oauth.ts:93`](../../packages/mcp/mcp-client/src/oauth.ts)
+Source: [`packages/mcp/mcp-client/src/oauth.ts:101`](../../packages/mcp/mcp-client/src/oauth.ts)
 
 <a id="ctxtools--toolruntime"></a>
 

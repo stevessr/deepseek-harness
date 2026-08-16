@@ -90,7 +90,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'currentSelection(): ModelSelection',
         description: 'Read the current default model selection.',
         parameters: [],
-        returns: 'a detached provider, model, and optional reasoning selection.',
+        returns: 'a detached provider, model, and optional reasoning or service-tier selection.',
       },
       {
         signature: 'async saveSelection(next: ModelSelection): Promise<void>',
@@ -914,7 +914,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'list(): readonly McpOAuthEntry[]',
-        description: 'List all OAuth-enabled MCP server instances.',
+        description: 'List all live MCP server instances, including servers without OAuth.',
         parameters: [],
         returns: 'detached, secret-free statuses ordered by server name.',
       },
@@ -925,7 +925,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'reconnect(serverName: string): Promise<void>',
-        description: 'Request a fresh connection generation for one OAuth-detected server.',
+        description: 'Request a fresh connection generation for one MCP server.',
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }],
+      },
+      {
+        signature: 'logout(serverName: string): Promise<void>',
+        description: 'Remove saved authorization and restart one OAuth-enabled server.',
         parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }],
       },
       {
@@ -934,9 +939,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'toolName', description: 'server-qualified public tool name.' }, { name: 'enabled', description: 'whether the tool should be registered.' }],
       },
       {
-        signature: 'register(serverName: string, control: McpOAuthControl, server: McpOAuthServerControl): () => void',
+        signature: 'attachOAuth(serverName: string, control: McpOAuthControl): void',
+        description: 'Attach OAuth controls to a registered MCP server.',
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'control', description: 'process-local authorization control.' }],
+      },
+      {
+        signature: 'register(serverName: string, control: McpOAuthControl | undefined, server: McpOAuthServerControl): () => void',
         description: 'Register a live server control.',
-        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'control', description: 'process-local authorization control.' }, { name: 'server', description: 'process-local reconnect and tool controls.' }],
+        parameters: [{ name: 'serverName', description: 'configured MCP server namespace.' }, { name: 'control', description: 'process-local authorization control, when configured.' }, { name: 'server', description: 'process-local reconnect, status, and tool controls.' }],
         returns: 'disposer releasing the server namespace.',
       },
     ],
@@ -1496,9 +1506,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'shell',
-    summary: 'Abstract bash execution service.',
-    description: 'Abstract bash execution service. Subclass, implement the abstract methods, and load the subclass as a plugin — it registers as `ctx.shell` (one implementation per context; loading a second throws, which is cordis\' standard duplicate-service behavior).\n\nImplementations must honor these semantics:\n\n- run rejects only for infrastructure failures. Nonzero exits, timeout kills, and abort kills resolve with a ShellRunResult.\n- start returns immediately; no timeout applies to background processes. `done` settles at process close and never rejects; spawn failures settle as `killed` with the error on stderr.\n- ShellProcess.readOutput is incremental: consecutive reads never repeat output. Lossy reads report truncation and available spill files.\n- A still-running background process is stopped and awaited when its owning composition tears down. With the subprocess seam that boundary is `ctx.subprocess` disposal, so a background process survives an executor-only reload.',
+    summary: 'Abstract shell execution service.',
+    description: 'Abstract shell execution service. Subclass, implement the abstract methods, and load the subclass as a plugin — it registers as `ctx.shell` (one implementation per context; loading a second throws, which is cordis\' standard duplicate-service behavior).\n\nImplementations must honor these semantics:\n\n- run rejects only for infrastructure failures. Nonzero exits, timeout kills, and abort kills resolve with a ShellRunResult.\n- start returns immediately; no timeout applies to background processes. `done` settles at process close and never rejects; spawn failures settle as `killed` with the error on stderr.\n- ShellProcess.readOutput is incremental: consecutive reads never repeat output. Lossy reads report truncation and available spill files.\n- A still-running background process is stopped and awaited when its owning composition tears down. With the subprocess seam that boundary is `ctx.subprocess` disposal, so a background process survives an executor-only reload.',
     methods: [
+      {
+        signature: 'complete(_request: ShellCompletionRequest): Promise<readonly ShellCompletionCandidate[]>',
+        description: 'Complete one shell command line. The base seam returns no candidates so a provider can opt into grammar-aware completion without forcing it on every executor family.',
+        parameters: [{ name: '_request', description: 'shell line, execution selection, and bounded context.' }],
+        returns: 'provider candidates in display order.',
+      },
       {
         signature: 'abstract resolve(request: ShellExecRequest): ShellExecSpec',
         description: 'Apply implementation-owned defaults and caps to a request before execution.',
@@ -1559,7 +1575,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote(\'inventory\') async inventory(): Promise<SkillManagerInventory>',
         description: 'Publish the grouped inventory for the WebUI settings page.',
         parameters: [],
-        returns: 'system, user, and per-workspace skill rows with their current modes.',
+        returns: 'system, user, and per-workspace skill rows with their current modes, plus persisted overrides that match no discovered skill.',
+      },
+      {
+        signature: '@Remote(\'clearOrphanedEntries\') async clearOrphanedEntries(): Promise<SkillManagerClearResult>',
+        description: 'Remove persisted overrides whose keys match no currently discovered skill. The removal is a settings replace guarded by the namespace revision, so a concurrent mode write rejects with SettingsConflictError and the request recomputes once against the fresh entries.',
+        parameters: [],
+        returns: 'how many stale keys this request removed.',
       },
     ],
   },
@@ -1610,6 +1632,36 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Persist `input.content` to a session-scoped spill artifact.',
         parameters: [{ name: 'input', description: 'the owner, caller-supplied source fields, suggested name, and full text to save.' }],
         returns: 'the saved artifact\'s {@link SpillRef}; rejects on a storage failure.',
+      },
+    ],
+  },
+  {
+    key: 'ssh',
+    summary: 'Shared OpenSSH transport service.',
+    description: 'Shared OpenSSH transport service.',
+    methods: [
+      {
+        signature: 'readonly config: ResolvedConfig',
+        description: 'Validated connection settings used by every OpenSSH child.',
+        parameters: [],
+      },
+      {
+        signature: 'argv(remoteArgv: readonly string[] = []): string[]',
+        description: 'Build an OpenSSH command for this connection.',
+        parameters: [{ name: 'remoteArgv', description: 'Remote command arguments.' }],
+        returns: 'Arguments for the local OpenSSH executable.',
+      },
+      {
+        signature: 'spawn(remoteCommand: string): SshProcess',
+        description: 'Start one remote command without creating a local shell.',
+        parameters: [{ name: 'remoteCommand', description: 'Command interpreted by the remote POSIX shell.' }],
+        returns: 'The live OpenSSH process and its completion promise.',
+      },
+      {
+        signature: 'async exec(command: string, options: SshExecOptions = {}): Promise<SshExecResult>',
+        description: 'Execute one remote command and capture its result.',
+        parameters: [{ name: 'command', description: 'Command interpreted by the remote POSIX shell.' }, { name: 'options', description: 'Input, cancellation, and output bounds.' }],
+        returns: 'The remote exit facts and captured streams.',
       },
     ],
   },
@@ -1849,6 +1901,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Start one exclusive interactive send.',
         parameters: [{ name: 'owner', description: 'exact session owner.' }, { name: 'id', description: 'target PTY identity.' }, { name: 'request', description: 'explicit text, submit behavior, and cancellation.' }],
         returns: 'live operation handle for foreground await or task registration.',
+      },
+      {
+        signature: 'async write(owner: Agent, id: TerminalSessionId, data: string): Promise<void>',
+        description: 'Write raw input to an owned PTY without starting a model-style readiness wait.',
+        parameters: [{ name: 'owner', description: 'exact session owner.' }, { name: 'id', description: 'target PTY identity.' }, { name: 'data', description: 'UTF-8 input, including any control characters or newline.' }],
+        returns: 'completion of the backend write.',
       },
       {
         signature: 'read(owner: Agent, id: TerminalSessionId, request: TerminalReadRequest = {}): TerminalReadResult',
@@ -2870,7 +2928,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CommandDefinition',
-    declaration: 'export interface CommandDefinition {\n    readonly name: string;\n    readonly description: string;\n    readonly input?: CommandInputDescriptor;\n    readonly recordInput?: boolean;\n    readonly handler: (invocation: CommandInvocation) => CommandResult | Promise<CommandResult>;\n}',
+    declaration: 'export interface CommandDefinition {\n    readonly name: string;\n    readonly description: string;\n    readonly input?: CommandInputDescriptor;\n    readonly recordInput?: boolean;\n    readonly runMetadata?: (context: CommandRunContext) => CommandRunMetadata | undefined;\n    readonly handler: (invocation: CommandInvocation) => CommandResult | Promise<CommandResult>;\n}',
   },
   {
     name: 'CommandDescriptor',
@@ -2890,11 +2948,23 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CommandInvocation',
-    declaration: 'export interface CommandInvocation {\n    readonly commandId: CommandId;\n    readonly agent: Agent;\n    readonly rawInput: string;\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface CommandInvocation extends CommandRunContext {\n    readonly runMetadata?: CommandRunMetadata;\n}',
   },
   {
     name: 'CommandResult',
     declaration: 'export type CommandResult = {\n    readonly kind: \'success\';\n    readonly text?: string;\n    readonly sourceEventSeq?: number;\n} | {\n    readonly kind: \'error\';\n    readonly text: string;\n};',
+  },
+  {
+    name: 'CommandRunContext',
+    declaration: 'export interface CommandRunContext {\n    readonly commandId: CommandId;\n    readonly agent: Agent;\n    readonly rawInput: string;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'CommandRunMetadata',
+    declaration: 'export interface CommandRunMetadata {\n    readonly shellProfile?: CommandShellProfile;\n}',
+  },
+  {
+    name: 'CommandShellProfile',
+    declaration: 'export interface CommandShellProfile {\n    readonly id: string;\n    readonly path: string;\n    readonly syntax: \'bash\' | \'dash\' | \'zsh\' | \'fish\' | \'ash\' | \'posix\';\n}',
   },
   {
     name: 'CompactionAgentContext',
@@ -3502,15 +3572,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'McpOAuthControl',
-    declaration: 'export interface McpOAuthControl {\n    getStatus(): McpOAuthStatus;\n    subscribe(listener: () => void): () => void;\n    completeAuthorization(code: string, state: string): Promise<void>;\n}',
+    declaration: 'export interface McpOAuthControl {\n    getStatus(): McpOAuthStatus;\n    subscribe(listener: () => void): () => void;\n    logout(): Promise<void>;\n    completeAuthorization(code: string, state: string): Promise<void>;\n}',
   },
   {
     name: 'McpOAuthEntry',
-    declaration: 'export interface McpOAuthEntry {\n    serverName: string;\n    status: McpOAuthStatus;\n    tools: readonly McpManagedTool[];\n}',
+    declaration: 'export interface McpOAuthEntry {\n    serverName: string;\n    status?: McpOAuthStatus;\n    connected: boolean;\n    tools: readonly McpManagedTool[];\n}',
   },
   {
     name: 'McpOAuthServerControl',
-    declaration: 'export interface McpOAuthServerControl {\n    reconnect(): Promise<void>;\n    listTools(): readonly McpManagedTool[];\n    setToolEnabled(toolName: string, enabled: boolean): Promise<void>;\n}',
+    declaration: 'export interface McpOAuthServerControl {\n    reconnect(): Promise<void>;\n    connected(): boolean;\n    listTools(): readonly McpManagedTool[];\n    setToolEnabled(toolName: string, enabled: boolean): Promise<void>;\n}',
   },
   {
     name: 'McpOAuthStatus',
@@ -4161,12 +4231,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SettingsUpdateSource = \'update\' | \'provider\';',
   },
   {
+    name: 'ShellCompletionCandidate',
+    declaration: 'export interface ShellCompletionCandidate {\n    readonly name: string;\n    readonly description?: string;\n}',
+  },
+  {
+    name: 'ShellCompletionRequest',
+    declaration: 'export interface ShellCompletionRequest {\n    readonly query: string;\n    readonly cwd?: string | undefined;\n    readonly executionId?: string | undefined;\n    readonly limit?: number | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+  },
+  {
     name: 'ShellExecRequest',
-    declaration: 'export interface ShellExecRequest {\n    command: string;\n    workdir?: string | undefined;\n    timeoutMs?: number | undefined;\n    stdoutMaxBytes?: number | undefined;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy?: SandboxExecutionPolicy | undefined;\n}',
+    declaration: 'export interface ShellExecRequest {\n    command: string;\n    executionId?: string | undefined;\n    workdir?: string | undefined;\n    timeoutMs?: number | undefined;\n    stdoutMaxBytes?: number | undefined;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy?: SandboxExecutionPolicy | undefined;\n}',
   },
   {
     name: 'ShellExecSpec',
-    declaration: 'export interface ShellExecSpec {\n    command: string;\n    workdir: string;\n    timeoutMs: number;\n    stdoutMaxBytes: number;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy: SandboxExecutionPolicy | undefined;\n}',
+    declaration: 'export interface ShellExecSpec {\n    command: string;\n    execution?: ShellExecution | undefined;\n    workdir: string;\n    timeoutMs: number;\n    stdoutMaxBytes: number;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy: SandboxExecutionPolicy | undefined;\n}',
+  },
+  {
+    name: 'ShellExecution',
+    declaration: 'export interface ShellExecution {\n    readonly id: string;\n    readonly path: string;\n    readonly syntax: ShellSyntax;\n}',
   },
   {
     name: 'ShellProcess',
@@ -4209,12 +4291,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
+    name: 'SkillManagerClearResult',
+    declaration: 'export interface SkillManagerClearResult {\n    readonly cleared: number;\n}',
+  },
+  {
     name: 'SkillManagerEntry',
     declaration: 'export interface SkillManagerEntry {\n    readonly id: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly path: string;\n    readonly source: string;\n    readonly location: SkillManagerLocation;\n    readonly workspaceId?: string;\n    readonly workspacePath?: string;\n    readonly workspaceTitle?: string;\n    readonly invocation: SkillManagerInvocation;\n    readonly mode: SkillManagerMode;\n}',
   },
   {
     name: 'SkillManagerInventory',
-    declaration: 'export interface SkillManagerInventory {\n    readonly system: readonly SkillManagerEntry[];\n    readonly user: readonly SkillManagerEntry[];\n    readonly workspaces: readonly SkillManagerWorkspaceGroup[];\n}',
+    declaration: 'export interface SkillManagerInventory {\n    readonly system: readonly SkillManagerEntry[];\n    readonly user: readonly SkillManagerEntry[];\n    readonly workspaces: readonly SkillManagerWorkspaceGroup[];\n    readonly orphaned: readonly SkillManagerOrphanedEntry[];\n}',
   },
   {
     name: 'SkillManagerInvocation',
@@ -4227,6 +4313,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillManagerMode',
     declaration: 'export type SkillManagerMode = \'default\' | \'name\' | \'original\' | \'disabled\' | \'hidden\';',
+  },
+  {
+    name: 'SkillManagerOrphanedEntry',
+    declaration: 'export interface SkillManagerOrphanedEntry {\n    readonly id: string;\n    readonly mode: SkillManagerMode;\n}',
   },
   {
     name: 'SkillManagerWorkspaceGroup',
@@ -4291,6 +4381,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SpillSource',
     declaration: 'export interface SpillSource {\n    toolName: string;\n    callId: CallId;\n    label: string;\n}',
+  },
+  {
+    name: 'SshExecOptions',
+    declaration: 'export interface SshExecOptions {\n    readonly stdin?: Uint8Array;\n    readonly signal?: AbortSignal | undefined;\n    readonly maxOutputBytes?: number;\n}',
+  },
+  {
+    name: 'SshExecResult',
+    declaration: 'export interface SshExecResult {\n    readonly exitCode: number | null;\n    readonly signal: NodeJS.Signals | null;\n    readonly stdout: Buffer;\n    readonly stderr: Buffer;\n}',
+  },
+  {
+    name: 'SshProcess',
+    declaration: 'export interface SshProcess {\n    readonly child: ChildProcessWithoutNullStreams;\n    readonly done: Promise<SshExecResult>;\n}',
   },
   {
     name: 'StorageBackend',

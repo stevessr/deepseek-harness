@@ -273,6 +273,35 @@ async getSandbox(): Promise<Sandbox>
 
 Source: [`packages/e2b/e2b/src/index.ts:74`](../../packages/e2b/e2b/src/index.ts)
 
+<a id="ctxssh--sshconnection"></a>
+
+### `ctx.ssh` — `SshConnection`
+
+Shared OpenSSH transport service.
+
+```ts cordis-catalog
+/** Build an OpenSSH command for this connection.
+ * @param remoteArgv - Remote command arguments.
+ * @returns Arguments for the local OpenSSH executable.
+ */
+argv(remoteArgv: readonly string[] = []): string[]
+
+/** Start one remote command without creating a local shell.
+ * @param remoteCommand - Command interpreted by the remote POSIX shell.
+ * @returns The live OpenSSH process and its completion promise.
+ */
+spawn(remoteCommand: string): SshProcess
+
+/** Execute one remote command and capture its result.
+ * @param command - Command interpreted by the remote POSIX shell.
+ * @param options - Input, cancellation, and output bounds.
+ * @returns The remote exit facts and captured streams.
+ */
+async exec(command: string, options: SshExecOptions = {}): Promise<SshExecResult>
+```
+
+Source: [`packages/ssh/ssh/src/connection.ts:113`](../../packages/ssh/ssh/src/connection.ts)
+
 <a id="ctxsubprocess--subprocessruntime-abstract-seam"></a>
 
 ### `ctx.subprocess` — `SubprocessRuntime` (abstract seam)

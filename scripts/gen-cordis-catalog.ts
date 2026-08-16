@@ -59,6 +59,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   attachments: 'attachment.md',
   shell: 'shell.md',
   shellEnv: 'shell.md',
+  ssh: 'subprocess.md',
   clientModules: 'client-modules.md',
   codeRuntime: 'code-runtime.md',
   commands: 'commands.md',
@@ -146,6 +147,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   conversationEvents: 'client-side interface-typed registry — packages/client/runtime/README.md owns the API',
   conversationViews: 'client-side interface-typed registry — packages/client/runtime/README.md owns the API',
   layout: 'client-side interface-typed browser service — packages/client/ui-layout/README.md owns the API',
+  notifications: 'client-side interface-typed browser service — packages/client/ui-layout/README.md owns the API',
   locale: 'client-side interface-typed browser service — packages/client/locale/README.md owns the API',
   modelDirectories: 'client-side interface-typed browser service — packages/client/ui-model-selection/README.md owns the API',
   modules: 'client-side interface-typed browser service — packages/client/modules/README.md owns the API',
@@ -285,6 +287,10 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ImageAttachmentRef: 'attachment.md',
   SaveImageAttachment: 'attachment.md',
   StoredImageAttachment: 'attachment.md',
+  ShellSyntax: 'shell.md',
+  ShellExecution: 'shell.md',
+  ShellCompletionRequest: 'shell.md',
+  ShellCompletionCandidate: 'shell.md',
   ShellExecRequest: 'shell.md',
   ShellExecSpec: 'shell.md',
   ShellProcess: 'shell.md',
@@ -595,6 +601,10 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   PricingSnapshot: 'cost pricing surface is owned by packages/cost/cost/README.md',
   CostSummary: 'scoped cost summary is owned by packages/cost/cost/README.md',
   CostUsageQuery: 'scoped cost query is owned by packages/cost/cost/README.md',
+  SkillManagerClearResult: 'skill-manager cleanup result is owned by packages/skill/skill-manager/README.md',
+  SshExecOptions: 'SSH execution options are owned by packages/ssh/ssh/README.md',
+  SshExecResult: 'SSH execution results are owned by packages/ssh/ssh/README.md',
+  SshProcess: 'SSH process handles are owned by packages/ssh/ssh/README.md',
 }
 
 /** Repository data policy consumed by the Cordis catalog projector. */

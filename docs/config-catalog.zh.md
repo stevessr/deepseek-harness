@@ -363,10 +363,30 @@ export interface Config {
   maxSpillBytes?: number
   /** Grace period for kill escalation and inherited pipes; at most `MAX_TIMER_DELAY_MS`. */
   graceMs?: number
+  /** Additional executable paths and explicit completion grammars. */
+  shellPaths?: ShellPathConfig[]
+  /** Execution-object id or path used when a request omits `executionId`. */
+  defaultShell?: string
+  /** Maximum candidates returned by native shell completion. */
+  completionLimit?: number
+  /** Whether the settings card exposes POSIX shell selection controls. */
+  shellSelection?: boolean
+  /** Managed programmable-completion adapter timeout in milliseconds. */
+  completionTimeoutMs?: number
+}
+
+/** One configured custom executable and the grammar used for completion. */
+export interface ShellPathConfig {
+  /** Stable execution id and executable path. */
+  path: string
+  /** Grammar adapter selected for this executable. */
+  syntax: ShellSyntax
 }
 ```
 
-来源：[`packages/shell/bash-local/src/index.ts:41`](../packages/shell/bash-local/src/index.ts)
+依赖：[`ShellSyntax`](subsystems/shell.md)
+
+来源：[`packages/shell/bash-local/src/index.ts:57`](../packages/shell/bash-local/src/index.ts)
 
 <a id="deepseek-aidsh-bash-sandbox"></a>
 
@@ -1102,6 +1122,9 @@ export interface PiAiCompatProfile {
   supportsReasoningEffort?: boolean
 }
 
+/** Service-tier declaration accepted by a provider or model profile. */
+export type PiAiServiceTierDeclaration = boolean | readonly string[] | Readonly<Record<string, string>>
+
 /** One request modality a pi-ai model may accept. */
 export type PiAiModality = Model<Api>['input'][number]
 
@@ -1279,7 +1302,7 @@ export type McpServerConfig = StdioConfig | StreamableHttpConfig
 /** A manager-mode plugin config whose servers are sourced from settings. */
 export interface ManagerConfig {
   /** Composition-provided server entries, overridden by the user settings layer. */
-  servers: McpServerConfig[]
+  servers: ManagedMcpServerConfig[]
 }
 
 /** Config for connecting to an MCP server via a spawned child process over stdio. */
@@ -1328,6 +1351,9 @@ export interface StreamableHttpConfig {
   reconnect?: ReconnectConfig
 }
 
+/** One server entry accepted from the WebUI's settings-backed manager. */
+export type ManagedMcpServerConfig = StdioConfig | ManagedStreamableHttpConfig
+
 /** Automatic reconnect policy for one MCP server connection. */
 export interface ReconnectConfig {
   /** Reconnect automatically after a lost connection (default true). */
@@ -1352,6 +1378,12 @@ export interface OAuthConfig {
   clientSecretEnv?: string
   /** OAuth scopes requested during authorization. */
   scopes?: string[]
+}
+
+/** Streamable HTTP server settings without static OAuth client metadata. */
+export interface ManagedStreamableHttpConfig extends Omit<StreamableHttpConfig, 'oauth'> {
+  /** Explicitly reject the static-only OAuth block in settings-backed entries. */
+  oauth?: never
 }
 ```
 
@@ -1480,6 +1512,8 @@ export interface Config {
    * PowerShell 5.1), falling back to a bare `pwsh` resolved through PATH.
    */
   pwshPath?: string
+  /** POSIX shell selection controls are not served by the PowerShell provider. */
+  shellSelection?: boolean
 }
 ```
 
@@ -1978,6 +2012,28 @@ export interface Config {
 ```
 
 来源：[`packages/skill/skill-filesystem/src/index.ts:49`](../packages/skill/skill-filesystem/src/index.ts)
+
+<a id="deepseek-aidsh-skill-manager"></a>
+
+## `@deepseek-ai/dsh-skill-manager`
+
+需要：`settings`
+
+```ts config-catalog
+/** Deployment-varying skill roots used for inventory discovery. */
+export interface Config {
+  /** Harness home; defaults to `$DSH_HOME` or `~/.dsh`. */
+  dshHome?: string
+  /** Shared agent config root; defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
+  agentsHome?: string
+  /** Bundled skill root; defaults to `$DSH_BUNDLED_SKILL_DIR` when default roots are included. */
+  bundledSkillDir?: string
+  /** Additional skill roots grouped under the system location. */
+  customSkillDirs?: string[]
+}
+```
+
+来源：[`packages/skill/skill-manager/src/index.ts:41`](../packages/skill/skill-manager/src/index.ts)
 
 <a id="deepseek-aidsh-spill-local"></a>
 
@@ -3133,9 +3189,12 @@ export interface Config {
 - `@deepseek-ai/dsh-client-ui-settings-models`（[`packages/client/ui-settings-models/src/index.ts`](../packages/client/ui-settings-models/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-settings-plugin-inventory`（[`packages/client/ui-settings-plugin-inventory/src/index.ts`](../packages/client/ui-settings-plugin-inventory/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-settings-plugins`（[`packages/client/ui-settings-plugins/src/index.ts`](../packages/client/ui-settings-plugins/src/index.ts)）
+- `@deepseek-ai/dsh-client-ui-settings-skills`（[`packages/client/ui-settings-skills/src/index.ts`](../packages/client/ui-settings-skills/src/index.ts)）
+- `@deepseek-ai/dsh-client-ui-shell-bang`（[`packages/client/ui-shell-bang/src/index.ts`](../packages/client/ui-shell-bang/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-sidebar`（[`packages/client/ui-sidebar/src/index.ts`](../packages/client/ui-sidebar/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-skill`（[`packages/client/ui-skill/src/index.ts`](../packages/client/ui-skill/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-subagent`（[`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts)）
+- `@deepseek-ai/dsh-client-ui-terminal`（[`packages/client/ui-terminal/src/index.ts`](../packages/client/ui-terminal/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-theme`（[`packages/client/ui-theme/src/index.ts`](../packages/client/ui-theme/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-tool`（[`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts)）
 - `@deepseek-ai/dsh-client-ui-trajectory`（[`packages/client/ui-trajectory/src/index.ts`](../packages/client/ui-trajectory/src/index.ts)）
@@ -3161,11 +3220,13 @@ export interface Config {
 - `@deepseek-ai/dsh-session-log-export` — 需要 `commands`（[`packages/session-query/session-log-export/src/index.ts`](../packages/session-query/session-log-export/src/index.ts)）
 - `@deepseek-ai/dsh-session-projection`（[`packages/session/session-projection/src/index.ts`](../packages/session/session-projection/src/index.ts)）
 - `@deepseek-ai/dsh-session-stats` — 需要 `sessionProjections`（[`packages/session/session-stats/src/index.ts`](../packages/session/session-stats/src/index.ts)）
+- `@deepseek-ai/dsh-shell-bang` — 需要 `shell` · `commands`（[`packages/interaction/shell-bang/src/index.ts`](../packages/interaction/shell-bang/src/index.ts)）
 - `@deepseek-ai/dsh-skill-badge` — 需要 `skills`（[`packages/skill/skill-badge/src/index.ts`](../packages/skill/skill-badge/src/index.ts)）
 - `@deepseek-ai/dsh-storage`（[`packages/storage/storage/src/index.ts`](../packages/storage/storage/src/index.ts)）
 - `@deepseek-ai/dsh-subagent`（[`packages/subagent/subagent/src/index.ts`](../packages/subagent/subagent/src/index.ts)）
 - `@deepseek-ai/dsh-subprocess-local`（[`packages/subprocess/subprocess-local/src/index.ts`](../packages/subprocess/subprocess-local/src/index.ts)）
 - `@deepseek-ai/dsh-terminal`（[`packages/terminal/terminal/src/index.ts`](../packages/terminal/terminal/src/index.ts)）
+- `@deepseek-ai/dsh-terminal-web` — 需要 `connection` · `agents` · `agentPresets`（[`packages/terminal/terminal-web/src/index.ts`](../packages/terminal/terminal-web/src/index.ts)）
 - `@deepseek-ai/dsh-tool-ask-user` — 需要 `tools` · `userInteraction`（[`packages/interaction/tool-ask-user/src/index.ts`](../packages/interaction/tool-ask-user/src/index.ts)）
 - `@deepseek-ai/dsh-tool-call-timeout-policy` — 需要 `tools`（[`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts)）
 - `@deepseek-ai/dsh-tool-cordis` — 需要 `tools` · `systemPrompt` · `dynamicCordisRunner` · `cordisInspect`（[`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts)）
@@ -3225,6 +3286,7 @@ export interface Config {
 - `@deepseek-ai/dsh-sdk-protocol`（[`packages/sdk/protocol/src/index.ts`](../packages/sdk/protocol/src/index.ts)）
 - `@deepseek-ai/dsh-session-telemetry`（[`packages/session/session-telemetry/src/index.ts`](../packages/session/session-telemetry/src/index.ts)）
 - `@deepseek-ai/dsh-session-title-llm`（[`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts)）
+- `@deepseek-ai/dsh-ssh`（[`packages/ssh/ssh/src/index.ts`](../packages/ssh/ssh/src/index.ts)）
 - `@deepseek-ai/dsh-subagent-in-process-driver`（[`packages/subagent/subagent-in-process-driver/src/index.ts`](../packages/subagent/subagent-in-process-driver/src/index.ts)）
 - `@deepseek-ai/dsh-timeout`（[`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts)）
 - `@deepseek-ai/dsh-typert-generator`（[`packages/typert/generator/src/index.ts`](../packages/typert/generator/src/index.ts)）
