@@ -12,7 +12,6 @@
     { "path": "../runtime" },
     { "path": "../ui-layout" },
     { "path": "../ui-primitives" },
-    { "path": "../ui-sidebar" },
     { "path": "../ui-slots" },
     { "path": "../../terminal/terminal-web" },
     { "path": "../../runtime-diagnostics/invariants" }

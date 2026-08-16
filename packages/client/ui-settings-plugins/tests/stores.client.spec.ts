@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { stubSettingsScope, type StubSettingsScope } from '@deepseek-ai/dsh-client-test-runtime'
-import { CardForm, numberField, textField } from '../src/client/card-form.ts'
+import { CardForm, numberField, shellPathArrayField, stringArrayField, textField } from '../src/client/card-form.ts'
 import { AgentLoopCardController, type AgentLoopSettings } from '../src/client/agent-loop-card-controller.ts'
 import { BashCardController, type BashSettings } from '../src/client/bash-card-controller.ts'
 import { WebSearchCardController, type WebSearchSettings } from '../src/client/web-search-card-controller.ts'
@@ -270,6 +270,23 @@ describe('CardForm', () => {
     host.publish({ status: 'unavailable' })
 
     expect(subject.shell()).toMatchObject({ available: false, writable: false })
+  })
+
+  it('formats and parses comma-separated string arrays', () => {
+    const spec = stringArrayField('shellPaths')
+    expect(spec.format(['/bin/sh', 1, '/bin/fish'])).toBe('/bin/sh, /bin/fish')
+    expect(spec.format(undefined)).toBe('')
+    expect(spec.parse('')).toEqual({ kind: 'clear' })
+    expect(spec.parse(' /bin/sh, , /bin/fish ')).toEqual({ kind: 'set', value: ['/bin/sh', '/bin/fish'] })
+  })
+
+  it('formats and validates custom shell paths with explicit grammars', () => {
+    const spec = shellPathArrayField('shellPaths')
+    const value = [{ path: '/opt/bin/my-shell', syntax: 'fish' }]
+    expect(spec.format(value)).toBe(JSON.stringify(value))
+    expect(spec.parse(JSON.stringify(value))).toEqual({ kind: 'set', value })
+    expect(spec.parse('{bad')).toBeUndefined()
+    expect(spec.parse(JSON.stringify([{ path: '/opt/bin/my-shell', syntax: 'unknown' }]))).toBeUndefined()
   })
 })
 

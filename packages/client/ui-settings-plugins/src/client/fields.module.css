@@ -118,6 +118,69 @@
   border-color: var(--dsw-alias-label-error);
 }
 
+.selectMenu {
+  display: block;
+  width: 100%;
+}
+
+.selectTrigger,
+.selectTriggerInvalid {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 14px;
+  border: none;
+  border-radius: 18px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.selectTrigger:hover:not(:disabled),
+.selectTrigger[aria-expanded='true'],
+.selectTriggerInvalid:hover:not(:disabled),
+.selectTriggerInvalid[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.selectTrigger:focus-visible,
+.selectTriggerInvalid:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+.selectTriggerInvalid {
+  outline: 2px solid var(--dsw-alias-state-error-primary);
+  outline-offset: -2px;
+}
+
+.selectTrigger:disabled,
+.selectTriggerInvalid:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.selectValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selectChevron {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+}
+
 .multiSelect {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -161,6 +224,19 @@
 .arrayValues {
   display: flex;
   flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shellPathValues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shellPathRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 0.35fr) auto;
+  align-items: center;
   gap: 6px;
 }
 

@@ -5,8 +5,6 @@ export const NS = 'terminal'
 
 /** Simplified Chinese dictionary. */
 export const zh = {
-  label: '终端',
-  open: '打开终端',
   close: '关闭终端',
   title: '交互式终端',
   opening: '正在启动…',
@@ -19,8 +17,6 @@ export const zh = {
 
 /** English dictionary. */
 export const en: Record<TerminalKey, string> = {
-  label: 'Terminal',
-  open: 'Open terminal',
   close: 'Close terminal',
   title: 'Interactive terminal',
   opening: 'Starting…',

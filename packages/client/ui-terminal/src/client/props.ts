@@ -11,13 +11,6 @@ export interface TerminalUiInjected {
   closeTerminal: (sessionId: string, terminalId?: string) => Promise<void>
 }
 
-/** Full props for the sidebar trigger. */
-export type TerminalTriggerProps =
-  & PropsRuntime<'sidebar.footer.action'>
-  & PropsStore<ReturnType<typeof createTerminalStore>>
-  & TerminalUiInjected
-  & PropsLocale<'terminal'>
-
 /** Full props for the frame-wide terminal overlay. */
 export type TerminalOverlayProps =
   & PropsRuntime<'shell.overlay'>

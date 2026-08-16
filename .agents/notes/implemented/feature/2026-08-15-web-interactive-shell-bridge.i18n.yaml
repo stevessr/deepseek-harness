@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-15-web-interactive-shell-bridge.md
-2026-08-15-web-interactive-shell-bridge.md: 1d1263686ccabd2ceae4c6df0ab417be6e230025
-2026-08-15-web-interactive-shell-bridge.zh.md: 89c5b1ee55926f5a91f1b34019c3fdcdc6bef16c
+2026-08-15-web-interactive-shell-bridge.md: 78ec522ddd25fd6fb9ba8e83d19a144500af008f
+2026-08-15-web-interactive-shell-bridge.zh.md: 7d6f960d5c01284c4f7c870703975cb6b9785590

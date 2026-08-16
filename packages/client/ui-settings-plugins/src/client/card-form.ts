@@ -146,6 +146,72 @@ export function textField(field: string): CardFieldSpec {
 }
 
 /**
+ * A comma-separated string-array field for settings cards that edit path lists.
+ * Empty text clears the field so it inherits the composed value.
+ * @param field - field name inside the namespace section.
+ * @returns the array conversion spec.
+ */
+export function stringArrayField(field: string): CardFieldSpec {
+  return {
+    field,
+    format: value => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').join(', ') : '',
+    parse: (text) => {
+      const values = text.split(',').map(item => item.trim()).filter(Boolean)
+      return values.length === 0 ? { kind: 'clear' } : { kind: 'set', value: values }
+    },
+  }
+}
+
+/** Shell grammar names accepted by the shell execution settings editor. */
+export type ShellSyntax = 'bash' | 'dash' | 'zsh' | 'fish' | 'ash' | 'posix'
+
+/** One custom shell path stored by the shell settings editor. */
+export interface ShellPathSetting {
+  /** Executable path or name. */
+  path: string
+  /** Completion grammar selected for the executable. */
+  syntax: ShellSyntax
+}
+
+const SHELL_SYNTAXES: readonly ShellSyntax[] = ['bash', 'dash', 'zsh', 'fish', 'ash', 'posix']
+
+function isShellPathSetting(value: unknown): value is ShellPathSetting {
+  if (typeof value !== 'object' || value === null) return false
+  const row = value as Record<string, unknown>
+  return typeof row.path === 'string'
+    && row.path.trim() !== ''
+    && typeof row.syntax === 'string'
+    && SHELL_SYNTAXES.includes(row.syntax as ShellSyntax)
+}
+
+/**
+ * A JSON-backed custom shell path field with one grammar selector per path.
+ * @param field - field name inside the namespace section.
+ * @returns the field's conversion spec.
+ */
+export function shellPathArrayField(field: string): CardFieldSpec {
+  return {
+    field,
+    format: value => Array.isArray(value)
+      ? JSON.stringify(value.filter(isShellPathSetting))
+      : '',
+    parse: (text) => {
+      const trimmed = text.trim()
+      if (trimmed === '') return { kind: 'clear' }
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(trimmed) as unknown
+      } catch {
+        return undefined
+      }
+      return Array.isArray(parsed) && parsed.every(isShellPathSetting)
+        ? { kind: 'set', value: parsed }
+        : undefined
+    },
+  }
+}
+
+/**
  * Stages one card's edits over one settings namespace and writes them on save.
  *
  * The form publishes through a snapshot store because slot components read

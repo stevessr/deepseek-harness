@@ -6,7 +6,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ArrayField, MultiSelectField, SecretField, SelectField, ValueField } from '../src/client/fields.tsx'
+import { ArrayField, MenuSelectField, MultiSelectField, SecretField, SelectField, ValueField } from '../src/client/fields.tsx'
 
 afterEach(cleanup)
 
@@ -188,6 +188,36 @@ describe('SelectField', () => {
 
     expect(screen.getByLabelText('Policy mode')).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: 'Reset to default' })).toHaveProperty('disabled', true)
+  })
+})
+
+describe('MenuSelectField', () => {
+  const selectFrame = {
+    ...frame,
+    label: 'Default shell',
+    hint: 'Commands use this execution object.',
+    options: [
+      { value: 'bash', label: 'bash' },
+      { value: 'zsh', label: 'zsh' },
+    ],
+  } as const
+
+  it('uses the page selector menu and stages the selected value', () => {
+    const onEdit = vi.fn()
+    render(<MenuSelectField {...selectFrame} text="bash" onEdit={onEdit} onReset={vi.fn()} />)
+
+    const trigger = screen.getByRole('button', { name: 'Default shell' })
+    expect(trigger.textContent).toContain('bash')
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'zsh' }))
+
+    expect(onEdit).toHaveBeenCalledWith('zsh')
+  })
+
+  it('keeps the selector disabled with the rest of a read-only field', () => {
+    render(<MenuSelectField {...selectFrame} text="bash" disabled onEdit={vi.fn()} onReset={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: 'Default shell' })).toHaveProperty('disabled', true)
   })
 })
 

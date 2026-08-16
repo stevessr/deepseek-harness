@@ -11,8 +11,8 @@ export const name = 'client-ui-terminal-invariant'
 export const inject = ['invariants']
 
 /**
- * No runtime invariant: the feature contributes a sidebar action and an
- * overlay, while PTY authorization and cleanup belong to the host registry.
+ * No runtime invariant: the feature contributes an overlay, while PTY
+ * authorization and cleanup belong to the host registry.
  */
 const install: InvariantInstaller = () => {}
 

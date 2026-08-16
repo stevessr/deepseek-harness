@@ -13,7 +13,7 @@ The persistent PTY capability provides agent-owned sessions and model-facing ter
 The persistent PTY decision remains the authority for session identity, backend lifecycle, and owner-scoped access ([persistent PTY sessions](2026-07-16-persistent-pty-sessions.md)). The Web extension adds two package roles:
 
 - `@deepseek-ai/dsh-terminal-web` registers a loopback-only `/terminal` generic Connection RPC channel. It exposes `open`, `readOutput`, `write`, `resize`, `read`, `signal`, `close`, and `list`. `open` returns retained raw startup output and its cursor; `readOutput` advances an independent raw-output cursor; `resize` delegates validated viewport dimensions. Each request resolves a live selected-session `Agent`, obtains that Agent's scoped `terminals` service through `agentPresets.serviceFor`, and delegates the exact-owner check to `TerminalSessionService`.
-- `@deepseek-ai/dsh-client-ui-terminal` contributes a sidebar footer action and a root shell overlay through slots. One root store is shared by both entries. The overlay initializes `ghostty-web@0.4.0`, writes retained raw PTY chunks to its WASM VT emulator, forwards every `onData` value as UTF-8 input, sends Ctrl-C as a control character, and requests PTY resize after emulator viewport changes.
+- `@deepseek-ai/dsh-client-ui-terminal` contributes a root shell overlay through slots. The overlay initializes `ghostty-web@0.4.0`, writes retained raw PTY chunks to its WASM VT emulator, forwards every `onData` value as UTF-8 input, sends Ctrl-C as a control character, and requests PTY resize after emulator viewport changes.
 
 `@deepseek-ai/dsh-terminal-bash` captures PTY data before `TerminalSanitizer` in a bounded cursor buffer. Sanitized scrollback remains the model-facing `read()` path; raw chunks are reserved for terminal emulators. Local node-pty providers resize the PTY, while the E2B provider rejects resize because its substrate has no corresponding operation.
 
@@ -35,11 +35,11 @@ The model-facing persistent Bash consumer keeps its own line-oriented protocol. 
 
 The Web GUI can open a persistent full-screen terminal only for a live selected session whose Agent preset provides a PTY backend. Raw output updates have polling latency; when the bounded backend buffer rolls over, the bridge reports a cursor gap and the emulator resets before rendering retained chunks. PTY state remains process-local and is closed with the Agent scope. Browser keyboard input, raw output, and resize errors remain UI state and are separate from model logs and tool results. The bridge receives no raw host-shell channel over LAN, and providers without PTY resize support cannot honor viewport changes.
 
-The generic RPC choice leaves the normal API roster unchanged and makes the bridge removable through ordinary Cordis effect disposal. The shared UI store survives slot remounts without making the PTY itself a browser-owned singleton.
+The generic RPC choice leaves the normal API roster unchanged and makes the bridge removable through ordinary Cordis effect disposal. The UI store survives overlay remounts without making the PTY itself a browser-owned singleton.
 
 ## Testing
 
-The PTY service and local backend tests cover raw writes, raw cursor retention and truncation, serialization, active-send exclusion, resize propagation, write failure recovery, and closing/exited states. `terminal-web` tests cover loopback registration, raw-output and resize RPCs, the complete RPC lifecycle, malformed payloads, foreign owners, and unknown terminal ids. `ui-terminal` tests cover real slot registration and teardown, bilingual copy, Ghostty initialization and disposal, raw chunk polling, cursor gaps, keyboard input, resize, interrupt, close, and error rendering.
+The PTY service and local backend tests cover raw writes, raw cursor retention and truncation, serialization, active-send exclusion, resize propagation, write failure recovery, and closing/exited states. `terminal-web` tests cover loopback registration, raw-output and resize RPCs, the complete RPC lifecycle, malformed payloads, foreign owners, and unknown terminal ids. `ui-terminal` tests cover overlay-only slot registration and teardown, bilingual copy, Ghostty initialization and disposal, raw chunk polling, cursor gaps, keyboard input, resize, interrupt, close, and error rendering.
 
 ## Related
 

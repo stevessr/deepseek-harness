@@ -13,7 +13,7 @@ function entryIds(ctx: Context, name: 'sidebar.footer.action' | 'shell.overlay')
   return ctx.slots.entries(name).map(entry => entry.options.id)
 }
 
-/** Boot the browser half over both root slots and the real locale/slot services. */
+/** Boot the browser half over the root overlay slot and the real locale/slot services. */
 async function bench(): Promise<{ ctx: Context; fiber: ReturnType<Context['plugin']> }> {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
@@ -43,12 +43,12 @@ describe('ui-terminal browser half', () => {
     expect(inject).toEqual(['connection', 'slots', 'locale'])
   })
 
-  it('registers both root contributions and removes them with the fiber', async () => {
+  it('registers the root overlay and removes it with the fiber', async () => {
     const { ctx, fiber } = await bench()
-    expect(entryIds(ctx, 'sidebar.footer.action')).toContain('terminal')
+    expect(entryIds(ctx, 'sidebar.footer.action')).toEqual([])
     expect(entryIds(ctx, 'shell.overlay')).toContain('terminal')
     await fiber.dispose()
-    expect(entryIds(ctx, 'sidebar.footer.action')).not.toContain('terminal')
+    expect(entryIds(ctx, 'sidebar.footer.action')).toEqual([])
     expect(entryIds(ctx, 'shell.overlay')).not.toContain('terminal')
   })
 

@@ -6,7 +6,8 @@ export type PluginsSettingsLocaleKey =
   | 'overridden' | 'reset' | 'readOnly' | 'expand' | 'collapse'
   | 'save' | 'saving' | 'discard' | 'unsaved' | 'saveFailed' | 'invalidNumber'
   | 'bashTitle' | 'bashDescription' | 'bashTimeoutMs' | 'bashTimeoutMsHint'
-  | 'bashMaxOutputBytes' | 'bashMaxOutputBytesHint'
+  | 'bashMaxOutputBytes' | 'bashMaxOutputBytesHint' | 'bashDefaultShell' | 'bashDefaultShellHint'
+  | 'bashShellPaths' | 'bashShellPathsHint' | 'bashShellInvalid'
   | 'agentLoopTitle' | 'agentLoopDescription' | 'agentLoopMaxParallel' | 'agentLoopMaxParallelHint'
   | 'retryTitle' | 'retryDescription' | 'retryMode' | 'retryModeHint' | 'retryModeUnset'
   | 'retryModeNormal' | 'retryModeAlways' | 'retryModeInvalid'
@@ -51,6 +52,11 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   bashTimeoutMs: 'Command timeout (ms)',
   bashTimeoutMsHint: 'How long one command may run before it is terminated.',
   bashMaxOutputBytes: 'Output cap per stream (bytes)',
+  bashDefaultShell: 'Default shell',
+  bashDefaultShellHint: 'Commands and completion use this execution object.',
+  bashShellPaths: 'Custom shell paths',
+  bashShellPathsHint: 'Add executable paths, choose each completion grammar, and select one as the default shell.',
+  bashShellInvalid: 'Choose a configured shell or add its path first.',
   bashMaxOutputBytesHint: 'Output beyond this spills to a temporary file rather than being lost.',
   agentLoopTitle: 'Agent loop',
   agentLoopDescription: 'How the agent dispatches tool calls.',
@@ -170,6 +176,11 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   retryDescription: 'Provider 未配置重试策略时，用于暂时性模型请求失败的回退重试。',
   retryMode: '策略模式',
   retryModeHint: '选择有上限的重试，或持续重试直到取消。',
+  bashDefaultShell: '默认 shell',
+  bashDefaultShellHint: '命令执行和补全都会使用这个执行对象。',
+  bashShellPaths: '自定义 shell 路径',
+  bashShellPathsHint: '添加可执行文件路径，为每个路径选择补全语法，并选择其中一个作为默认 shell。',
+  bashShellInvalid: '请选择已配置的 shell，或先添加它的路径。',
   retryModeUnset: '使用插件默认值',
   retryModeNormal: '有上限（normal）',
   retryModeAlways: '持续重试（always）',

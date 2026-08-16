@@ -6,7 +6,9 @@
  * card's save is the single point where a draft becomes a document mutation.
  */
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { IconChevronDownOutline14, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ShellPathSetting, ShellSyntax } from './card-form.ts'
 import css from './fields.module.css'
 
 /** What every field control needs regardless of its value type. */
@@ -43,6 +45,53 @@ export interface SelectOption {
   value: string
   /** Localized label shown in the menu. */
   label: string
+}
+
+interface ChoiceMenuProps {
+  id?: string
+  ariaLabel: string
+  value: string
+  options: readonly SelectOption[]
+  disabled: boolean
+  invalid: boolean
+  onSelect: (value: string) => void
+}
+
+/** Token-styled menu trigger shared by the terminal settings selectors. */
+function ChoiceMenu(props: ChoiceMenuProps): ReactNode {
+  const [open, setOpen] = useState(false)
+  const selected = props.options.find(option => option.value === props.value)
+  const label = selected?.label ?? props.value
+  return (
+    <Menu
+      open={open}
+      onClose={() => { setOpen(false) }}
+      items={props.options.map(option => ({ id: option.value, label: option.label }))}
+      selectedId={props.value}
+      onSelect={(value) => {
+        setOpen(false)
+        props.onSelect(value)
+      }}
+      align="start"
+      portal
+      className={css['selectMenu'] ?? ''}
+      anchor={(
+        <button
+          id={props.id}
+          type="button"
+          className={props.invalid ? css['selectTriggerInvalid'] : css['selectTrigger']}
+          aria-label={props.ariaLabel}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={props.disabled}
+          onClick={() => { setOpen(value => !value) }}
+        >
+          <span className={css['selectValue']}>{label}</span>
+          <IconChevronDownOutline14 className={css['selectChevron']} />
+        </button>
+      )}
+    />
+  )
 }
 
 /** A number field's browser and validation hints. */
@@ -232,6 +281,102 @@ export function ArrayField(props: FieldProps & {
   )
 }
 
+function shellPathDraft(text: string): ShellPathSetting[] {
+  try {
+    const parsed: unknown = JSON.parse(text) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((value): value is ShellPathSetting => {
+      if (typeof value !== 'object' || value === null) return false
+      const row = value as Record<string, unknown>
+      return typeof row.path === 'string'
+        && row.path.trim() !== ''
+        && typeof row.syntax === 'string'
+        && ['bash', 'dash', 'zsh', 'fish', 'ash', 'posix'].includes(row.syntax)
+    })
+  } catch {
+    return []
+  }
+}
+
+/**
+ * An editable custom-shell field with one grammar selector per executable.
+ * @param props - field chrome, grammar choices, and staged edit callbacks.
+ * @returns the labelled custom-shell control.
+ */
+export function ShellPathsField(props: FieldProps & {
+  /** Grammar choices shown for every custom executable. */
+  options: readonly { value: ShellSyntax; label: string }[]
+  /** Placeholder for a new executable path. */
+  placeholder?: string
+  /** Accessible remove label for one executable path. */
+  removeLabel?: (value: string) => string
+}) {
+  const { options, placeholder = '', removeLabel = value => `Remove ${value}`, onEdit, ...frame } = props
+  const entries = shellPathDraft(frame.text)
+  const update = (next: readonly ShellPathSetting[]): void => { onEdit(JSON.stringify(next)) }
+  return (
+    <FieldFrame {...frame}>
+      <div className={css.arrayField}>
+        <div className={css.shellPathValues}>
+          {entries.map((entry, index) => (
+            <div className={css.shellPathRow} key={`${entry.path}-${index}`}>
+              <input
+                className={css.input}
+                type="text"
+                value={entry.path}
+                disabled={frame.disabled}
+                aria-label={entry.path}
+                onChange={(event) => {
+                  const next = entries.slice()
+                  next[index] = { ...entry, path: event.target.value }
+                  update(next)
+                }}
+              />
+              <ChoiceMenu
+                ariaLabel={`${entry.path} syntax`}
+                value={entry.syntax}
+                options={options}
+                disabled={frame.disabled}
+                invalid={frame.invalid}
+                onSelect={(syntax) => {
+                  const next = entries.slice()
+                  next[index] = { ...entry, syntax: syntax as ShellSyntax }
+                  update(next)
+                }}
+              />
+              <button
+                type="button"
+                className={css.arrayRemove}
+                aria-label={removeLabel(entry.path)}
+                disabled={frame.disabled}
+                onClick={() => { update(entries.filter((_, at) => at !== index)) }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+        <input
+          id={frame.id}
+          className={frame.invalid ? css.inputInvalid : css.input}
+          type="text"
+          placeholder={placeholder}
+          disabled={frame.disabled}
+          {...frame.invalid ? { 'aria-invalid': true } : {}}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            const path = event.currentTarget.value.trim()
+            if (path === '' || entries.some(entry => entry.path === path)) return
+            update([...entries, { path, syntax: 'posix' }])
+            event.currentTarget.value = ''
+          }}
+        />
+      </div>
+    </FieldFrame>
+  )
+}
+
 /**
  * A staged choice field. The empty option is useful for optional settings:
  * selecting it keeps the existing clear-to-inherit behavior of a text field.
@@ -258,6 +403,32 @@ export function SelectField(props: FieldProps & {
         {emptyLabel === undefined ? null : <option value="">{emptyLabel}</option>}
         {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
+    </FieldFrame>
+  )
+}
+
+/** A token-styled menu field for settings whose choices should match page selectors. */
+export function MenuSelectField(props: FieldProps & {
+  /** Values the field accepts. */
+  options: readonly SelectOption[]
+  /** Label for the empty value; omit it when an empty draft is not allowed. */
+  emptyLabel?: string
+}) {
+  const { options, emptyLabel, onEdit, ...frame } = props
+  const menuOptions = emptyLabel === undefined
+    ? options
+    : [{ value: '', label: emptyLabel }, ...options]
+  return (
+    <FieldFrame {...frame}>
+      <ChoiceMenu
+        id={frame.id}
+        ariaLabel={frame.label}
+        value={frame.text}
+        options={menuOptions}
+        disabled={frame.disabled}
+        invalid={frame.invalid}
+        onSelect={onEdit}
+      />
     </FieldFrame>
   )
 }

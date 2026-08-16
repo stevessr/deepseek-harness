@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Adds a loopback-only interactive shell to the Web GUI. The sidebar footer opens a root-scoped Ghostty Web terminal for the selected session; raw PTY output is parsed in the browser, keyboard data is written immediately, and the host retains bounded cursor-addressable output for recovery.
+Adds a loopback-only interactive shell panel to the Web GUI. The package contributes the root-scoped Ghostty Web terminal overlay only; it does not add a sidebar terminal button. Raw output is parsed in the browser, keyboard data is written immediately, and the host retains bounded cursor-addressable output for recovery.
 
 ## Model Experience
 

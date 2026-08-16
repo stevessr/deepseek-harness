@@ -37,7 +37,6 @@ const ghostty = vi.hoisted(() => {
 vi.mock('ghostty-web', () => ghostty)
 import type { PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import { TerminalOverlay } from '../src/client/TerminalOverlay.tsx'
-import { TerminalTrigger } from '../src/client/TerminalTrigger.tsx'
 import { zh } from '../src/client/locales.ts'
 import { createTerminalStore } from '../src/client/store.ts'
 import type { TerminalUiInjected } from '../src/client/props.ts'
@@ -93,69 +92,6 @@ afterEach(() => {
   ghostty.init.mockResolvedValue(undefined)
   ghostty.Terminal.instances.length = 0
   vi.restoreAllMocks()
-})
-
-describe('TerminalTrigger', () => {
-  it('opens the selected session and closes the shared panel', () => {
-    const { instance, props } = storeProps()
-    const injected = {
-      ...baseInjected(),
-      closeTerminal: vi.fn(async () => { instance.actions.hide() }),
-    }
-    const all = { ...props, ...sessionProps(SESSION), ...injected, wide: true, t }
-    render(<TerminalTrigger {...all} />)
-    fireEvent.click(screen.getByRole('button', { name: zh.open }))
-    expect(injected.openTerminal).toHaveBeenCalledWith(SESSION)
-
-    instance.actions.opened('pty-1', SESSION, '\u001b]133;D;0\u0007dsh> ', 1)
-    cleanup()
-    render(<TerminalTrigger {...all} />)
-    fireEvent.click(screen.getByRole('button', { name: zh.close }))
-    expect(injected.closeTerminal).toHaveBeenCalledWith(SESSION, 'pty-1')
-    expect(instance.getSnapshot().visible).toBe(false)
-  })
-
-  it('disables the action when no session is selected', () => {
-    const { props } = storeProps()
-    const injected = baseInjected()
-    render(<TerminalTrigger {...props} {...sessionProps(undefined)} {...injected} wide={true} t={t} />)
-    const button = screen.getByRole('button', { name: zh.open }) as HTMLButtonElement
-    expect(button.disabled).toBe(true)
-    Object.defineProperty(button, 'disabled', { configurable: true, value: false, writable: true })
-    button.removeAttribute('disabled')
-    fireEvent.click(button)
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    expect(injected.openTerminal).not.toHaveBeenCalled()
-  })
-
-  it('shows an opening action and surfaces close failures', async () => {
-    const opening = storeProps()
-    opening.instance.actions.begin(SESSION)
-    render(<TerminalTrigger {...opening.props} {...sessionProps(SESSION)} {...baseInjected()} wide={false} t={t} />)
-    expect(screen.getByRole('button', { name: zh.close }).getAttribute('disabled')).not.toBeNull()
-    cleanup()
-
-    const failed = storeProps()
-    failed.instance.actions.opened('pty-1', SESSION, '\u001b]133;D;0\u0007dsh> ', 1)
-    const closeTerminal = vi.fn()
-      .mockRejectedValueOnce(new Error('close error'))
-      .mockRejectedValueOnce('close failed')
-    const injected = { ...baseInjected(), closeTerminal }
-    render(<TerminalTrigger {...failed.props} {...sessionProps(SESSION)} {...injected} wide={false} t={t} />)
-    fireEvent.click(screen.getByRole('button', { name: zh.close }))
-    await act(async () => { await Promise.resolve() })
-    expect(failed.instance.getSnapshot().error).toBe('close error')
-    fireEvent.click(screen.getByRole('button', { name: zh.close }))
-    await act(async () => { await Promise.resolve() })
-    expect(failed.instance.getSnapshot().error).toBe('close failed')
-    cleanup()
-
-    const missing = storeProps()
-    missing.instance.actions.setError('not opened')
-    render(<TerminalTrigger {...missing.props} {...sessionProps(SESSION)} {...baseInjected()} wide={false} t={t} />)
-    fireEvent.click(screen.getByRole('button', { name: zh.close }))
-    expect(missing.instance.getSnapshot().visible).toBe(false)
-  })
 })
 
 describe('TerminalOverlay', () => {

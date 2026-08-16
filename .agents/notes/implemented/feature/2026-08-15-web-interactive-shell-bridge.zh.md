@@ -13,7 +13,7 @@ Status: implemented
 现有持久 PTY 决策继续负责会话身份、后端生命周期和按 owner 限制的访问（见[持久 PTY 会话](2026-07-16-persistent-pty-sessions.md)）。Web 扩展增加两个包角色：
 
 - `@deepseek-ai/dsh-terminal-web` 注册仅允许 loopback 的 `/terminal` 通用 Connection RPC 通道，提供 `open`、`readOutput`、`write`、`resize`、`read`、`signal`、`close` 和 `list`。`open` 返回保留的原始启动输出及其 cursor；`readOutput` 推进独立的原始输出 cursor；`resize` 委托经过校验的视口尺寸。每个请求解析存活的当前 session `Agent`，通过 `agentPresets.serviceFor` 获取该 Agent 作用域内的 `terminals` 服务，再由 `TerminalSessionService` 执行精确 owner 校验。
-- `@deepseek-ai/dsh-client-ui-terminal` 通过 slots 提供侧边栏底部操作和 root shell overlay。两个入口共享一个 root store。overlay 初始化 `ghostty-web@0.4.0`，把保留的 PTY 原始数据写入其 WASM VT 模拟器，把每个 `onData` 值作为 UTF-8 输入转发，在控制字符中发送 Ctrl-C，并在模拟器视口变化后请求 PTY resize。
+- `@deepseek-ai/dsh-client-ui-terminal` 通过 slots 提供 root shell overlay。overlay 初始化 `ghostty-web@0.4.0`，把保留的 PTY 原始数据写入其 WASM VT 模拟器，把每个 `onData` 值作为 UTF-8 输入转发，在控制字符中发送 Ctrl-C，并在模拟器视口变化后请求 PTY resize。
 
 `@deepseek-ai/dsh-terminal-bash` 在 `TerminalSanitizer` 之前捕获 PTY 数据，存入有界 cursor 缓冲区。清理后的 scrollback 仍是面向模型的 `read()` 路径；原始数据只供终端模拟器使用。本地 node-pty provider 会调整 PTY 大小；E2B provider 因其底层没有对应操作而拒绝 resize。
 
@@ -35,11 +35,11 @@ Status: implemented
 
 只有当前选中的存活 session 且其 Agent preset 提供 PTY backend 时，Web GUI 才能打开持久全屏终端。原始输出更新存在轮询延迟；有界 backend 缓冲区滚动后，桥接会报告 cursor 缺口，模拟器重置后再渲染仍保留的块。PTY 状态只存在于进程内，并随 Agent scope 关闭。浏览器键盘输入、原始输出和 resize 错误都属于 UI 状态，与模型日志和工具结果分离。桥接不会通过 LAN 提供原始主机 shell 通道，不支持 PTY resize 的 provider 也无法响应视口变化。
 
-通用 RPC 选择使普通 API roster 保持不变，并让桥接可以通过普通 Cordis effect disposal 移除。共享 UI store 能在 slot remount 后保留状态，但不会把 PTY 变成浏览器拥有的 singleton。
+通用 RPC 选择使普通 API roster 保持不变，并让桥接可以通过普通 Cordis effect disposal 移除。UI store 能在 overlay remount 后保留状态，但不会把 PTY 变成浏览器拥有的 singleton。
 
 ## Testing
 
-PTY service 和本地 backend 测试覆盖原始写入、原始 cursor 保留与截断、串行化、活动 send 排斥、resize 传播、写入失败后的恢复以及 closing/exited 状态。`terminal-web` 测试覆盖 loopback 注册、原始输出和 resize RPC、完整 RPC 生命周期、非法 payload、外部 owner 和未知 terminal id。`ui-terminal` 测试覆盖真实 slot 注册与清理、双语文案、Ghostty 初始化与 dispose、原始块轮询、cursor 缺口、键盘输入、resize、中断、关闭和错误渲染。
+PTY service 和本地 backend 测试覆盖原始写入、原始 cursor 保留与截断、串行化、活动 send 排斥、resize 传播、写入失败后的恢复以及 closing/exited 状态。`terminal-web` 测试覆盖 loopback 注册、原始输出和 resize RPC、完整 RPC 生命周期、非法 payload、外部 owner 和未知 terminal id。`ui-terminal` 测试覆盖仅 overlay 的 slot 注册与清理、双语文案、Ghostty 初始化与 dispose、原始块轮询、cursor 缺口、键盘输入、resize、中断、关闭和错误渲染。
 
 ## Related
 

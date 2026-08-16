@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-为 Web GUI 添加 loopback-only 交互式 shell。侧边栏底部按钮会为当前选中的 session 打开 root-scoped Ghostty Web 终端；浏览器解析 PTY 原始输出，键盘数据即时写入，主机保留有界且可按 cursor 读取的输出用于恢复。
+为 Web GUI 添加 loopback-only 交互式 shell 面板。此包只提供 root-scoped Ghostty Web 终端 overlay，不再添加侧边栏终端按钮。浏览器解析原始输出，键盘数据即时写入，主机保留有界且可按 cursor 读取的输出用于恢复。
 
 ## Model Experience
 

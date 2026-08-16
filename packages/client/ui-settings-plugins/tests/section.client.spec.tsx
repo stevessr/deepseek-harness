@@ -84,6 +84,9 @@ function renderBash(state: Partial<BashCardState> = {}) {
     ...settled,
     timeoutMs: field('60000'),
     maxOutputBytes: field('64000'),
+    defaultShell: field('bash'),
+    shellPaths: field(''),
+    shellSelection: true,
     ...state,
   })
   const actions = cardActions()
@@ -305,6 +308,36 @@ describe('BashCard', () => {
 
     expect(screen.getByLabelText(en.bashTimeoutMs)).toBeTruthy()
     expect(screen.getByLabelText(en.bashMaxOutputBytes)).toBeTruthy()
+    expect(screen.getByLabelText(en.bashDefaultShell)).toBeTruthy()
+    expect(screen.getByLabelText(en.bashShellPaths)).toBeTruthy()
+  })
+
+  it('edits a custom path and its completion grammar together', () => {
+    const value = JSON.stringify([{ path: '/opt/bin/my-shell', syntax: 'posix' }])
+    const actions = renderBash({ shellPaths: field(value) })
+    fireEvent.click(screen.getByText(en.bashTitle))
+
+    fireEvent.change(screen.getByDisplayValue('/opt/bin/my-shell'), { target: { value: '/opt/bin/my-shell-2' } })
+    expect(actions.edit).toHaveBeenCalledWith('shellPaths', JSON.stringify([{ path: '/opt/bin/my-shell-2', syntax: 'posix' }]))
+  })
+
+  it('uses the page-style menu for a custom path grammar', () => {
+    const value = JSON.stringify([{ path: '/opt/bin/my-shell', syntax: 'posix' }])
+    const actions = renderBash({ shellPaths: field(value) })
+    fireEvent.click(screen.getByText(en.bashTitle))
+
+    fireEvent.click(screen.getByRole('button', { name: '/opt/bin/my-shell syntax' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'bash' }))
+
+    expect(actions.edit).toHaveBeenCalledWith('shellPaths', JSON.stringify([{ path: '/opt/bin/my-shell', syntax: 'bash' }]))
+  })
+
+  it('hides POSIX shell controls for providers without shell selection', () => {
+    renderBash({ shellSelection: false })
+    fireEvent.click(screen.getByText(en.bashTitle))
+
+    expect(screen.queryByLabelText(en.bashDefaultShell)).toBeNull()
+    expect(screen.queryByLabelText(en.bashShellPaths)).toBeNull()
   })
 
   it('stages an edit instead of writing it', () => {

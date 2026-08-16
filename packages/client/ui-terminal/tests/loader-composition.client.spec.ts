@@ -80,14 +80,9 @@ afterEach(async () => {
 })
 
 describe('ui-terminal real Loader composition', () => {
-  it('loads both slot contributions and releases them with the Loader fiber', async () => {
+  it('loads the overlay contribution and releases it with the Loader fiber', async () => {
     const ctx = await boot()
-    const trigger = ctx.slots.entries('sidebar.footer.action').find(entry => entry.options.id === 'terminal')
-    expect(trigger).toBeDefined()
-    const injected = trigger?.inject?.({} as never)
-    expect(injected).toBeDefined()
-    expect(typeof injected?.openTerminal).toBe('function')
-    expect(ctx.slots.entries('sidebar.footer.action').map(entry => entry.options.id)).toContain('terminal')
+    expect(ctx.slots.entries('sidebar.footer.action')).toEqual([])
     expect(ctx.slots.entries('shell.overlay').map(entry => entry.options.id)).toContain('terminal')
     expect(ctx.locale.bind(NS)('title')).toBe(zh.title)
     ctx.locale.setLocale('en')
@@ -95,7 +90,6 @@ describe('ui-terminal real Loader composition', () => {
     const slots = ctx.slots
     const locale = ctx.locale
     await ctx.fiber.dispose()
-    expect(slots.entries('sidebar.footer.action')).toEqual([])
     expect(slots.entries('shell.overlay')).toEqual([])
     expect(locale.bind(NS)('title')).not.toBe(en.title)
     context = undefined

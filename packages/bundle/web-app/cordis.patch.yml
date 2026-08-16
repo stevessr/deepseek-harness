@@ -278,7 +278,7 @@
     - id: ui-jobs
       name: '@deepseek-ai/dsh-client-ui-jobs'
 
-    # Loopback human terminal: sidebar trigger plus frame-wide PTY overlay.
+    # Loopback human terminal: frame-wide PTY overlay.
     - id: ui-terminal
       name: '@deepseek-ai/dsh-client-ui-terminal'
 

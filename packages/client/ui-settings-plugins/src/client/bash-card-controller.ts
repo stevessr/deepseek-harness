@@ -1,7 +1,10 @@
 /** The shell card's staged form over the `bash` settings namespace. */
 
 import type { SettingsScope, SnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
-import { CardForm, numberField, type CardActions, type CardFieldState, type CardShell } from './card-form.ts'
+import {
+  CardForm, numberField, shellPathArrayField, textField, type CardActions, type CardFieldState, type CardShell,
+  type ShellPathSetting,
+} from './card-form.ts'
 
 /**
  * Namespace of the shell capability. Spelled here rather than imported: a
@@ -16,6 +19,12 @@ export interface BashSettings {
   timeoutMs?: number
   /** Per-stream in-memory output cap in bytes. */
   maxOutputBytes?: number
+  /** Shell execution-object id or custom path selected by the user. */
+  defaultShell?: string
+  /** Additional executable paths with explicit completion grammars. */
+  shellPaths?: ShellPathSetting[]
+  /** True when the composed provider serves POSIX shell selection controls. */
+  shellSelection?: boolean
 }
 
 /** What the shell card renders. */
@@ -24,6 +33,12 @@ export interface BashCardState extends CardShell {
   timeoutMs: CardFieldState
   /** Per-stream output cap in bytes. */
   maxOutputBytes: CardFieldState
+  /** Selected shell execution-object id or path. */
+  defaultShell: CardFieldState
+  /** Custom executable paths and grammars staged by the card. */
+  shellPaths: CardFieldState
+  /** Whether the composed provider serves POSIX shell selection controls. */
+  shellSelection: boolean
 }
 
 /** The registration-side face the shell card's slot entry injects. */
@@ -37,11 +52,18 @@ export interface BashCardFace extends CardActions {
 /** Bridges the `bash` scope onto the shell card's staged form. */
 export class BashCardController {
   private readonly form: CardForm<BashSettings>
+  private readonly scope: SettingsScope<BashSettings>
   private readonly store: SnapshotStore<BashCardState>
 
   /** @param scope - the bound settings scope for the `bash` namespace. */
   constructor(scope: SettingsScope<BashSettings>) {
-    this.form = new CardForm(scope, [numberField('timeoutMs'), numberField('maxOutputBytes')])
+    this.scope = scope
+    this.form = new CardForm(scope, [
+      numberField('timeoutMs'),
+      numberField('maxOutputBytes'),
+      textField('defaultShell'),
+      shellPathArrayField('shellPaths'),
+    ])
     this.store = this.form.bind(() => this.projection())
   }
 
@@ -50,6 +72,9 @@ export class BashCardController {
       ...this.form.shell(),
       timeoutMs: this.form.field('timeoutMs'),
       maxOutputBytes: this.form.field('maxOutputBytes'),
+      defaultShell: this.form.field('defaultShell'),
+      shellPaths: this.form.field('shellPaths'),
+      shellSelection: this.scope.getSnapshot().value?.shellSelection === true,
     }
   }
 
