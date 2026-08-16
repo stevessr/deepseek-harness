@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-`@deepseek-ai/dsh-skill-manager` 是基于 settings 的管理服务。它拥有 `skills` settings 命名空间（`entries` 以 SKILL.md 路径为键）、实时 watch，并发布两个 Typert Remote。`skillManager/inventory` 把安装级 skills（`$DSH_HOME/skills/.system`、`$DSH_BUNDLED_SKILL_DIR`、`customSkillDirs`）、用户 skills（`$DSH_HOME/skills`、`~/.agents/skills`）以及每个已注册工作区的 `.dsh/skills` 与 `.agents/skills` 归入相互独立的列表——工作区条目保留在各自所属工作区组内——并追加已存储但没有被发现 skill 的 `orphaned` 键。`skillManager/clearOrphanedEntries` 通过带命名空间 revision 保护的 settings `replace` 只移除这些孤儿键；并发写入以 `SETTINGS_CONFLICT` 拒绝时会重新计算一次，并返回移除数量。
+`@deepseek-ai/dsh-skill-manager` 是基于 settings 的管理服务。它拥有 `skills` settings 命名空间（`entries` 以 SKILL.md 路径为键）、实时 watch，并发布两个 Typert Remote。Host API proxy 在 manager 组合存在时，明确把 `skills` 命名空间暴露给回环 Web 配置面。`skillManager/inventory` 把安装级 skills（`$DSH_HOME/skills/.system`、`$DSH_BUNDLED_SKILL_DIR`、`customSkillDirs`）、用户 skills（`$DSH_HOME/skills`、`~/.agents/skills`）以及每个已注册工作区的 `.dsh/skills` 与 `.agents/skills` 归入相互独立的列表——工作区条目保留在各自所属工作区组内——并追加已存储但没有被发现 skill 的 `orphaned` 键。`skillManager/clearOrphanedEntries` 通过带命名空间 revision 保护的 settings `replace` 只移除这些孤儿键；并发写入以 `SETTINGS_CONFLICT` 拒绝时会重新计算一次，并返回移除数量。
 
 每个路径键覆盖项选择五种模式之一。`default` 强制模型与用户调用可见，并渲染常规“名称 + 描述”目录行；`name` 同样强制两者可见，但目录行只渲染名称；`original` 表示没有覆盖项，由 frontmatter 控制；`disabled` 保留用户调用，同时移除模型目录与加载器访问；`hidden` 两者都移除。`ctx.skills.list()` 与 `ctx.skills.get()` 对每个获胜候选解析可选的 `ctx.skillManager` 策略，`dsh-tool-skill` 在渲染目录条目时读取解析后的呈现标记，因此现有消费者无需二次查询即可执行覆盖项。
 

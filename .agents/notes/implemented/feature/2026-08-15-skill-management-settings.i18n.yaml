@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-15-skill-management-settings.md
-2026-08-15-skill-management-settings.md: 8f9baf0e62f2029df25d88a6db8d1d93eb2c82b0
-2026-08-15-skill-management-settings.zh.md: 37a6b4ba3317f8d66c603cccc8939a0ccabe37d5
+2026-08-15-skill-management-settings.md: 0f5770f27c38b024b9dcf6ab5d08bb50b4a00c61
+2026-08-15-skill-management-settings.zh.md: eda5169dc81b903ba00306f89c5fb1de8df98e34
