@@ -7,7 +7,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent'
-import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { ReasoningEffortId, ServiceTierId } from '@deepseek-ai/dsh-llm'
 import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
 
 declare module '@deepseek-ai/cordis' {
@@ -28,6 +28,8 @@ export interface AgentDefaultModelSettings {
   model: string
   /** Adapter-owned reasoning effort, or provider/default behavior when absent. */
   reasoningEffort?: string
+  /** Adapter-owned service tier, or provider/default behavior when absent. */
+  serviceTier?: string
 }
 
 /** Schema of the default Agent model settings section. */
@@ -35,6 +37,7 @@ export const AGENT_DEFAULT_MODEL_SETTINGS_SCHEMA: z<AgentDefaultModelSettings> =
   provider: z.string().required(),
   model: z.string().required(),
   reasoningEffort: z.string(),
+  serviceTier: z.string(),
 })
 
 /** Composition entry for the default model selection. */
@@ -53,6 +56,9 @@ function selection(settings: AgentDefaultModelSettings): ModelSelection {
     ...settings.reasoningEffort === undefined
       ? {}
       : { reasoningEffort: ReasoningEffortId(settings.reasoningEffort) },
+    ...settings.serviceTier === undefined
+      ? {}
+      : { serviceTier: ServiceTierId(settings.serviceTier) },
   }
 }
 
@@ -83,7 +89,7 @@ export class AgentDefaultModelConfig extends Service {
 
   /**
    * Read the current default model selection.
-   * @returns a detached provider, model, and optional reasoning selection.
+   * @returns a detached provider, model, and optional reasoning or service-tier selection.
    */
   currentSelection(): ModelSelection {
     return selection(this.source())
@@ -100,6 +106,7 @@ export class AgentDefaultModelConfig extends Service {
       provider: next.provider,
       model: next.model,
       ...next.reasoningEffort === undefined ? {} : { reasoningEffort: String(next.reasoningEffort) },
+      ...next.serviceTier === undefined ? {} : { serviceTier: String(next.serviceTier) },
     })
   }
 }

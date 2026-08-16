@@ -22,7 +22,9 @@ export function canonicalHeader(header: EpochHeader): EpochHeader {
   const adapterDefaults = header.adapterDefaults
   return {
     config: header.config,
-    ...adapterDefaults?.reasoningEffort === true || adapterDefaults?.maxTokens === true
+    ...adapterDefaults?.reasoningEffort === true
+      || adapterDefaults?.serviceTier === true
+      || adapterDefaults?.maxTokens === true
       ? { adapterDefaults }
       : {},
     ...header.system !== undefined && header.system.length > 0 ? { system: header.system } : {},
@@ -45,6 +47,7 @@ export function headerEquals(a: EpochHeader, b: EpochHeader): boolean {
   if (
     !callConfigEquals(a.config, b.config)
     || a.adapterDefaults?.reasoningEffort !== b.adapterDefaults?.reasoningEffort
+    || a.adapterDefaults?.serviceTier !== b.adapterDefaults?.serviceTier
     || a.adapterDefaults?.maxTokens !== b.adapterDefaults?.maxTokens
     || a.system !== b.system
   ) return false

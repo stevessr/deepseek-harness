@@ -1,7 +1,7 @@
-// Web e2e scenario: a hand-declared model's `reasoningEfforts` reaches the
-// composer's model dropdown and settings flyouts — the levels a settings
-// profile declares are exactly what the UI offers, and picking one records it
-// with the Agent default.
+// Web e2e scenario: a hand-declared model's `reasoningEfforts` and
+// `serviceTiers` reach the composer's model dropdown and settings flyouts — the
+// values a settings profile declares are exactly what the UI offers, and picking
+// one records it with the Agent default.
 // Zero model calls: declaring, describing, and switching are settings/llm
 // traffic only, so there is no fixture and a stray stream would fail loud.
 import { readFile } from 'node:fs/promises'
@@ -17,7 +17,7 @@ import {
 } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, saveFailureShot } from './support.ts'
 
-/** Starts the shipped default on this scenario's declared reasoning model. */
+/** Starts the shipped default on this scenario's declared model capabilities. */
 const OVERLAY = fileURLToPath(new URL('./declared-reasoning.overlay.yml', import.meta.url))
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/declared-reasoning', import.meta.url))
 const UI_EXPECTED = fileURLToPath(new URL('./snapshots/declared-reasoning/ui.expected.md', import.meta.url))
@@ -34,7 +34,7 @@ async function expectFlyoutWithinViewport(page: Page, flyout: Locator): Promise<
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
 }
 
-describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach the composer', () => {
+describe.skipIf(MODE === 'record')('web e2e: declared model controls reach the composer', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -42,10 +42,9 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({ extraOverlayPath: OVERLAY })
-    // The whole reasoning offer is the profile: key = selectable level, value
-    // = the wire spelling dispatch would send (`max: ultra` renames; the
-    // valueless `off` means "supported, send nothing"). The route sets no
-    // deployment default, so the expanded picker leads with the provider-default entry.
+    // The reasoning and service-tier offers are profile-owned: each key is the
+    // selectable id and each value is the provider wire spelling. The route sets
+    // a service-tier default, while reasoning still leads with provider default.
     await scaffold.ctx.settings.update(settingsNamespace('llm-pi-ai'), {
       providers: {
         'acme-gateway': {
@@ -56,6 +55,8 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
             id: 'acme-think',
             name: 'Acme Think',
             reasoningEfforts: { off: null, high: 'high', max: 'ultra' },
+            serviceTiers: { standard: 'default', fast: 'flex', priority: 'priority' },
+            serviceTierDefault: 'standard',
           }],
         },
       },
@@ -73,7 +74,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await scaffold?.close()
   })
 
-  it('shows declared effort on the trigger and records slider and flyout choices', async () => {
+  it('shows declared capabilities and records slider and service-tier choices', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-declared-reasoning'))
     const trigger = page.getByRole('button', { name: /^选择模型/ })
     await trigger.waitFor({ timeout: 15_000 })
@@ -108,10 +109,11 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await page.setViewportSize({ width: 760, height: 520 })
 
     // More settings opens context-menu-style cards. Provider and its hovered
-    // model list sit outside the primary card; effort exposes the same levels.
+    // model list sit outside the primary card; service tier and effort expose
+    // the exact declared values.
     await trigger.click()
     await page.getByRole('menuitem', { name: /更多设置/ }).click()
-    const primaryMenu = page.getByRole('menu', { name: '提供方、模型与推理等级' })
+    const primaryMenu = page.getByRole('menu', { name: '提供方、模型、服务等级与推理等级' })
     const providerRow = primaryMenu.getByRole('menuitem', { name: /提供方与模型/ })
     await providerRow.hover()
     const providerFlyout = page.getByRole('menu', { name: '提供方', exact: true })
@@ -124,6 +126,8 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
       { timeout: 10_000 },
     ).toBe(true)
     await expectFlyoutWithinViewport(page, modelFlyout)
+    await page.mouse.move(10, 10)
+    await expect.poll(async () => modelFlyout.isVisible(), { timeout: 10_000 }).toBe(false)
 
     const effortRow = primaryMenu.getByRole('menuitem', { name: /推理强度/ })
     await effortRow.hover()
@@ -137,6 +141,21 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
       async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'),
       { timeout: 10_000 },
     ).toContain('reasoningEffort: max')
+    await trigger.click()
+    await page.getByRole('menuitem', { name: /更多设置/ }).click()
+    const serviceTierMenu = page.getByRole('menu', { name: '提供方、模型、服务等级与推理等级' })
+    const serviceTierRow = serviceTierMenu.getByRole('menuitem', { name: /服务等级/ })
+    await serviceTierRow.hover()
+    const serviceTierFlyout = page.getByRole('menu', { name: '服务等级', exact: true })
+    const serviceTierOptions = serviceTierFlyout.getByRole('menuitemradio')
+    await expect.poll(async () => serviceTierOptions.allTextContents(), { timeout: 10_000 })
+      .toEqual(['标准', '快', 'priority'])
+    await expectFlyoutWithinViewport(page, serviceTierFlyout)
+    await serviceTierOptions.filter({ hasText: '快' }).click()
+    await expect.poll(
+      async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'),
+      { timeout: 10_000 },
+    ).toContain('serviceTier: fast')
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

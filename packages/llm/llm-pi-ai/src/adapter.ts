@@ -37,6 +37,7 @@ import {
   LlmAdapter,
   LlmError,
   ReasoningEffortId,
+  ServiceTierId,
 } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions,
@@ -50,6 +51,7 @@ import type {
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
+import type { PiAiServiceTierCapability } from './catalog.ts'
 import { toPiContext } from './context.ts'
 import { toStreamChunks } from './stream.ts'
 
@@ -168,6 +170,37 @@ function reasoningInfo(
   }
 }
 
+/** Convert one pi-ai service-tier capability to generic selector metadata. */
+function serviceTierInfo(
+  capability: PiAiServiceTierCapability | undefined,
+): Pick<LlmResolvedModelInfo, 'serviceTiers'> | Record<string, never> {
+  if (capability === undefined) return {}
+  return {
+    serviceTiers: {
+      tiers: capability.tiers.map(tier => ({
+        id: ServiceTierId(tier.id),
+        name: tier.id === 'standard' ? 'Standard' : tier.id === 'fast' ? 'Fast' : tier.id === 'ultrafast' ? 'Ultrafast' : tier.id,
+      })),
+      ...capability.defaultTier === undefined ? {} : { defaultTier: ServiceTierId(capability.defaultTier) },
+    },
+  }
+}
+
+/** Resolve a selected Harness service tier to the pi-ai wire value. */
+function resolveServiceTier(
+  capability: PiAiServiceTierCapability | undefined,
+  selected: GenerateOptions['serviceTier'],
+  model: Model<Api>,
+): string | undefined {
+  if (selected === undefined) return undefined
+  const tier = capability?.tiers.find(candidate => candidate.id === selected)
+  if (tier !== undefined) return tier.wire
+  throw new LlmError(
+    `pi-ai provider "${model.provider}" model "${model.id}" does not support service tier "${selected}"`,
+    'UNSUPPORTED_SERVICE_TIER',
+  )
+}
+
 /** Merge deployment headers while removing case-insensitive attribution collisions. */
 function requestHeaders(headers: Readonly<Record<string, string>> | undefined): Record<string, string> {
   const attribution = attributionHeaders()
@@ -279,6 +312,7 @@ export class PiAiAdapter extends LlmAdapter {
         context: { contextWindow: resolvedModel.contextWindow },
         ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
         ...reasoningInfo(resolvedModel, defaultLevel),
+        ...serviceTierInfo(profile.modelServiceTiers.get(model)),
       }
     })
   }
@@ -298,6 +332,11 @@ export class PiAiAdapter extends LlmAdapter {
     const reasoning = resolveReasoningLevel(
       model,
       options.reasoningEffort ?? profile.reasoning,
+    )
+    const serviceTierWire = resolveServiceTier(
+      profile.modelServiceTiers.get(options.model),
+      options.serviceTier,
+      model,
     )
     const apiKey = await this.config.resolveApiKey(options.provider, profile)
 
@@ -320,16 +359,25 @@ export class PiAiAdapter extends LlmAdapter {
       const context = attachments === undefined
         ? toPiContext(options)
         : await toPiContext(options, attachments)
-      const events = snapshot.models.streamSimple(model, context, {
+      const streamOptions = {
         ...profileOptions(profile, reasoning, apiKey),
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
-        // Profile headers are deployment-owned; attribution names are
+        // Profile headers are deployment-owned; Harness attribution names are
         // Harness-owned and therefore win collisions.
         headers: requestHeaders(profile.headers),
-      })
+      }
+      const events = serviceTierWire === undefined
+        ? snapshot.models.streamSimple(model, context, streamOptions)
+        : snapshot.models.stream(model, context, {
+          ...streamOptions,
+          serviceTier: serviceTierWire,
+          ...model.api === 'openai-responses' || model.api === 'openai-codex-responses'
+            ? { reasoningEffort: reasoning === 'off' ? undefined : reasoning }
+            : {},
+        })
       const iterator = toStreamChunks(events, model.contextWindow)[Symbol.asyncIterator]()
       let exhausted = false
       try {

@@ -100,10 +100,14 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
       const reasoningEffort = sameRoute
         ? state.current?.reasoningEffort ?? model.reasoning?.defaultEffort
         : model.reasoning?.defaultEffort
+      const serviceTier = sameRoute
+        ? state.current?.serviceTier ?? model.serviceTiers?.defaultTier
+        : model.serviceTiers?.defaultTier
       return {
         provider: group.id,
         model: model.id,
         ...reasoningEffort === undefined ? {} : { reasoningEffort },
+        ...serviceTier === undefined ? {} : { serviceTier },
       }
     }
   }
@@ -116,10 +120,14 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
       const reasoningEffort = sameRoute
         ? state.current?.reasoningEffort ?? model.reasoning?.defaultEffort
         : model.reasoning?.defaultEffort
+      const serviceTier = sameRoute
+        ? state.current?.serviceTier ?? model.serviceTiers?.defaultTier
+        : model.serviceTiers?.defaultTier
       return {
         provider: group.id,
         model: model.id,
         ...reasoningEffort === undefined ? {} : { reasoningEffort },
+        ...serviceTier === undefined ? {} : { serviceTier },
       }
     }
   }

@@ -10,6 +10,7 @@ import LlmRuntime, {
   LlmError,
   ProviderRequestId,
   ReasoningEffortId,
+  ServiceTierId,
   resolveRetryPolicy,
   StreamChunk,
   createMessage,
@@ -18,6 +19,7 @@ import type {
   LlmModelContext,
   LlmModelInfo,
   LlmModelReasoningInfo,
+  LlmModelServiceTierInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
 } from '@deepseek-ai/dsh-llm'
@@ -58,6 +60,7 @@ class CatalogAdapter extends ScriptedAdapter {
     private readonly contexts: Readonly<Record<string, LlmModelContext>> = {},
     private readonly reasoning: Readonly<Record<string, LlmModelReasoningInfo>> = {},
     private readonly defaultMaxTokens: Readonly<Record<string, number>> = {},
+    private readonly serviceTiers: Readonly<Record<string, LlmModelServiceTierInfo>> = {},
   ) {
     super(SCRIPT)
   }
@@ -81,6 +84,7 @@ class CatalogAdapter extends ScriptedAdapter {
       ...this.contexts[model] === undefined ? {} : { context: this.contexts[model] },
       ...this.reasoning[model] === undefined ? {} : { reasoning: this.reasoning[model] },
       ...this.defaultMaxTokens[model] === undefined ? {} : { defaultMaxTokens: this.defaultMaxTokens[model] },
+      ...this.serviceTiers[model] === undefined ? {} : { serviceTiers: this.serviceTiers[model] },
     })
   }
 }
@@ -650,6 +654,48 @@ describe('LlmRuntime', () => {
     await expect(ctx.llm.resolveCallConfig(providerDefault)).resolves.toBe(providerDefault)
   })
 
+
+  it('resolves detached service-tier metadata and materializes its default', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const source: LlmModelServiceTierInfo = {
+      tiers: [
+        { id: ServiceTierId('standard'), name: 'Standard' },
+        { id: ServiceTierId('fast'), name: 'Fast', description: 'Lower latency' },
+      ],
+      defaultTier: ServiceTierId('standard'),
+    }
+    ctx.llm.registerAdapter(['route'], new CatalogAdapter(
+      { id: 'route', name: 'Route' },
+      [],
+      {},
+      {},
+      {},
+      { model: source },
+    ))
+
+    const resolved = await ctx.llm.resolveModelInfo('route', 'model')
+    expect(resolved.serviceTiers).toEqual(source)
+    source.tiers[0]!.name = 'mutated'
+    expect(resolved.serviceTiers?.tiers[0]?.name).toBe('Standard')
+    await expect(ctx.llm.resolveCallConfig({ provider: 'route', model: 'model' })).resolves.toEqual({
+      provider: 'route',
+      model: 'model',
+      serviceTier: ServiceTierId('standard'),
+    })
+    const preparedDefault = await ctx.llm.prepareCall({ provider: 'route', model: 'model' })
+    expect(preparedDefault.adapterDefaults).toEqual({ serviceTier: true })
+
+    const explicit = { provider: 'route', model: 'model', serviceTier: ServiceTierId('fast') }
+    await expect(ctx.llm.resolveCallConfig(explicit)).resolves.toBe(explicit)
+    expect((await ctx.llm.prepareCall(explicit)).adapterDefaults).toEqual({})
+    await expect(ctx.llm.resolveCallConfig({
+      provider: 'route',
+      model: 'model',
+      serviceTier: ServiceTierId('unknown'),
+    })).rejects.toMatchObject({ code: 'UNSUPPORTED_SERVICE_TIER' })
+  })
+
   it('materializes an adapter-owned maxTokens default while preserving an explicit cap', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
@@ -712,6 +758,29 @@ describe('LlmRuntime', () => {
     ))
     await expect(ctx.llm.resolveModelInfo('route', 'model'))
       .rejects.toMatchObject({ code: 'INVALID_MODEL_REASONING' })
+  })
+
+
+  it.each([
+    [{ tiers: [] }, 'empty tier list'],
+    [{ tiers: [{ id: '', name: 'Empty' }] }, 'empty id'],
+    [{ tiers: [{ id: 'valid', name: '' }] }, 'empty name'],
+    [{ tiers: [{ id: 'valid', name: 'Valid', description: 1 }] }, 'non-string description'],
+    [{ tiers: [{ id: 'same', name: 'One' }, { id: 'same', name: 'Two' }] }, 'duplicate id'],
+    [{ tiers: [{ id: 'valid', name: 'Valid' }], defaultTier: 'other' }, 'unknown default'],
+  ] as const)('rejects invalid model service-tier metadata (%s: %s)', async (metadata, _label) => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    ctx.llm.registerAdapter(['route'], new CatalogAdapter(
+      { id: 'route', name: 'Route' },
+      [],
+      {},
+      {},
+      {},
+      { model: metadata as unknown as LlmModelServiceTierInfo },
+    ))
+    await expect(ctx.llm.resolveModelInfo('route', 'model'))
+      .rejects.toMatchObject({ code: 'INVALID_MODEL_SERVICE_TIERS' })
   })
 
   it('rejects unsupported reasoning efforts without clamping', async () => {

@@ -414,6 +414,10 @@
   width: min(244px, calc(100vw - 32px));
 }
 
+.settingsServiceTierFlyout {
+  width: min(244px, calc(100vw - 32px));
+}
+
 .settingsFlyoutTitle {
   flex: 0 0 auto;
   overflow: hidden;
@@ -432,7 +436,8 @@
 }
 
 .settingsProviderOption,
-.settingsEffortOption {
+.settingsEffortOption,
+.settingsServiceTierOption {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -452,8 +457,14 @@
 .settingsProviderOption:focus-visible,
 .settingsProviderOptionActive,
 .settingsEffortOption:hover:not(:disabled),
-.settingsEffortOption:focus-visible {
+.settingsEffortOption:focus-visible,
+.settingsServiceTierOption:hover:not(:disabled),
+.settingsServiceTierOption:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.serviceTierSelected {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .effortBar {

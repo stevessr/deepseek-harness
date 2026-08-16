@@ -4,9 +4,9 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { LlmCallConfig, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { LlmCallConfig, ReasoningEffortId, ServiceTierId } from '@deepseek-ai/dsh-llm'
 
-/** Complete provider, model, and optional reasoning effort selected for one live Agent. */
+/** Complete provider, model, and optional reasoning effort or service tier selected for one live Agent. */
 export interface ModelSelection {
   /** Registered provider route. */
   provider: string
@@ -14,6 +14,8 @@ export interface ModelSelection {
   model: string
   /** Adapter-owned reasoning effort, or provider/default behavior when absent. */
   reasoningEffort?: ReasoningEffortId
+  /** Adapter-owned service tier, or provider/default behavior when absent. */
+  serviceTier?: ServiceTierId
 }
 
 /** Mutable model selection plus the value captured for the current step. */
@@ -27,10 +29,10 @@ export interface ModelSelectionRef {
 /**
  * Couple one mutable selection to Agent-scoped prompt assembly and request routing.
  * Prompt assembly snapshots the selected model before delegating, then applies
- * its provider/model pair and effort to request config so a
+ * its provider/model pair, effort, and service tier to request config so a
  * concurrent switch takes effect on a later step instead of splitting the two
- * surfaces. An absent selected effort clears any inherited effort, restoring
- * the selected model's provider/default behavior.
+ * surfaces. An absent selected effort or service tier clears the inherited
+ * value, restoring the selected model's provider/default behavior.
  *
  * @param agentCtx - The selected Agent's scoped context.
  * @param selection - Mutable selection owned by the calling entry point.
@@ -57,14 +59,17 @@ export function installModelSelection(agentCtx: Context, selection: ModelSelecti
       const resolved = await next()
       const selected = selection.assembled
       if (selected === undefined) return resolved
-      const { reasoningEffort: _inheritedEffort, ...withoutInheritedEffort } = resolved
+      const { reasoningEffort: _inheritedEffort, serviceTier: _inheritedServiceTier, ...withoutInheritedSelection } = resolved
       return {
-        ...withoutInheritedEffort,
+        ...withoutInheritedSelection,
         provider: selected.provider,
         model: selected.model,
         ...selected.reasoningEffort === undefined
           ? {}
           : { reasoningEffort: selected.reasoningEffort },
+        ...selected.serviceTier === undefined
+          ? {}
+          : { serviceTier: selected.serviceTier },
       }
     },
   )

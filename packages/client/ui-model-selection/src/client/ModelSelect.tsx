@@ -1,8 +1,8 @@
 /**
  * ModelSelect: the composer's named model seat (`conversation.input.model`).
  * The first dropdown surface lists the current provider's models and an
- * adapter-owned reasoning slider. More settings opens provider/model and
- * effort flyouts beside the menu without introducing a second catalog. Data
+ * adapter-owned reasoning slider. More settings opens provider/model, service-tier,
+ * and effort flyouts beside the menu without introducing a second catalog. Data
  * and submission ride the SAME per-session ModelDirectory as the /model
  * popup; no model or effort vocabulary is owned by the browser.
  */
@@ -12,7 +12,7 @@ import {
 } from 'react'
 import clsx from 'clsx'
 import type {
-  ModelProviderGroup, ModelReasoningEffort, ModelSelection,
+  ModelProviderGroup, ModelReasoningEffort, ModelSelection, ModelServiceTier,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   IconCheckOutline16, IconChevronDownOutline14, IconChevronLeftOutline14,
@@ -26,7 +26,7 @@ import css from './ModelSelect.module.css'
 type Pane = 'models' | 'settings'
 
 /** Flyout shown by the expanded settings surface. */
-type SettingsSection = 'provider' | 'effort' | null
+type SettingsSection = 'provider' | 'serviceTier' | 'effort' | null
 
 /** Fixed viewport coordinates for one settings flyout. */
 interface FlyoutPosition {
@@ -42,6 +42,14 @@ const FLYOUT_CLOSE_DELAY = 200
 interface EffortChoice {
   key: string
   effort: string | undefined
+  label: string
+  description?: string
+}
+
+/** One service tier choice from the selected model's capability. */
+interface ServiceTierChoice {
+  key: string
+  tier: string
   label: string
   description?: string
 }
@@ -143,6 +151,14 @@ function flyoutStyle(position: FlyoutPosition | null): CSSProperties {
   return position === null ? { visibility: 'hidden' } : { left: position.left, top: position.top }
 }
 
+/** Localize the built-in service-tier ids while preserving custom adapter names. */
+function serviceTierLabel(tier: ModelServiceTier, labels: TierLabels): string {
+  if (tier.id === 'standard') return labels.standard
+  if (tier.id === 'fast') return labels.fast
+  if (tier.id === 'ultrafast') return labels.ultrafast
+  return tier.name
+}
+
 /** Build every selectable row for one provider, including valid speed aliases. */
 function choicesOf(group: ModelProviderGroup, labels: TierLabels): ModelChoice[] {
   const choices: ModelChoice[] = group.models.map((model) => {
@@ -161,6 +177,9 @@ function choicesOf(group: ModelProviderGroup, labels: TierLabels): ModelChoice[]
         ...model.reasoning?.defaultEffort === undefined
           ? {}
           : { reasoningEffort: model.reasoning.defaultEffort },
+        ...model.serviceTiers?.defaultTier === undefined
+          ? {}
+          : { serviceTier: model.serviceTiers.defaultTier },
       } satisfies ModelSelection,
       searchText: `${model.id} ${model.name} ${model.description ?? ''} ${label}`.toLowerCase(),
     }
@@ -181,6 +200,9 @@ function choicesOf(group: ModelProviderGroup, labels: TierLabels): ModelChoice[]
         ...model.reasoning?.defaultEffort === undefined
           ? {}
           : { reasoningEffort: model.reasoning.defaultEffort },
+        ...model.serviceTiers?.defaultTier === undefined
+          ? {}
+          : { serviceTier: model.serviceTiers.defaultTier },
       } satisfies ModelSelection,
       searchText: `${model.id} ${model.name} ${label}`.toLowerCase(),
     })
@@ -191,7 +213,7 @@ function choicesOf(group: ModelProviderGroup, labels: TierLabels): ModelChoice[]
 /**
  * Render the composer's provider-first model seat.
  * @param props - owner lock state, shared directory snapshot, load/select verbs, and locale.
- * @returns The model trigger and its provider, model, search, and effort controls.
+ * @returns The model trigger and its provider, model, search, service-tier, and effort controls.
  */
 export function ModelSelect(
   { locked, available, directory, load, select, t }:
@@ -224,9 +246,11 @@ export function ModelSelect(
   // ref lets placement observe that exact row without adding DOM nodes to
   // the model directory state.
   const hoveredProviderRef = useRef<HTMLButtonElement | null>(null)
+  const serviceTierRowRef = useRef<HTMLDivElement | null>(null)
   const effortRowRef = useRef<HTMLDivElement | null>(null)
   const providerFlyoutRef = useRef<HTMLDivElement | null>(null)
   const modelFlyoutRef = useRef<HTMLDivElement | null>(null)
+  const serviceTierFlyoutRef = useRef<HTMLDivElement | null>(null)
   const effortFlyoutRef = useRef<HTMLDivElement | null>(null)
   const settingsCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const id = useId()
@@ -250,7 +274,9 @@ export function ModelSelect(
     : allChoices.find(choice =>
       choice.selection.provider === state.current?.provider && choice.selection.model === state.current.model)
   const reasoning = currentChoice?.model.reasoning
+  const serviceTiers = currentChoice?.model.serviceTiers
   const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
+  const effectiveServiceTier = state.current?.serviceTier ?? serviceTiers?.defaultTier
   const effortLabel = reasoning === undefined
     ? undefined
     : effectiveEffort === undefined
@@ -269,6 +295,17 @@ export function ModelSelect(
         ...effort.description === undefined ? {} : { description: effort.description },
       })),
     ], [reasoning, t])
+  const serviceTierChoices = useMemo<readonly ServiceTierChoice[]>(() => serviceTiers === undefined
+    ? []
+    : serviceTiers.tiers.map((tier: ModelServiceTier) => ({
+      key: `service-tier:${tier.id}`,
+      tier: tier.id,
+      label: serviceTierLabel(tier, tierLabels),
+      ...tier.description === undefined ? {} : { description: tier.description },
+    })), [serviceTiers, tierLabels])
+  const serviceTierLabelValue = effectiveServiceTier === undefined
+    ? undefined
+    : serviceTierChoices.find(choice => choice.tier === effectiveServiceTier)?.label ?? effectiveServiceTier
   const busy = state.status === 'selecting'
   const normalizedSearch = search.trim().toLowerCase()
   const selectedGroup = selectedProviderId === null
@@ -315,6 +352,7 @@ export function ModelSelect(
     visibleHoveredProviderChoices.map(choice => choice.key),
   ])
   const effortContentKey = JSON.stringify(effortChoices.map(choice => choice.key))
+  const serviceTierContentKey = JSON.stringify(serviceTierChoices.map(choice => choice.key))
   const settingsOpen = open && pane === 'settings'
   const providerFlyoutPosition = useFlyoutPlacement(
     settingsOpen && settingsSection === 'provider',
@@ -328,6 +366,12 @@ export function ModelSelect(
     hoveredProviderRef,
     modelFlyoutRef,
     `${providerFlyoutPosition?.left ?? ''}:${providerFlyoutPosition?.top ?? ''}:${modelContentKey}`,
+  )
+  const serviceTierFlyoutPosition = useFlyoutPlacement(
+    settingsOpen && settingsSection === 'serviceTier',
+    serviceTierRowRef,
+    serviceTierFlyoutRef,
+    serviceTierContentKey,
   )
   const effortFlyoutPosition = useFlyoutPlacement(
     settingsOpen && settingsSection === 'effort',
@@ -504,6 +548,23 @@ export function ModelSelect(
       provider: state.current.provider,
       model: state.current.model,
       ...effort === undefined ? {} : { reasoningEffort: effort },
+      ...effectiveServiceTier === undefined ? {} : { serviceTier: effectiveServiceTier },
+    }
+    lastActionRef.current = 'select'
+    void select(selection).then(settleSelection)
+  }
+
+  const chooseServiceTier = (tier: string | undefined): void => {
+    if (state.current === null) return
+    if (effectiveServiceTier === tier) {
+      close(true)
+      return
+    }
+    const selection: ModelSelection = {
+      provider: state.current.provider,
+      model: state.current.model,
+      ...effectiveEffort === undefined ? {} : { reasoningEffort: effectiveEffort },
+      ...tier === undefined ? {} : { serviceTier: tier },
     }
     lastActionRef.current = 'select'
     void select(selection).then(settleSelection)
@@ -853,6 +914,76 @@ export function ModelSelect(
                           </div>
                         </div>
                       )}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  ref={serviceTierRowRef}
+                  className={css.settingsRowWrap}
+                  onMouseEnter={() => { openSettingsFlyout('serviceTier') }}
+                  onMouseLeave={() => { scheduleSettingsFlyoutClose('serviceTier') }}
+                >
+                  <button
+                    ref={itemRef()}
+                    type="button"
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={settingsSection === 'serviceTier'}
+                    className={clsx(css.settingsRow, settingsSection === 'serviceTier' && css.settingsRowActive)}
+                    disabled={serviceTierChoices.length === 0}
+                    onFocus={() => { openSettingsFlyout('serviceTier') }}
+                    onClick={() => {
+                      if (settingsSection === 'serviceTier') dismissSettingsFlyouts()
+                      else openSettingsFlyout('serviceTier')
+                    }}
+                  >
+                    <span className={css.settingsRowCopy}>
+                      <span className={css.settingsRowLabel}>{t('settings.serviceTier')}</span>
+                      <span className={css.settingsRowValue}>{serviceTierLabelValue ?? t('settings.unavailable')}</span>
+                    </span>
+                    <IconChevronRightOutline14 className={css.settingsRowIcon} />
+                  </button>
+
+                  {settingsSection === 'serviceTier' && (
+                    <div
+                      ref={serviceTierFlyoutRef}
+                      className={clsx(css.settingsFlyout, css.settingsServiceTierFlyout)}
+                      style={flyoutStyle(serviceTierFlyoutPosition)}
+                      role="menu"
+                      aria-label={t('settings.serviceTier')}
+                      onMouseEnter={cancelSettingsFlyoutClose}
+                      onMouseLeave={() => { scheduleSettingsFlyoutClose('serviceTier') }}
+                    >
+                      <div className={css.settingsFlyoutTitle}>{t('settings.serviceTier')}</div>
+                      <div className={clsx(css.settingsFlyoutList, 'scrollable')}>
+                        {serviceTierChoices.map((choice) => {
+                          const selected = effectiveServiceTier === choice.tier
+                          return (
+                            <button
+                              ref={itemRef()}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={selected}
+                              className={clsx(css.settingsServiceTierOption, selected && css.serviceTierSelected)}
+                              key={choice.key}
+                              title={choice.description ?? choice.label}
+                              disabled={busy}
+                              onClick={() => { chooseServiceTier(choice.tier) }}
+                            >
+                              <span className={css.optionCopy}>
+                                <span className={css.modelName}>{choice.label}</span>
+                                {choice.description !== undefined && (
+                                  <span className={css.description}>{choice.description}</span>
+                                )}
+                              </span>
+                              <span className={css.check}>
+                                {selected ? <IconCheckOutline16 /> : null}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

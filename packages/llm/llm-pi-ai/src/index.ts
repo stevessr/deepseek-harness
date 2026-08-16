@@ -76,6 +76,8 @@ export type {
   PiAiModelProfile,
   PiAiProviderProfile,
   PiAiReasoningEfforts,
+  PiAiServiceTierCapability,
+  PiAiServiceTierDeclaration,
   PiAiThinkingFormat,
   ResolvedPiAiProviderProfile,
 } from './config.ts'

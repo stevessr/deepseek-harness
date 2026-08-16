@@ -96,6 +96,8 @@ export interface ModelSelection {
   model: string
   /** Adapter-owned reasoning effort; absence preserves adapter/provider default behavior. */
   reasoningEffort?: string
+  /** Adapter-owned service tier; absence preserves adapter/provider default behavior. */
+  serviceTier?: string
 }
 
 /** One adapter-owned reasoning effort displayed for an exact model route. */
@@ -116,6 +118,24 @@ export interface ModelReasoning {
   defaultEffort?: string
 }
 
+/** One adapter-owned service tier displayed for an exact model route. */
+export interface ModelServiceTier {
+  /** Opaque value submitted back to the owning adapter. */
+  id: string
+  /** Adapter-supplied display name. */
+  name: string
+  /** Optional adapter-supplied description. */
+  description?: string
+}
+
+/** Selectable service tiers for one exact model route. */
+export interface ModelServiceTiers {
+  /** Tiers in adapter-preferred display order. */
+  tiers: ModelServiceTier[]
+  /** Adapter-configured default; absence preserves the provider default. */
+  defaultTier?: string
+}
+
 /** One model displayed inside its provider group. */
 export interface ModelCatalogModel {
   /** Provider-owned model id. */
@@ -126,6 +146,8 @@ export interface ModelCatalogModel {
   description?: string
   /** Exact-route reasoning metadata when the adapter exposes it. */
   reasoning?: ModelReasoning
+  /** Exact-route service-tier metadata when the adapter exposes it. */
+  serviceTiers?: ModelServiceTiers
 }
 
 /** Optional speed-tier aliases published with a provider's model directory. */
@@ -306,6 +328,7 @@ export interface SessionsApi {
     provider: string
     model: string
     reasoningEffort?: string
+    serviceTier?: string
   }>):
   Promise<RpcResponse<{ selected: ModelSelection }>>
 

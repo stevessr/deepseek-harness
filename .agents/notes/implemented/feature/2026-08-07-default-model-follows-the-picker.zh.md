@@ -8,13 +8,13 @@ Status: implemented
 
 会话模型选择器与部署默认值是同一项偏好的两个层次。如果选择器只影响其所在会话，下一个空白会话可能选择不同模型，用户却没有途径使默认值与选择器一致。如果默认值位于 Host 网关内部，直接创建 Agent 的入口只有依赖 Host 或复制状态才能共享它。
 
-推理强度使持久化形态变得重要：不含强度的模型选择必须清除已存强度，否则下一个 Agent 可能会采用所选模型不接受的强度。
+推理强度和服务等级使持久化形态变得重要：不含任一能力的模型选择必须清除已存偏好，否则下一个 Agent 可能会采用所选模型不接受的偏好。
 
 ## 决定
 
-`AgentDefaultModelConfig` 提供 `ctx.agentDefaultModel`，并把 `{provider, model, reasoningEffort?}` 注册为 `agent-default-model` Settings 分节。其 `{provider, model}` 组合条目是 base 层，`settings.yaml` 提供用户层。该服务不偏向特定入口，因此直接创建与 ApiProxy 支撑的创建共享同一个默认值（[headless 直接 core 入口](../architecture/2026-08-09-headless-direct-core-entry-point.md)）。
+`AgentDefaultModelConfig` 提供 `ctx.agentDefaultModel`，并把 `{provider, model, reasoningEffort?, serviceTier?}` 注册为 `agent-default-model` Settings 分节。其 `{provider, model}` 组合条目是 base 层，`settings.yaml` 提供用户层。该服务不偏向特定入口，因此直接创建与 ApiProxy 支撑的创建共享同一个默认值（[headless 直接 core 入口](../architecture/2026-08-09-headless-direct-core-entry-point.md)）。
 
-`reasoningEffort` 属于 Settings 分节，但不属于插件配置。Settings 层按字段合并，因此已配置的强度会在用户选择省略它时继续存在。`saveSelection()` 写入完整的用户分节；因此，缺少该字段会清除已存强度。部署级强度默认值属于适配器 profile，并由它按模型解析。
+`reasoningEffort` 和 `serviceTier` 属于 Settings 分节，但不属于插件配置。Settings 层按字段合并，因此已配置的偏好会在用户选择省略它时继续存在。`saveSelection()` 写入完整的用户分节；因此，缺少对应字段会清除已存推理强度或服务等级。部署级默认值属于适配器 profile，并由它按模型解析。
 
 `session.selectModel` 把被接受的 `ModelSelection` 应用于所在会话，并调用 `saveDefaultModelSelection()` 保存共享的 Agent 默认值。存储失败只记日志，不撤销会话选择。没有 Settings 提供方的部署保留组合条目，被接受的选择只停留在该会话中。
 
@@ -42,6 +42,6 @@ Status: implemented
 |---|---|
 | 已存提供方不可用时回落到组合条目 | 产品会静默切离用户选择。 |
 | 根据目录成员关系校验已存选择 | 目录仅供参考，可能省略仍可请求的模型。 |
-| 使用合并 patch 保存 | 省略的 `reasoningEffort` 无法清除已存字段。 |
+| 使用合并 patch 保存 | 省略的 `reasoningEffort` 或 `serviceTier` 无法清除已存字段。 |
 | 只保存空白会话中的选择 | 对话期间知情作出的选择不会成为部署默认值。 |
 | 增加单独的「设为默认」手势 | 会话选择器与未来会话偏好虽然代表同一用户选择，却仍可能分歧。 |

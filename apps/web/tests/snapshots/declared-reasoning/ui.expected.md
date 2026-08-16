@@ -1,4 +1,4 @@
-- menu "提供方、模型与推理等级":
+- menu "提供方、模型、服务等级与推理等级":
   - img
   - searchbox "搜索当前提供方的模型"
   - group "Acme Gateway":

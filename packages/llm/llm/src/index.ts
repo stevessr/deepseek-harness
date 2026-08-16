@@ -15,6 +15,7 @@ import type {
   LlmModelContext,
   LlmModelDiscoveryRequest,
   LlmModelInfo,
+  LlmModelServiceTierInfo,
   LlmResolvedModelInfo,
   LlmProviderInfo,
   ModelModality,
@@ -573,6 +574,54 @@ export class LlmRuntime extends Service {
     return modalities === undefined ? undefined : [...modalities]
   }
 
+  /** Validate and detach service-tier metadata from an adapter. */
+  private detachedServiceTiers(
+    serviceTiers: LlmModelServiceTierInfo | undefined,
+    provider: string,
+    model: string,
+  ): LlmModelServiceTierInfo | undefined {
+    if (serviceTiers === undefined) return undefined
+    if (serviceTiers.tiers.length === 0) {
+      throw new LlmError(
+        `adapter returned empty service tier metadata for provider "${provider}" model "${model}"`,
+        'INVALID_MODEL_SERVICE_TIERS',
+      )
+    }
+    const seen = new Set<string>()
+    const tiers = serviceTiers.tiers.map((tier) => {
+      if (typeof tier.id !== 'string' || tier.id.length === 0
+        || typeof tier.name !== 'string' || tier.name.length === 0
+        || (tier.description !== undefined && typeof tier.description !== 'string')) {
+        throw new LlmError(
+          `adapter returned invalid service tier metadata for provider "${provider}" model "${model}"`,
+          'INVALID_MODEL_SERVICE_TIERS',
+        )
+      }
+      if (seen.has(tier.id)) {
+        throw new LlmError(
+          `adapter returned duplicate service tier metadata for provider "${provider}" model "${model}"`,
+          'INVALID_MODEL_SERVICE_TIERS',
+        )
+      }
+      seen.add(tier.id)
+      return {
+        id: tier.id,
+        name: tier.name,
+        ...tier.description === undefined ? {} : { description: tier.description },
+      }
+    })
+    if (serviceTiers.defaultTier !== undefined && !seen.has(serviceTiers.defaultTier)) {
+      throw new LlmError(
+        `adapter returned an unknown default service tier for provider "${provider}" model "${model}"`,
+        'INVALID_MODEL_SERVICE_TIERS',
+      )
+    }
+    return {
+      tiers,
+      ...serviceTiers.defaultTier === undefined ? {} : { defaultTier: serviceTiers.defaultTier },
+    }
+  }
+
   /**
    * Discover models advertised by one registered provider. Catalog membership
    * is advisory and never changes routing or request validation.
@@ -664,6 +713,7 @@ export class LlmRuntime extends Service {
         'INVALID_MODEL_MAX_TOKENS',
       )
     }
+    const serviceTiers = this.detachedServiceTiers(resolved.serviceTiers, provider, model)
     const info: LlmResolvedModelInfo = {
       provider,
       id: model,
@@ -672,6 +722,7 @@ export class LlmRuntime extends Service {
       ...inputModalities === undefined ? {} : { inputModalities },
       ...context === undefined ? {} : { context: { contextWindow: context.contextWindow } },
       ...defaultMaxTokens === undefined ? {} : { defaultMaxTokens },
+      ...serviceTiers === undefined ? {} : { serviceTiers },
     }
     const reasoning = resolved.reasoning
     if (reasoning === undefined) return info
@@ -763,6 +814,27 @@ export class LlmRuntime extends Service {
         if (requested !== effective) resolvedConfig = { ...defaulted, reasoningEffort: effective }
       }
     }
+    const serviceTiers = info.serviceTiers
+    const requestedServiceTier = resolvedConfig.serviceTier
+    if (serviceTiers === undefined) {
+      if (requestedServiceTier !== undefined) {
+        throw new LlmError(
+          `provider "${config.provider}" model "${config.model}" does not support service tier "${requestedServiceTier}"`,
+          'UNSUPPORTED_SERVICE_TIER',
+        )
+      }
+    } else {
+      const effective = requestedServiceTier ?? serviceTiers.defaultTier
+      if (effective !== undefined) {
+        if (!serviceTiers.tiers.some(tier => tier.id === effective)) {
+          throw new LlmError(
+            `provider "${config.provider}" model "${config.model}" does not support service tier "${effective}"`,
+            'UNSUPPORTED_SERVICE_TIER',
+          )
+        }
+        if (requestedServiceTier !== effective) resolvedConfig = { ...resolvedConfig, serviceTier: effective }
+      }
+    }
     return {
       config: resolvedConfig,
       ...info.context === undefined ? {} : { context: info.context },
@@ -787,6 +859,9 @@ export class LlmRuntime extends Service {
     const adapterDefaults = deepFreeze<LlmCallConfigAdapterDefaults>({
       ...config.reasoningEffort === undefined && resolvedConfig.reasoningEffort !== undefined
         ? { reasoningEffort: true }
+        : {},
+      ...config.serviceTier === undefined && resolvedConfig.serviceTier !== undefined
+        ? { serviceTier: true }
         : {},
       ...config.maxTokens === undefined && resolvedConfig.maxTokens !== undefined
         ? { maxTokens: true }

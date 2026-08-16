@@ -28,6 +28,8 @@ import type {
   PiAiModelOverride,
   PiAiModelProfile,
   PiAiReasoningEfforts,
+  PiAiServiceTierCapability,
+  PiAiServiceTierDeclaration,
 } from './catalog.ts'
 import { buildProvider, supportedProtocols } from './provider.ts'
 
@@ -59,6 +61,8 @@ export type {
   PiAiModelProfile,
   PiAiReasoningEfforts,
   PiAiReasoningEffortsMode,
+  PiAiServiceTierCapability,
+  PiAiServiceTierDeclaration,
   PiAiThinkingFormat,
 } from './catalog.ts'
 
@@ -104,6 +108,10 @@ export interface PiAiProviderProfile {
    * detection.
    */
   compat?: PiAiCompatProfile
+  /** Service tiers available to every model unless a model entry overrides them. */
+  serviceTiers?: PiAiServiceTierDeclaration
+  /** Default tier for the provider declaration. */
+  serviceTierDefault?: string
   /**
    * Context capacity for a model this route lists that neither the entry nor
    * the installed catalog sizes (default 262,144). A guess by construction, so
@@ -149,7 +157,7 @@ export interface PiAiProviderProfile {
 
 /** Validated profile with its route stamped and every adapter-owned default resolved. */
 export interface ResolvedPiAiProviderProfile
-  extends Omit<PiAiProviderProfile, 'enabled' | 'fast' | 'ultrafast' | 'apiKeyEnv' | 'retryPolicy' | 'models' | 'displayName'> {
+  extends Omit<PiAiProviderProfile, 'enabled' | 'fast' | 'ultrafast' | 'apiKeyEnv' | 'retryPolicy' | 'models' | 'displayName' | 'serviceTiers' | 'serviceTierDefault'> {
   /** Whether this route is currently registered. */
   enabled: boolean
   /** Model id selected by the fast tier, when enabled. */
@@ -179,6 +187,10 @@ export interface ResolvedPiAiProviderProfile
    * own, so a catalog capability must not appear here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /** Provider-level service-tier capability, when declared. */
+  serviceTiers?: PiAiServiceTierCapability
+  /** Model-level service-tier capabilities after provider inheritance. */
+  modelServiceTiers: ReadonlyMap<string, PiAiServiceTierCapability>
 }
 
 /** Plugin configuration: the provider routes this instance owns. */
@@ -218,6 +230,13 @@ const reasoningEfforts = z.dict(
   z.union(THINKING_LEVELS),
 ) as unknown as z<PiAiReasoningEfforts>
 
+const serviceTiers = z.union([
+  z.const(true),
+  z.const(false),
+  z.array(z.string()),
+  z.dict(z.string()),
+]) as unknown as z<PiAiServiceTierDeclaration>
+
 /** The fields a `models` entry and a `modelOverrides` value share; only the id's home differs. */
 const modelFields = {
   name: z.string(),
@@ -232,6 +251,8 @@ const modelFields = {
   // installed catalog's capability", while `false` disables reasoning.
   reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
   reasoningEffortsMode: z.union(['append', 'override']),
+  serviceTiers,
+  serviceTierDefault: z.string(),
   compat: compatProfile,
 }
 
@@ -247,6 +268,8 @@ const profile = z.object({
   enabled: z.boolean().default(true),
   fast: z.union([z.string(), z.const(false)]),
   ultrafast: z.union([z.string(), z.const(false)]),
+  serviceTiers,
+  serviceTierDefault: z.string(),
   apiKeyEnv: z.string().role('credential-ref'),
   displayName: z.string(),
   api: z.union(supportedProtocols()),
@@ -360,6 +383,8 @@ export function resolveProfiles(
       ...source.models === undefined ? {} : { models: source.models },
       ...source.modelOverrides === undefined ? {} : { modelOverrides: source.modelOverrides },
       ...source.compat === undefined ? {} : { compat: source.compat },
+      ...source.serviceTiers === undefined ? {} : { serviceTiers: source.serviceTiers },
+      ...source.serviceTierDefault === undefined ? {} : { serviceTierDefault: source.serviceTierDefault },
       defaultInput,
       defaultContextWindow: source.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW,
       defaultMaxTokens: source.defaultMaxTokens ?? DEFAULT_MAX_TOKENS,
@@ -383,6 +408,8 @@ export function resolveProfiles(
       displayName: _displayName,
       fast: _fast,
       ultrafast: _ultrafast,
+      serviceTiers: _serviceTiers,
+      serviceTierDefault: _serviceTierDefault,
       ...rest
     } = source
     resolved.set(provider, {
@@ -400,6 +427,8 @@ export function resolveProfiles(
       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
       configuredMaxTokens: catalog.configuredMaxTokens,
+      ...catalog.serviceTiers === undefined ? {} : { serviceTiers: catalog.serviceTiers },
+      modelServiceTiers: catalog.modelServiceTiers,
       piProvider: buildProvider({
         provider,
         displayName,

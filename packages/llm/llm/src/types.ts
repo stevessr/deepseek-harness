@@ -6,7 +6,7 @@
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { CallId, ProviderRequestId, ReasoningEffortId } from './brand.ts'
+import type { CallId, ProviderRequestId, ReasoningEffortId, ServiceTierId } from './brand.ts'
 import type { Message } from './message.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -280,6 +280,24 @@ export interface LlmModelReasoningInfo {
   defaultEffort?: ReasoningEffortId
 }
 
+/** Display metadata for one adapter-owned service tier. */
+export interface LlmServiceTierInfo {
+  /** Opaque value accepted by {@link GenerateOptions.serviceTier}. */
+  id: ServiceTierId
+  /** Human-readable tier name for selectors and diagnostics. */
+  name: string
+  /** Optional user-facing distinction from otherwise similar tiers. */
+  description?: string
+}
+
+/** Selectable service tiers for one exact provider/model route. */
+export interface LlmModelServiceTierInfo {
+  /** Supported tiers in adapter-preferred display order. */
+  tiers: readonly LlmServiceTierInfo[]
+  /** Adapter-configured default materialized into requests when callers omit a tier. */
+  defaultTier?: ServiceTierId
+}
+
 /** Exact-route model metadata resolved by its owning adapter. */
 export interface LlmResolvedModelInfo extends LlmModelInfo {
   /** Provider-owned context capacity when known. */
@@ -288,6 +306,8 @@ export interface LlmResolvedModelInfo extends LlmModelInfo {
   defaultMaxTokens?: number
   /** Adapter-owned selectable reasoning levels when exposed. */
   reasoning?: LlmModelReasoningInfo
+  /** Adapter-owned selectable service tiers when exposed. */
+  serviceTiers?: LlmModelServiceTierInfo
 }
 
 /**
@@ -333,6 +353,8 @@ export interface GenerateOptions {
   model: string
   /** Adapter-owned reasoning effort selected for this exact model. */
   reasoningEffort?: ReasoningEffortId
+  /** Adapter-owned service tier selected for this exact model. */
+  serviceTier?: ServiceTierId
   /**
    * Ordered conversation messages, exactly as the provider sees them (after
    * the `system` slot). A loop-built request assembles them as

@@ -12,7 +12,7 @@ import type { Agent, ModelSelection, ModelSelectionRef, AgentOptions, AgentStatu
 import type {} from '@deepseek-ai/dsh-agent-presets/types'
 import { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import { contentHasImage, createUserMessage, freezeMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { contentHasImage, createUserMessage, freezeMessage, ReasoningEffortId, ServiceTierId } from '@deepseek-ai/dsh-llm'
 import { errorChain } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-mcp-client'
@@ -39,7 +39,8 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {
   ApiProxy, ConfigurableProviderView, CredentialView, GoalRef, HistoryEntry, HostFrame,
   ModelCatalogFailure, ModelProviderGroup,
-  ModelReasoning, MuxFrame, PromptContentPart, QuestionResponsePayload, SessionListMetadata, SessionProjectionsBlock, SessionSearchItem,
+  ModelReasoning, ModelServiceTiers, MuxFrame, PromptContentPart, QuestionResponsePayload,
+  SessionListMetadata, SessionProjectionsBlock, SessionSearchItem,
   QueuedInboxItem, SessionSummary, SettingsNamespaceView, SubagentAddress, JobView, ToolEventView,
   WorkspaceId, WorkspaceView,
 } from './api/index.ts'
@@ -350,11 +351,24 @@ async function buildModelCatalog(ctx: Context): Promise<{
               ? {}
               : { defaultEffort: resolved.reasoning.defaultEffort },
           }
+        const serviceTiers: ModelServiceTiers | undefined = resolved.serviceTiers === undefined
+          ? undefined
+          : {
+            tiers: resolved.serviceTiers.tiers.map(tier => ({
+              id: tier.id,
+              name: tier.name,
+              ...tier.description === undefined ? {} : { description: tier.description },
+            })),
+            ...resolved.serviceTiers.defaultTier === undefined
+              ? {}
+              : { defaultTier: resolved.serviceTiers.defaultTier },
+          }
         return {
           id: model.id,
           name: model.name,
           ...model.description === undefined ? {} : { description: model.description },
           ...reasoning === undefined ? {} : { reasoning },
+          ...serviceTiers === undefined ? {} : { serviceTiers },
         }
       }))
       const group: ModelProviderGroup = {
@@ -1171,6 +1185,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           ...logged.reasoningEffort === undefined
             ? {}
             : { reasoningEffort: logged.reasoningEffort },
+          ...logged.serviceTier === undefined
+            ? {}
+            : { serviceTier: logged.serviceTier },
         }
       },
       set current(next: ModelSelection) {
@@ -2293,7 +2310,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       },
 
       async selectModel(request) {
-        const { sessionId, provider, model, reasoningEffort } = request.payload
+        const { sessionId, provider, model, reasoningEffort, serviceTier } = request.payload
         const found = await agentFor(sessionId)
         if ('error' in found) return err(request, found.error)
         return serializeImageAdmission(found.agent, async () => {
@@ -2304,6 +2321,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
               ...reasoningEffort === undefined
                 ? {}
                 : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
+              ...serviceTier === undefined
+                ? {}
+                : { serviceTier: ServiceTierId(serviceTier) },
             })
             const pendingImage = [...found.agent.inbox.nextTurn, ...found.agent.inbox.nextStep]
               .some(message => contentHasImage(message.content))
@@ -2323,6 +2343,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
               ...resolved.reasoningEffort === undefined
                 ? {}
                 : { reasoningEffort: resolved.reasoningEffort },
+              ...resolved.serviceTier === undefined
+                ? {}
+                : { serviceTier: resolved.serviceTier },
             }
             selectionFor(found.agent).current = selected
             try {

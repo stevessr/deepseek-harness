@@ -7,14 +7,14 @@ import type {
   SaveImageAttachment,
   StoredImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
-import LlmRuntime, { createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, userAgent } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, ServiceTierId, userAgent } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { resolveProfiles } from '../src/config.ts'
 import { assemble } from './assemble.ts'
-import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
+import { closeMockServers, mockServer, responseTextEvents, textEvents } from './mock-server.ts'
 
 afterEach(async () => {
   vi.unstubAllEnvs()
@@ -139,6 +139,33 @@ describe('PiAiAdapter provider routing', () => {
       failure: { code: 'UNSUPPORTED_REASONING_EFFORT' },
     })
     expect(server.requests).toHaveLength(2)
+  })
+
+  it('publishes service-tier metadata and maps an explicit tier to the wire request', async () => {
+    const server = await mockServer([{ events: responseTextEvents }])
+    const ctx = await harness(server.url, {
+      api: 'openai-responses',
+      models: [{ id: 'response-model' }],
+      serviceTiers: { standard: 'default-wire', fast: 'fast-wire' },
+    })
+    await expect(ctx.llm.resolveModelInfo('deepseek', 'response-model')).resolves.toMatchObject({
+      serviceTiers: {
+        tiers: [
+          { id: ServiceTierId('standard'), name: 'Standard' },
+          { id: ServiceTierId('fast'), name: 'Fast' },
+        ],
+        defaultTier: ServiceTierId('standard'),
+      },
+    })
+
+    const result = await assemble(ctx, {
+      model: 'response-model',
+      serviceTier: ServiceTierId('fast'),
+      messages: [],
+    })
+    expect(result.message.content).toEqual([{ type: 'text', text: 'hello' }])
+    expect(server.paths).toEqual(['/responses'])
+    expect(server.requests[0]).toMatchObject({ service_tier: 'fast-wire' })
   })
 
   it('preserves omitted profile options when constructing the adapter directly', async () => {

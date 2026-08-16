@@ -56,6 +56,7 @@ function requestProposal(header: EpochHeader): LlmCallConfig {
   if (header.adapterDefaults === undefined) return header.config
   const proposal = { ...header.config }
   if (header.adapterDefaults.reasoningEffort === true) delete proposal.reasoningEffort
+  if (header.adapterDefaults.serviceTier === true) delete proposal.serviceTier
   if (header.adapterDefaults.maxTokens === true) delete proposal.maxTokens
   return proposal
 }
@@ -414,8 +415,9 @@ export class ReactLoopAgent implements Agent {
   ): Promise<{ request: GenerateOptions; preparedCall?: PreparedLlmCall }> {
     const { session } = this
 
-    // A loop instance starts from its declared route, restoring only an explicit
-    // effort owned by that exact model. Later steps re-resolve marked defaults.
+    // A loop instance starts from its declared route, restoring only explicit
+    // effort and service-tier values owned by that exact model. Later steps
+    // re-resolve marked defaults.
     const persistedHeader = session.requestHeader()
     const persistedConfig = persistedHeader?.config
     const route = { provider: this.options.provider ?? '', model: this.options.model ?? '' }
@@ -423,6 +425,11 @@ export class ReactLoopAgent implements Agent {
       && persistedConfig.model === route.model
       && persistedHeader?.adapterDefaults?.reasoningEffort !== true
       ? persistedConfig.reasoningEffort
+      : undefined
+    const serviceTier = persistedConfig?.provider === route.provider
+      && persistedConfig.model === route.model
+      && persistedHeader?.adapterDefaults?.serviceTier !== true
+      ? persistedConfig.serviceTier
       : undefined
     const maxTokens = this.options.maxTokens
     const seedConfig = deepFreeze(structuredClone(
@@ -432,6 +439,7 @@ export class ReactLoopAgent implements Agent {
         : {
           ...route,
           ...reasoningEffort === undefined ? {} : { reasoningEffort },
+          ...serviceTier === undefined ? {} : { serviceTier },
           ...maxTokens === undefined ? {} : { maxTokens },
         },
     ))

@@ -184,6 +184,28 @@ export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | n
 /** How a custom reasoning map relates to the installed model map. */
 export type PiAiReasoningEffortsMode = 'append' | 'override'
 
+/** Default service-tier ids used by a provider-only shorthand declaration. */
+export const DEFAULT_SERVICE_TIERS = ['standard', 'fast', 'ultrafast'] as const
+
+/** One configured service tier and the spelling sent to the provider API. */
+export interface PiAiServiceTierDefinition {
+  /** Opaque tier id exposed to the Harness selector. */
+  id: string
+  /** Provider/API value sent by the pi-ai adapter. */
+  wire: string
+}
+
+/** Resolved service-tier capability for one exact provider/model route. */
+export interface PiAiServiceTierCapability {
+  /** Supported tiers in configuration order. */
+  tiers: readonly PiAiServiceTierDefinition[]
+  /** Default tier materialized when a caller omits one. */
+  defaultTier?: string
+}
+
+/** Service-tier declaration accepted by a provider or model profile. */
+export type PiAiServiceTierDeclaration = boolean | readonly string[] | Readonly<Record<string, string>>
+
 /**
  * Reasoning-dispatch compatibility switches, set on the route (its models'
  * default) or per model (winning over the route). Only the switches pi-ai's
@@ -239,6 +261,10 @@ export interface PiAiModelProfile {
   reasoningEffortsMode?: PiAiReasoningEffortsMode
   /** Reasoning-dispatch switches for this model, winning over the route's. */
   compat?: PiAiCompatProfile
+  /** Service tiers supported by this model; omission inherits the provider declaration. */
+  serviceTiers?: PiAiServiceTierDeclaration
+  /** Default service tier for this model, or the inherited provider default. */
+  serviceTierDefault?: string
 }
 
 /**
@@ -249,6 +275,50 @@ export interface PiAiModelProfile {
  * model, keep the other thirty-seven" a three-line edit.
  */
 export type PiAiModelOverride = Omit<PiAiModelProfile, 'id'>
+
+/** Resolved service-tier capability from one provider/model declaration. */
+function resolveServiceTierCapability(
+  provider: string,
+  subject: string,
+  declaration: PiAiServiceTierDeclaration | undefined,
+  defaultTier: string | undefined,
+  inherited: PiAiServiceTierCapability | undefined,
+): PiAiServiceTierCapability | undefined {
+  if (declaration === undefined) {
+    if (defaultTier === undefined) return inherited
+    if (inherited === undefined) invalid(provider, `${subject} sets serviceTierDefault without serviceTiers`)
+    if (!inherited.tiers.some(tier => tier.id === defaultTier)) {
+      invalid(provider, `${subject} serviceTierDefault "${defaultTier}" is not declared`)
+    }
+    return { ...inherited, tiers: inherited.tiers.map(tier => ({ ...tier })), defaultTier }
+  }
+  if (declaration === false) {
+    if (defaultTier !== undefined) invalid(provider, `${subject} sets serviceTierDefault while serviceTiers is false`)
+    return undefined
+  }
+  const entries = declaration === true
+    ? DEFAULT_SERVICE_TIERS.map(id => ({ id, wire: id }))
+    : Array.isArray(declaration)
+      ? declaration.map(id => ({ id, wire: id }))
+      : Object.entries(declaration).map(([id, wire]) => ({ id, wire }))
+  if (entries.length === 0) invalid(provider, `${subject} has an empty serviceTiers declaration`)
+  const seen = new Set<string>()
+  for (const tier of entries) {
+    if (tier.id.length === 0 || tier.wire.length === 0) {
+      invalid(provider, `${subject} serviceTiers must use non-empty ids and wire values`)
+    }
+    if (seen.has(tier.id)) invalid(provider, `${subject} declares service tier "${tier.id}" more than once`)
+    seen.add(tier.id)
+  }
+  const effectiveDefault = defaultTier ?? (seen.has('standard') ? 'standard' : undefined)
+  if (effectiveDefault !== undefined && !seen.has(effectiveDefault)) {
+    invalid(provider, `${subject} serviceTierDefault "${effectiveDefault}" is not declared`)
+  }
+  return {
+    tiers: entries.map(tier => ({ ...tier })),
+    ...effectiveDefault === undefined ? {} : { defaultTier: effectiveDefault },
+  }
+}
 
 /** The route-level facts model materialization reads. */
 export interface RouteCatalogRequest {
@@ -270,6 +340,10 @@ export interface RouteCatalogRequest {
   defaultMaxTokens: number
   /** Modalities for a model neither the entry nor the catalog declares. */
   defaultInput: Model<Api>['input']
+  /** Service tiers available to every model unless an entry overrides them. */
+  serviceTiers?: PiAiServiceTierDeclaration
+  /** Default service tier for the provider-level declaration. */
+  serviceTierDefault?: string
 }
 
 /** Report a route the deployment cannot serve, naming the settings key at fault. */
@@ -448,6 +522,10 @@ export interface RouteCatalog {
    * picked, so only an explicit configuration lands here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /** Provider-level service-tier capability, when declared. */
+  serviceTiers?: PiAiServiceTierCapability
+  /** Model-level service-tier capabilities after provider inheritance. */
+  modelServiceTiers: ReadonlyMap<string, PiAiServiceTierCapability>
 }
 
 /**
@@ -502,13 +580,21 @@ export function resolveRouteModels(request: RouteCatalogRequest): RouteCatalog {
   const routeApi = sharedCatalogApi(defaults)
   const routeCompatDefined = request.compat?.thinkingFormat !== undefined
     || request.compat?.supportsReasoningEffort !== undefined
+  const serviceTiers = resolveServiceTierCapability(
+    provider, 'provider', request.serviceTiers, request.serviceTierDefault, undefined,
+  )
   const seen = new Set<string>()
   const configuredMaxTokens = new Map<string, number>()
+  const modelServiceTiers = new Map<string, PiAiServiceTierCapability>()
   const models = entries.map((entry) => {
     if (entry.id.length === 0) invalid(provider, 'has a model with an empty id')
     if (seen.has(entry.id)) invalid(provider, `lists model "${entry.id}" more than once`)
     seen.add(entry.id)
     const base = defaults.get(entry.id)
+    const modelTiers = resolveServiceTierCapability(
+      provider, `model "${entry.id}"`, entry.serviceTiers, entry.serviceTierDefault, serviceTiers,
+    )
+    if (modelTiers !== undefined) modelServiceTiers.set(entry.id, modelTiers)
     const api = request.api ?? base?.api ?? routeApi
     if (api === undefined) {
       invalid(provider, `model "${entry.id}" needs an api; the installed catalog does not describe it, so set the`
@@ -557,5 +643,10 @@ export function resolveRouteModels(request: RouteCatalogRequest): RouteCatalog {
     invalid(provider, 'sets compat reasoning switches, but no model on the route speaks openai-completions;'
       + ' thinkingFormat and supportsReasoningEffort exist only on that protocol')
   }
-  return { models, configuredMaxTokens }
+  return {
+    models,
+    configuredMaxTokens,
+    ...serviceTiers === undefined ? {} : { serviceTiers },
+    modelServiceTiers,
+  }
 }

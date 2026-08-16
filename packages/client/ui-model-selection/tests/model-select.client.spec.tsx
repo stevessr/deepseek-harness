@@ -198,6 +198,55 @@ describe('ModelSelect reasoning effort', () => {
   })
 
 
+  it('shows model service tiers in More Settings and submits the selected tier', async () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'deepseek-official', model: 'deepseek-v4-flash', serviceTier: 'standard' },
+      groups: [{
+        id: 'deepseek-official',
+        name: 'DeepSeek',
+        models: [{
+          id: 'deepseek-v4-flash',
+          name: 'DeepSeek-V4-Flash',
+          serviceTiers: {
+            tiers: [
+              { id: 'standard', name: 'Standard' },
+              { id: 'fast', name: 'Fast', description: 'Lower latency' },
+            ],
+            defaultTier: 'standard',
+          },
+        }],
+      }],
+    }))
+    const select = vi.fn(async (selection: ModelSelection) => {
+      directory.set(state({ current: selection }))
+      return true
+    })
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={select}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /更多设置/ }))
+    const tierRow = screen.getByRole('menuitem', { name: /服务等级/ })
+    expect(tierRow.textContent).toContain('标准')
+    fireEvent.mouseEnter(tierRow.parentElement as HTMLElement)
+    const tierFlyout = screen.getByRole('menu', { name: '服务等级' })
+    expect(within(tierFlyout).getByRole('menuitemradio', { name: /快Lower latency/ })).toBeTruthy()
+    fireEvent.click(within(tierFlyout).getByRole('menuitemradio', { name: /快Lower latency/ }))
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'deepseek-official',
+        model: 'deepseek-v4-flash',
+        serviceTier: 'fast',
+      })
+    })
+  })
+
   it('offers provider default only when the adapter does not configure a model default', () => {
     const directory = createSnapshotStore(state({
       groups: [{

@@ -7,8 +7,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createUserMessage, LlmError, ReasoningEffortId  } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, LlmModelReasoningInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, LlmError, ReasoningEffortId, ServiceTierId } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmModelReasoningInfo, LlmModelServiceTierInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import SessionStore, { Session, SessionId, foldRequestHeader } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
@@ -167,6 +167,54 @@ describe('request stability across the loop', () => {
       expect(resumedHeaders.at(-1)?.data.header.config.reasoningEffort).toBe(effort)
       expect(resumedHeaders.at(-1)?.data.reason).toBe('resume')
     }
+  })
+
+
+  it('logs service-tier defaults, supports per-turn changes, and restores the effective value', async () => {
+    const serviceTiers: LlmModelServiceTierInfo = {
+      tiers: [
+        { id: ServiceTierId('standard'), name: 'Standard' },
+        { id: ServiceTierId('fast'), name: 'Fast' },
+      ],
+      defaultTier: ServiceTierId('standard'),
+    }
+    const adapter = new MockAdapter([textResponse('one'), textResponse('two')], undefined, undefined, serviceTiers)
+    const ctx = await harness(adapter)
+    const agent = ctx.agentLoop.create(SessionId('service-tier'), { provider: 'mock', model: 'mock' })
+    ctx.on('agent/request', async ({ turn }, next) => {
+      const config = await next()
+      return turn === 2 ? { ...config, serviceTier: ServiceTierId('fast') } : config
+    })
+
+    send(agent, 'first')
+    await waitForIdle(ctx, agent)
+    send(agent, 'second')
+    await waitForIdle(ctx, agent)
+
+    expect(adapter.requests.map(request => request.serviceTier)).toEqual([
+      ServiceTierId('standard'),
+      ServiceTierId('fast'),
+    ])
+    const headers = agent.session.events.filter(event => event.type === 'request/header')
+    expect(headers.map(event => event.data.header.config.serviceTier)).toEqual([
+      ServiceTierId('standard'),
+      ServiceTierId('fast'),
+    ])
+    expect(headers.map(event => event.data.header.adapterDefaults)).toEqual([
+      { serviceTier: true },
+      undefined,
+    ])
+
+    const resumedAdapter = new MockAdapter([textResponse('resumed')], undefined, undefined, serviceTiers)
+    const resumedCtx = await harness(resumedAdapter)
+    const resumedHandle = await resumedCtx.agents.create({
+      sessionId: SessionId('service-tier-resume'),
+      seed: structuredClone(agent.session.events),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    send(resumedHandle.agent, 'resumed')
+    await waitForIdle(resumedCtx, resumedHandle.agent)
+    expect(resumedAdapter.requests[0]?.serviceTier).toBe(ServiceTierId('fast'))
   })
 
   it('logs an adapter-owned maxTokens default before dispatch', async () => {

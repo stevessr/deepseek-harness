@@ -9,9 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import LlmRuntime, { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { LlmAdapter, ReasoningEffortId, ServiceTierId } from '@deepseek-ai/dsh-llm'
 import type {
-  GenerateOptions, LlmCallConfig, LlmModelInfo, LlmModelReasoningInfo, LlmProviderInfo,
+  GenerateOptions, LlmCallConfig, LlmModelInfo, LlmModelReasoningInfo, LlmModelServiceTierInfo, LlmProviderInfo,
   LlmResolvedModelInfo, StreamChunk,
   UserMessage,
 } from '@deepseek-ai/dsh-llm'
@@ -34,6 +34,7 @@ class CatalogAdapter extends LlmAdapter {
     private readonly models: readonly LlmModelInfo[] | Error,
     private readonly reasoning?: LlmModelReasoningInfo,
     private readonly exactError?: Error,
+    private readonly serviceTiers?: LlmModelServiceTierInfo,
   ) {
     super()
   }
@@ -55,6 +56,7 @@ class CatalogAdapter extends LlmAdapter {
       id: model,
       name: model,
       ...this.reasoning === undefined ? {} : { reasoning: this.reasoning },
+      ...this.serviceTiers === undefined ? {} : { serviceTiers: this.serviceTiers },
     })
   }
 
@@ -72,11 +74,20 @@ const REASONING: LlmModelReasoningInfo = {
   defaultEffort: ReasoningEffortId('high'),
 }
 
+const SERVICE_TIERS: LlmModelServiceTierInfo = {
+  tiers: [
+    { id: ServiceTierId('standard'), name: 'Standard' },
+    { id: ServiceTierId('fast'), name: 'Fast' },
+  ],
+  defaultTier: ServiceTierId('standard'),
+}
+
 async function harness(logged?: {
   provider: string
   model: string
   reasoningEffort?: ReasoningEffortId
-}): Promise<{
+  serviceTier?: ServiceTierId
+}, serviceTiers?: LlmModelServiceTierInfo): Promise<{
   ctx: Context
   agent: Agent
   sessionId: SessionId
@@ -90,7 +101,7 @@ async function harness(logged?: {
   ctx.llm.registerAdapter(['deepseek-official'], new CatalogAdapter('DeepSeek', [
     { provider: 'deepseek-official', id: 'deepseek-chat', name: 'DeepSeek Chat' },
     { provider: 'deepseek-official', id: 'deepseek-reasoner', name: 'DeepSeek Reasoner', description: 'Reasoning model' },
-  ], REASONING))
+  ], REASONING, undefined, serviceTiers))
   ctx.llm.registerAdapter(['broken'], new CatalogAdapter('Broken Provider', new Error('catalog offline')))
   ctx.llm.registerAdapter(['metadata-broken'], new CatalogAdapter('Metadata Broken', [
     { provider: 'metadata-broken', id: 'listed', name: 'Listed' },
@@ -304,6 +315,34 @@ describe('Web session model selection', () => {
         message: 'adapter returned invalid or duplicate model metadata for provider "duplicate"',
       },
     ])
+    await ctx.fiber.dispose()
+  })
+
+  it('publishes service tiers and persists a selected tier with the model', async () => {
+    const { ctx, sessionId } = await harness(undefined, SERVICE_TIERS)
+    const api = createApiProxy(ctx, { defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }), cwd: '/tmp' })
+
+    const catalog = expectValue(await api.sessions.models(request({ sessionId })))
+    expect(catalog.groups[0]?.models[0]?.serviceTiers).toEqual({
+      tiers: [
+        { id: 'standard', name: 'Standard' },
+        { id: 'fast', name: 'Fast' },
+      ],
+      defaultTier: 'standard',
+    })
+    const selected = expectValue(await api.sessions.selectModel(request({
+      sessionId,
+      provider: 'deepseek-official',
+      model: 'deepseek-chat',
+      serviceTier: 'fast',
+    })))
+    expect(selected.selected).toEqual({
+      provider: 'deepseek-official',
+      model: 'deepseek-chat',
+      reasoningEffort: 'high',
+      serviceTier: 'fast',
+    })
+    expect(expectValue(await api.sessions.models(request({ sessionId }))).current).toEqual(selected.selected)
     await ctx.fiber.dispose()
   })
 

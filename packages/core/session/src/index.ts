@@ -268,6 +268,11 @@ function assertCurrentLlmShape(event: Record<string, unknown>, index: number): v
       && (typeof reasoningEffort !== 'string' || reasoningEffort.length === 0)) {
       throw new Error(`seed request/header at index ${index} has an invalid reasoningEffort`)
     }
+    const serviceTier = configRecord['serviceTier']
+    if (serviceTier !== undefined
+      && (typeof serviceTier !== 'string' || serviceTier.length === 0)) {
+      throw new Error(`seed request/header at index ${index} has an invalid serviceTier`)
+    }
     assertAdapterDefaults(headerRecord?.['adapterDefaults'], configRecord, index)
   }
   const type = event['type']
@@ -276,7 +281,7 @@ function assertCurrentLlmShape(event: Record<string, unknown>, index: number): v
   assertMessageEventShape(event, `seed ${type} at index ${index}`)
 }
 
-const allowedAdapterKeys = new Set(['reasoningEffort', 'maxTokens'])
+const allowedAdapterKeys = new Set(['reasoningEffort', 'serviceTier', 'maxTokens'])
 
 /** Validate adapter-default markers imported from a durable request header. */
 function assertAdapterDefaults(
@@ -292,6 +297,7 @@ function assertAdapterDefaults(
   if (Object.keys(defaults).some(key => !allowedAdapterKeys.has(key))
     || Object.values(defaults).some(marker => marker !== true)
     || defaults['reasoningEffort'] === true && config['reasoningEffort'] === undefined
+    || defaults['serviceTier'] === true && config['serviceTier'] === undefined
     || defaults['maxTokens'] === true && config['maxTokens'] === undefined) {
     throw new Error(`seed request/header at index ${index} has invalid adapterDefaults`)
   }

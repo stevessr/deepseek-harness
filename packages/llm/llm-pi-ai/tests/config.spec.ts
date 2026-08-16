@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertServiceable, Config } from '../src/config.ts'
+import { assertServiceable, Config, resolveProfiles } from '../src/config.ts'
 
 /** Validate one hand-declared route, with the caller's fields layered onto it. */
 const routeWith = (profile: Record<string, unknown>): (() => unknown) =>
@@ -34,6 +34,67 @@ describe('reasoning schema boundary', () => {
 
   it('rejects a thinking format outside the offered set', () => {
     expect(configWith({ compat: { thinkingFormat: 'quantum' } })).toThrow(/expected/)
+  })
+})
+
+describe('service-tier schema and resolution', () => {
+  it('materializes provider shorthand with the standard default', () => {
+    const resolved = resolveProfiles({
+      'acme-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://acme.test',
+        serviceTiers: true,
+        models: [{ id: 'm' }],
+      },
+    }).get('acme-gateway')
+    expect(resolved?.serviceTiers).toEqual({
+      tiers: [
+        { id: 'standard', wire: 'standard' },
+        { id: 'fast', wire: 'fast' },
+        { id: 'ultrafast', wire: 'ultrafast' },
+      ],
+      defaultTier: 'standard',
+    })
+    expect(resolved?.modelServiceTiers.get('m')).toEqual(resolved?.serviceTiers)
+  })
+
+  it('lets a model replace or disable the provider capability', () => {
+    const resolved = resolveProfiles({
+      'acme-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://acme.test',
+        serviceTiers: { standard: 'default-wire', fast: 'fast-wire' },
+        models: [
+          { id: 'inherited' },
+          { id: 'custom', serviceTiers: { economy: 'economy-wire' } },
+          { id: 'disabled', serviceTiers: false },
+        ],
+      },
+    }).get('acme-gateway')
+    expect(resolved?.modelServiceTiers.get('inherited')).toEqual(resolved?.serviceTiers)
+    expect(resolved?.modelServiceTiers.get('custom')).toEqual({
+      tiers: [{ id: 'economy', wire: 'economy-wire' }],
+    })
+    expect(resolved?.modelServiceTiers.has('disabled')).toBe(false)
+  })
+
+  it('keeps omitted and false service-tier declarations distinct at the schema boundary', () => {
+    type Materialized = { providers: Record<string, { serviceTiers?: unknown; models?: { serviceTiers?: unknown }[] }> }
+    expect((routeWith({})() as Materialized).providers['acme-gateway']?.serviceTiers).toBeUndefined()
+    expect((routeWith({ serviceTiers: false })() as Materialized).providers['acme-gateway']?.serviceTiers).toBe(false)
+    expect((configWith({ serviceTiers: false })() as Materialized).providers['acme-gateway']?.models?.[0]?.serviceTiers).toBe(false)
+  })
+
+  it('rejects an undeclared service-tier default', () => {
+    expect(() => resolveProfiles({
+      'acme-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://acme.test',
+        serviceTiers: ['fast'],
+        serviceTierDefault: 'standard',
+        models: [{ id: 'm' }],
+      },
+    })).toThrow(/serviceTierDefault.*standard.*not declared/)
   })
 })
 

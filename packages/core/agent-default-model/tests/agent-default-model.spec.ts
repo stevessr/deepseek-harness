@@ -5,7 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentDefaultModelConfig, { AGENT_DEFAULT_MODEL_SETTINGS_NAMESPACE } from '../src/index.ts'
 import { SettingsProvider } from '@deepseek-ai/dsh-settings'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
-import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { ReasoningEffortId, ServiceTierId } from '@deepseek-ai/dsh-llm'
 
 /** The smallest real provider: one in-memory document, always writable. */
 class MemorySettings extends SettingsProvider {
@@ -53,6 +53,21 @@ describe('AgentDefaultModelConfig', () => {
     expect(bench.defaultModel.currentSelection()).toEqual({
       provider: 'acme-gateway', model: 'acme-large', reasoningEffort: 'high',
     })
+    await bench.ctx.fiber.dispose()
+  })
+
+  it('persists and clears a stored service tier with the saved selection', async () => {
+    const bench = await boot()
+    await bench.defaultModel.saveSelection({
+      provider: 'acme-gateway',
+      model: 'acme-large',
+      serviceTier: ServiceTierId('fast'),
+    })
+    expect(bench.defaultModel.currentSelection()).toEqual({
+      provider: 'acme-gateway', model: 'acme-large', serviceTier: 'fast',
+    })
+    await bench.defaultModel.saveSelection({ provider: 'acme-gateway', model: 'acme-plain' })
+    expect(bench.defaultModel.currentSelection()).toEqual({ provider: 'acme-gateway', model: 'acme-plain' })
     await bench.ctx.fiber.dispose()
   })
 

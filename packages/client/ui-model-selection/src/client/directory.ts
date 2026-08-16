@@ -86,10 +86,10 @@ export class ModelDirectory {
   }
 
   /**
-   * Select the complete provider/model/reasoning selection (both entries submit through here). Success
+   * Select the complete provider/model/reasoning/service-tier selection (both entries submit through here). Success
    * updates the shared current; failure surfaces on the store and throws so
    * each entry's own retry surface engages.
-   * @param selection - provider, provider-owned model id, and optional adapter-owned effort.
+   * @param selection - provider, provider-owned model id, and optional adapter-owned effort and service tier.
  */
   async select(selection: ModelSelection): Promise<void> {
     this.assertAvailable()
@@ -102,6 +102,9 @@ export class ModelDirectory {
       ...selection.reasoningEffort === undefined
         ? {}
         : { reasoningEffort: selection.reasoningEffort },
+      ...selection.serviceTier === undefined
+        ? {}
+        : { serviceTier: selection.serviceTier },
     })
     if (this.disposed || generation !== this.generation) {
       if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)

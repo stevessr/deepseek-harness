@@ -7,7 +7,7 @@ import {
   type Agent,
   type ModelSelectionRef,
 } from '../src/index.ts'
-import { ReasoningEffortId, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
+import { ReasoningEffortId, ServiceTierId, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
 
 describe('installModelSelection()', () => {
   it('snapshots prompt variables and request routing together, then disposes both listeners', async () => {
@@ -28,6 +28,7 @@ describe('installModelSelection()', () => {
       provider: 'alpha',
       model: 'a1',
       reasoningEffort: ReasoningEffortId('high'),
+      serviceTier: ServiceTierId('fast'),
     }
     expect((await ctx.systemPrompt.assemble()).variables).toMatchObject({ provider: 'alpha', model: 'a1' })
     selection.current = { provider: 'beta', model: 'b1' }
@@ -37,6 +38,7 @@ describe('installModelSelection()', () => {
       provider: 'alpha',
       model: 'a1',
       reasoningEffort: ReasoningEffortId('high'),
+      serviceTier: ServiceTierId('fast'),
       temperature: 0.2,
     })
 
@@ -45,11 +47,16 @@ describe('installModelSelection()', () => {
       provider: 'alpha',
       model: 'a1',
       reasoningEffort: ReasoningEffortId('max'),
+      serviceTier: ServiceTierId('priority'),
       temperature: 0.2,
     }
     await expect(agentEvents(ctx, agent).waterfall(
       'agent/request', { turn: 1, step: 1, signal }, () => Promise.resolve(inherited),
-    )).resolves.toEqual({ provider: 'beta', model: 'b1', temperature: 0.2 })
+    )).resolves.toEqual({
+      provider: 'beta',
+      model: 'b1',
+      temperature: 0.2,
+    })
 
     dispose()
     expect((await ctx.systemPrompt.assemble()).variables).toEqual({})
