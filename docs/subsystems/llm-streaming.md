@@ -352,8 +352,6 @@ interface LlmProviderInfo {
   id: string
   /** Human-readable provider name for selectors and diagnostics. */
   name: string
-  /** Optional model aliases exposed as speed tiers. */
-  tiers?: LlmProviderTiers
 }
 ```
 

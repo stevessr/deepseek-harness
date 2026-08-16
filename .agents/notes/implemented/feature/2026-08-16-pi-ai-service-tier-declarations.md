@@ -6,7 +6,7 @@ English | [中文](2026-08-16-pi-ai-service-tier-declarations.zh.md)
 
 ## Problem
 
-Provider speed aliases and request service tiers are different choices. A provider alias selects another model, while a service tier changes how the selected model is served. pi-ai exposes provider-native service-tier values through model-specific stream APIs, but a configured route had no provider-neutral declaration, exact-model metadata, validation, persistence, or Web control for that capability.
+Request service tiers change how the selected model is served. pi-ai exposes provider-native service-tier values through model-specific stream APIs, but a configured route had no provider-neutral declaration, exact-model metadata, validation, persistence, or Web control for that capability.
 
 The capability also has two configuration levels. A provider may offer a common set to its models, while one model may replace that set or disable it. Native wire values are not stable across providers, so a model declaration must be able to map a user-facing id to the value sent to pi-ai.
 
@@ -18,11 +18,11 @@ The capability also has two configuration levels. A provider may offer a common 
 
 The adapter keeps display ids separate from pi-ai wire values. Its native mappings include values such as `auto`, `default`, `flex`, `scale`, `priority`, and `null`; a selected Harness id is translated through the configured declaration before dispatch. When a service tier is selected, the adapter dispatches through pi-ai's full `Models.stream(...)` path and passes the wire value as `options.serviceTier` so the provider receives its `service_tier` option. Requests without a selected tier retain the existing `streamSimple(...)` path.
 
-Exact service-tier metadata is published through `session.models`. `session.selectModel` validates and persists the complete selection, the Agent default stores it with the existing provider/model and reasoning fields, and request headers record the effective value for reconstruction. The Web model picker exposes the exact model's service tiers under More settings and preserves the choice beside reasoning effort. Legacy `LlmProviderInfo.tiers` rows remain model aliases and never become service-tier rows.
+Exact service-tier metadata is published through `session.models`. `session.selectModel` validates and persists the complete selection, the Agent default stores it with the existing provider/model and reasoning fields, and request headers record the effective value for reconstruction. The Web model picker exposes the exact model's service tiers under More settings and preserves the choice beside reasoning effort.
 
 ## Alternatives considered
 
-**Reuse provider `fast` and `ultrafast` aliases.** Rejected because those aliases select a different model and intentionally persist only the target provider/model pair. Service tiers are request preferences, can use arbitrary provider-native ids, and must remain visible after the model choice.
+**Represent a service tier by changing the model id.** Rejected because service tiers are request preferences, can use arbitrary provider-native ids, and must remain visible after the model choice.
 
 **Define one core-owned service-tier enum.** Rejected because `standard`, `fast`, and `ultrafast` are the default declaration shorthand, not a universal provider vocabulary. pi-ai providers use native values such as `flex` or `priority`, and the core must carry opaque ids without importing provider concepts.
 
@@ -36,7 +36,7 @@ Operators can declare a stable selector vocabulary and provider wire mapping wit
 
 The selected tier is model-visible only after request preparation logs it in `request/header`, so resume and later loop steps reconstruct the same request preference. Adapter-derived defaults are marked and removed before a later proposal so a route change can resolve its own default; an explicit user selection is unmarked and remains durable. This keeps default materialization separate from user intent.
 
-Service-tier metadata adds a second exact-model control beside reasoning effort, but it does not widen the provider alias model list or add a second selection path. The client cannot invent a tier, and a provider alias cannot silently become a service-tier selection.
+Service-tier metadata adds a second exact-model control beside reasoning effort without adding a second selection path. The client cannot invent a tier.
 
 ## Testing
 
@@ -44,4 +44,4 @@ Configuration tests cover shorthand, inheritance, model replacement, explicit di
 
 ## Related decisions
 
-The generic capability and request-reconstruction rules extend [adapter-owned reasoning effort capabilities](../architecture/2026-07-24-adapter-owned-reasoning-effort-capabilities.md). The pi-ai declaration layer remains compatible with [per-model reasoning declarations](2026-08-08-pi-ai-per-model-reasoning-declarations.md). The Web extension updates [Web composer model-picker settings](2026-08-15-web-provider-first-model-picker.md) and [session model selection](2026-07-24-web-session-model-selector.md), while provider speed aliases remain governed by [provider activation and speed-tier aliases](2026-08-14-provider-activation-and-tier-aliases.md).
+The generic capability and request-reconstruction rules extend [adapter-owned reasoning effort capabilities](../architecture/2026-07-24-adapter-owned-reasoning-effort-capabilities.md). The pi-ai declaration layer remains compatible with [per-model reasoning declarations](2026-08-08-pi-ai-per-model-reasoning-declarations.md). The Web extension updates [Web composer model-picker settings](2026-08-15-web-provider-first-model-picker.md) and [session model selection](2026-07-24-web-session-model-selector.md). The removal of the obsolete model-alias surface is recorded in [removing provider model-tier aliases](2026-08-16-remove-provider-model-tier-aliases.md).

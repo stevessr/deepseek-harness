@@ -389,7 +389,6 @@ export class LlmRuntime extends Service {
         provider: {
           id: info.id,
           name: info.name,
-          ...info.tiers === undefined ? {} : { tiers: { ...info.tiers } },
         },
         retryPolicy,
       })

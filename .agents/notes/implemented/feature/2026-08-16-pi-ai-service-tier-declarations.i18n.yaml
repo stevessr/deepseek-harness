@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-16-pi-ai-service-tier-declarations.md
-2026-08-16-pi-ai-service-tier-declarations.md: 2481598925b9b48edf091a9feb25af259db08aa9
-2026-08-16-pi-ai-service-tier-declarations.zh.md: 6c73a372c486a697809676b332099784c54ec68c
+2026-08-16-pi-ai-service-tier-declarations.md: 43ed54a162e4cacb59d8680fee4ac99e73ac293e
+2026-08-16-pi-ai-service-tier-declarations.zh.md: 6c0f1b4b311ff613a285f32a75134173f672eda3

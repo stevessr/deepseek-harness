@@ -158,15 +158,9 @@ describe('request-level dynamic configuration', () => {
 
     await ctx.settings.update(NS, { enabled: false })
     expect(ctx.llm.listProviders()).toEqual([])
-    await ctx.settings.update(NS, { enabled: true, fast: 'deepseek-v4-flash' })
-    expect(ctx.llm.listProviders()).toEqual([{
-      id: 'deepseek-official',
-      name: 'DeepSeek',
-      tiers: { fast: 'deepseek-v4-flash' },
-    }])
-    await ctx.settings.update(NS, { enabled: true, fast: false })
+    await ctx.settings.update(NS, { enabled: true })
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
-    expect(observed).toEqual([[], ['deepseek-official'], ['deepseek-official']])
+    expect(observed).toEqual([[], ['deepseek-official']])
   })
 
 

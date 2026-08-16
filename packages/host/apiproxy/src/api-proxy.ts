@@ -375,7 +375,6 @@ async function buildModelCatalog(ctx: Context): Promise<{
         id: provider.id,
         name: provider.name,
         models: entries,
-        ...provider.tiers === undefined ? {} : { tiers: { ...provider.tiers } },
       }
       return { kind: 'group' as const, group }
     } catch (error: unknown) {

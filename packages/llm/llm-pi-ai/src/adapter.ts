@@ -265,12 +265,6 @@ export class PiAiAdapter extends LlmAdapter {
     return {
       id: provider,
       name: profile?.displayName ?? provider,
-      ...profile?.fast === undefined && profile?.ultrafast === undefined ? {} : {
-        tiers: {
-          ...profile.fast === undefined ? {} : { fast: profile.fast },
-          ...profile.ultrafast === undefined ? {} : { ultrafast: profile.ultrafast },
-        },
-      },
     }
   }
 

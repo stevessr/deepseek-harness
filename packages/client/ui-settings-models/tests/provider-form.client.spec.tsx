@@ -22,8 +22,6 @@ const PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages
 const PiAiConfig = Schema.object({
   providers: Schema.dict(Schema.object({
     enabled: Schema.boolean(),
-    fast: Schema.union([Schema.string(), Schema.const(false)]),
-    ultrafast: Schema.union([Schema.string(), Schema.const(false)]),
     apiKey: Schema.string().role('secret'),
     apiKeyEnv: Schema.string().role('credential-ref'),
     displayName: Schema.string(),
@@ -209,32 +207,6 @@ describe('model list editing', () => {
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
     expect(firstMutate(mutate).ops)
       .toContainEqual({ op: 'set', path: ['providers', 'openai', 'enabled'], value: false })
-  })
-
-  it('uses tier checkboxes and stores false to disable an inherited alias', async () => {
-    const inherited = {
-      openai: {
-        fast: 'model-fast',
-        models: [{ id: 'model-fast' }, { id: 'model-standard' }],
-      },
-    }
-    const { mutate } = await mountSection({
-      providers: inherited,
-      baseProviders: inherited,
-      userProviders: { openai: {} },
-    })
-    openEditor('openai')
-
-    expect(screen.getByLabelText<HTMLInputElement>(en.fastTier).checked).toBe(true)
-    expect(screen.getByLabelText<HTMLSelectElement>(`${en.fastTier} ${en.tierModel}`).value)
-      .toBe('model-fast')
-    fireEvent.click(screen.getByLabelText(en.fastTier))
-    expect(screen.queryByLabelText(`${en.fastTier} ${en.tierModel}`)).toBeNull()
-    fireEvent.click(screen.getByText(en.apply))
-
-    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
-    expect(firstMutate(mutate).ops)
-      .toContainEqual({ op: 'set', path: ['providers', 'openai', 'fast'], value: false })
   })
 
   it('adds, edits, and removes rows without storing emptied optional fields', async () => {
@@ -866,7 +838,7 @@ describe('hand-declared providers', () => {
     await mountSection({ providers: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } } })
     openEditor('openai')
     fireEvent.click(screen.getByText(en.customized))
-    expect(fields()).toEqual([en.keyInput, en.providerEnabled, en.baseUrl, en.fastTier, en.ultrafastTier])
+    expect(fields()).toEqual([en.keyInput, en.providerEnabled, en.baseUrl])
     cleanup()
 
     // A hand-declared route named its own protocol at creation, so editing it
@@ -881,8 +853,6 @@ describe('hand-declared providers', () => {
       en.providerEnabled,
       en.customDisplayName,
       en.baseUrl,
-      en.fastTier,
-      en.ultrafastTier,
       en.customApi,
     ])
   })

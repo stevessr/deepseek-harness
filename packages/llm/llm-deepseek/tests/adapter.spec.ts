@@ -673,21 +673,6 @@ describe('plugin registration and config', () => {
     await expect(ctx.llm.listModels('deepseek-official')).rejects.toMatchObject({ code: 'NO_ADAPTER' })
   })
 
-  it('publishes configured fast and ultrafast model tiers', async () => {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmDeepSeek, {
-      baseURL: 'http://127.0.0.1:1',
-      fast: 'deepseek-v4-flash',
-      ultrafast: 'deepseek-v4-pro',
-    })
-    expect(ctx.llm.listProviders()).toEqual([{
-      id: 'deepseek-official',
-      name: 'DeepSeek',
-      tiers: { fast: 'deepseek-v4-flash', ultrafast: 'deepseek-v4-pro' },
-    }])
-  })
-
   it('owns the deepseek provider and advertises the default models', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)

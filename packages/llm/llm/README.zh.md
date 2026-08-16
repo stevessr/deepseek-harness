@@ -83,10 +83,6 @@
 
 两个适配器使用不同内部机制实现 `LlmAdapter`：[`@deepseek-ai/dsh-llm-deepseek`](../llm-deepseek) 针对 `deepseek-official` 路由使用直接 fetch 加 `eventsource-parser` SSE（Server-Sent Events）分帧，[`@deepseek-ai/dsh-llm-pi-ai`](../llm-pi-ai) 则通过 `@earendil-works/pi-ai` 动态解析已配置提供方／模型对。两者都遵循 `types.ts` 中的 `StreamChunk` 约定：usage 先于 finish，工具参数保持原始字符串。适配器实现在内部可以抛出异常或发出失败 finish；`LlmRuntime` 会将两者都暴露为终止失败 finish。适配器理由见[双 LLM 适配器](../../../.agents/notes/implemented/architecture/2026-06-13-twin-llm-adapters.md)，服务边界见[终止失败决策](../../../.agents/notes/implemented/architecture/2026-07-29-terminal-llm-stream-failures.md)。
 
-## Provider 分层
-
-`LlmProviderInfo.tiers` 可以为一个已注册路由命名 `fast` 与 `ultrafast` 模型别名。运行时保留这些元数据，不增加第二个适配器或选择类型；消费者必须先在 Provider 所服务的模型集合中解析别名，再呈现或提交它。别名元数据只是 advisory，不会取代普通的 `{ provider, model, reasoningEffort?, serviceTier? }` 选择约定。精确模型的 `serviceTiers` 元数据彼此独立：它描述请求服务等级而不是模型别名，并作为 `serviceTier` 校验和持久化。
-
 ## 模型体验
 
 服务不添加任何与模型绑定的文本、schema 或消息；它只会填入并记录适配器配置的推理强度和服务等级选择。

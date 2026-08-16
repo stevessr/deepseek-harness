@@ -346,29 +346,6 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const customModels = getPath(draft, ['models'])
     const modelsOverridden = hasPath(draft, ['models'])
     const models = modelDrafts(modelsOverridden ? customModels : inheritedModels())
-    const modelIds = models
-      .map(model => typeof model['id'] === 'string' ? model['id'].trim() : '')
-      .filter(id => id.length > 0)
-    const baseProfile = getPath(namespace.base, settingsPath)
-    const baseTier = (key: 'fast' | 'ultrafast'): string | undefined => stringAt(baseProfile, key)
-    const tierModel = (key: 'fast' | 'ultrafast'): string | undefined => {
-      const local = getPath(draft, [key])
-      if (local === false) return undefined
-      return typeof local === 'string' && local.length > 0
-        ? local
-        : stringAt(fallback, key)
-    }
-    const setTierEnabled = (key: 'fast' | 'ultrafast', enabled: boolean): void => {
-      if (enabled) {
-        const model = baseTier(key) ?? stringAt(fallback, key) ?? modelIds[0]
-        if (model !== undefined) setDraft(current => setPath(current, [key], model))
-        return
-      }
-      // `false` is the explicit tombstone for both composition/catalog values
-      // and a previously stored user alias. Deleting here would make the
-      // immutable effective fallback immediately turn the checkbox back on.
-      setDraft(current => setPath(current, [key], false))
-    }
     const defaultContextWindow = getPath(fallback, ['defaultContextWindow'])
     const defaultMaxTokens = getPath(fallback, ['maxTokens'])
     const keyPlaceholder = keyLocked
@@ -466,38 +443,6 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 }}
               />
             </div>
-            {(['fast', 'ultrafast'] as const).map((tier) => {
-              const selected = tierModel(tier)
-              const choices = selected === undefined || modelIds.includes(selected)
-                ? modelIds
-                : [selected, ...modelIds]
-              const label = tier === 'fast' ? t('fastTier') : t('ultrafastTier')
-              return (
-                <div className={styles['field']} key={tier}>
-                  <label className={styles['fieldLabel']}>
-                    <input
-                      type="checkbox"
-                      checked={selected !== undefined}
-                      aria-label={label}
-                      disabled={disabled || (selected === undefined && modelIds.length === 0)}
-                      onChange={(event) => { setTierEnabled(tier, event.target.checked) }}
-                    />
-                    {' '}{label}
-                  </label>
-                  {selected === undefined ? null : (
-                    <select
-                      className={`${styles['input']} ${styles['selectInput']}`}
-                      value={selected}
-                      aria-label={`${label} ${t('tierModel')}`}
-                      disabled={disabled}
-                      onChange={(event) => { setField(tier, event.target.value) }}
-                    >
-                      {choices.map(model => <option value={model} key={model}>{model}</option>)}
-                    </select>
-                  )}
-                </div>
-              )
-            })}
             {/* The protocol sits beside the endpoint it describes, as it does
                 on the create card. */}
             {ownsIdentity

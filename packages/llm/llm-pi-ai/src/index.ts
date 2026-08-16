@@ -95,14 +95,10 @@ const NS = settingsNamespace('llm-pi-ai')
  */
 function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>): unknown {
   return [...profiles.entries()]
-    // `displayName` and tiers ride along because the registry hands them to
-    // selectors through `providerInfo()`.
     .map(([provider, profile]) => ({
       provider,
       displayName: profile.displayName,
       enabled: profile.enabled,
-      fast: profile.fast,
-      ultrafast: profile.ultrafast,
       retryPolicy: profile.retryPolicy,
     }))
     .sort((left, right) => left.provider.localeCompare(right.provider))

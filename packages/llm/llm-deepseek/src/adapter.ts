@@ -49,9 +49,6 @@ export interface DeepSeekCatalogModel {
 export interface DeepSeekConnectionOptions {
   /** Whether the owning route is currently registered. */
   enabled: boolean
-  /** Optional model aliases for latency-sensitive selection. */
-  fast?: string
-  ultrafast?: string
   /** Endpoint base; `/chat/completions` is appended. */
   baseURL: string
   /**
@@ -166,16 +163,9 @@ export class DeepSeekAdapter extends LlmAdapter {
   }
 
   override providerInfo(provider: string): LlmProviderInfo {
-    const options = this.config.options()
     return {
       id: provider,
       name: 'DeepSeek',
-      ...options.fast === undefined && options.ultrafast === undefined ? {} : {
-        tiers: {
-          ...options.fast === undefined ? {} : { fast: options.fast },
-          ...options.ultrafast === undefined ? {} : { ultrafast: options.ultrafast },
-        },
-      },
     }
   }
 

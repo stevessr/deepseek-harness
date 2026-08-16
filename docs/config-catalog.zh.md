@@ -891,10 +891,6 @@ export interface Config {
 export interface Config {
   /** Whether the official route is registered; defaults to true. */
   enabled?: boolean
-  /** Model id selected by the optional `fast` tier; false disables an inherited tier. */
-  fast?: string | false
-  /** Model id selected by the optional `ultrafast` tier; false disables an inherited tier. */
-  ultrafast?: string | false
   /** Credential reference (environment-variable name) resolved per request; defaults to `DEEPSEEK_API_KEY`. */
   apiKeyEnv?: string
   /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer, then the public API. */
@@ -955,10 +951,6 @@ export interface Config {
 export interface PiAiProviderProfile {
   /** Whether this route is registered; defaults to true while remaining editable when false. */
   enabled?: boolean
-  /** Model id selected by the optional `fast` tier; false disables an inherited tier. */
-  fast?: string | false
-  /** Model id selected by the optional `ultrafast` tier; false disables an inherited tier. */
-  ultrafast?: string | false
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
   /** Name shown by configuration surfaces; defaults to the route key. */
@@ -993,6 +985,10 @@ export interface PiAiProviderProfile {
    * detection.
    */
   compat?: PiAiCompatProfile
+  /** Service tiers available to every model unless a model entry overrides them. */
+  serviceTiers?: PiAiServiceTierDeclaration
+  /** Default tier for the provider declaration. */
+  serviceTierDefault?: string
   /**
    * Context capacity for a model this route lists that neither the entry nor
    * the installed catalog sizes (default 262,144). A guess by construction, so
@@ -1075,6 +1071,10 @@ export interface PiAiModelProfile {
   reasoningEffortsMode?: PiAiReasoningEffortsMode
   /** Reasoning-dispatch switches for this model, winning over the route's. */
   compat?: PiAiCompatProfile
+  /** Service tiers supported by this model; omission inherits the provider declaration. */
+  serviceTiers?: PiAiServiceTierDeclaration
+  /** Default service tier for this model, or the inherited provider default. */
+  serviceTierDefault?: string
 }
 
 /**
@@ -1133,7 +1133,7 @@ type WithheldThinkingFormat = 'chat-template' | 'qwen-chat-template'
 
 依赖：`Api`（`@earendil-works/pi-ai`）· `CacheRetention`（`@earendil-works/pi-ai`）· `Model`（`@earendil-works/pi-ai`）· `ModelThinkingLevel`（`@earendil-works/pi-ai`）· `OpenAICompletionsCompat`（`@earendil-works/pi-ai`）· [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets`（`@earendil-works/pi-ai`）· `Transport`（`@earendil-works/pi-ai`）
 
-来源：[`packages/llm/llm-pi-ai/src/config.ts:185`](../packages/llm/llm-pi-ai/src/config.ts)
+来源：[`packages/llm/llm-pi-ai/src/config.ts:189`](../packages/llm/llm-pi-ai/src/config.ts)
 
 <a id="deepseek-aidsh-llm-replay"></a>
 

@@ -63,10 +63,6 @@ const DEFAULT_MODELS: DeepSeekCatalogModel[] = [
 export interface Config {
   /** Whether the official route is registered; defaults to true. */
   enabled?: boolean
-  /** Model id selected by the optional `fast` tier; false disables an inherited tier. */
-  fast?: string | false
-  /** Model id selected by the optional `ultrafast` tier; false disables an inherited tier. */
-  ultrafast?: string | false
   /** Credential reference (environment-variable name) resolved per request; defaults to `DEEPSEEK_API_KEY`. */
   apiKeyEnv?: string
   /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer, then the public API. */
@@ -97,8 +93,6 @@ const catalogModel: z<DeepSeekCatalogModel> = z.object({
 
 export const Config: z<Config> = z.object({
   enabled: z.boolean().default(true),
-  fast: z.union([z.string(), z.const(false)]),
-  ultrafast: z.union([z.string(), z.const(false)]),
   apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV),
   baseURL: z.string(),
   thinking: z.union(['enabled', 'disabled']),
@@ -191,20 +185,8 @@ export function resolveAdapterOptions(config: Config, environment?: LaunchEnviro
     )
   }
   const models = resolveModels(config.models)
-  const tierModel = (tier: 'fast' | 'ultrafast', model: string | false | undefined): string | undefined => {
-    if (model === undefined || model === false) return undefined
-    if (model.length === 0) throw new Error(`llm-deepseek: ${tier} tier must name a non-empty model id`)
-    if (!models.some(candidate => candidate.id === model)) {
-      throw new Error(`llm-deepseek: ${tier} tier names model "${model}", which this route does not serve`)
-    }
-    return model
-  }
-  const fast = tierModel('fast', config.fast)
-  const ultrafast = tierModel('ultrafast', config.ultrafast)
   return {
     enabled: config.enabled !== false,
-    ...fast === undefined ? {} : { fast },
-    ...ultrafast === undefined ? {} : { ultrafast },
     apiKeyEnv: credentialRef(config.apiKeyEnv ?? DEFAULT_API_KEY_ENV),
     baseURL: config.baseURL
       ?? environment?.get(BASE_URL_ENV)?.value
@@ -281,17 +263,13 @@ export function apply(ctx: Context, config: Config): void {
     ? ctx.llm.registerAdapter([PROVIDER], adapter)
     : undefined
   let registeredEnabled = options().enabled
-  let registeredFast = options().fast
-  let registeredUltrafast = options().ultrafast
   let registeredPolicy = options().retryPolicy
   const ensureRegistrationFacts = (): void => {
     const next = options()
     if (deepEqualJson(next.retryPolicy, registeredPolicy)
-      && next.enabled === registeredEnabled
-      && next.fast === registeredFast
-      && next.ultrafast === registeredUltrafast) return
-    // The registry captures retry policy and provider metadata at registration;
-    // replace both facts atomically so observers never see a stale tier.
+      && next.enabled === registeredEnabled) return
+    // The registry captures retry policy at registration; replace the route
+    // atomically so observers never see a stale policy.
     if (registration === undefined) {
       if (next.enabled) registration = ctx.llm.registerAdapter([PROVIDER], adapter)
     } else {
@@ -299,8 +277,6 @@ export function apply(ctx: Context, config: Config): void {
     }
     registeredPolicy = next.retryPolicy
     registeredEnabled = next.enabled
-    registeredFast = next.fast
-    registeredUltrafast = next.ultrafast
   }
 
   installSettingsSection(ctx, NS, Config, config, {

@@ -14,13 +14,9 @@ Host 报告的 `ModelSelection` 是唯一的选择事实，其中包含提供方
 
 `/client` 导出面为插件本体（`apply`/`inject`）、`ModelDirectoryResolver`、`ModelDirectory` 及其状态形状、slot 注入面类型。
 
-## Provider 分层
-
-Provider 元数据可以在普通模型行旁公开 `fast` 和 `ultrafast` 别名。目录为这些行分配不透明的呈现 ID，并通过当前 Provider/模型分组解析它们；它不会解析行 ID，也不会持久化分层选择。因此选择分层与选择目标模型使用相同的 `session.selectModel` wire 约定；别名被移除或失效后，会在下一次目录刷新时消失。
-
 ## 服务等级
 
-具体模型的服务等级元数据独立于 Provider 的 `fast` 与 `ultrafast` 模型别名。模型声明服务等级后，“更多设置”显示“服务等级”一行，并通过 `session.selectModel` 提交不透明的 id；具体模型没有声明时不显示该行。所选服务等级是请求偏好，会随提供方／模型选择附着到后续请求。
+具体模型的服务等级元数据属于所选提供方／模型路由。模型声明服务等级后，“更多设置”显示“服务等级”一行，并通过 `session.selectModel` 提交不透明的 id；具体模型没有声明时不显示该行。所选服务等级是请求偏好，会随提供方／模型选择附着到后续请求。
 
 ## 模型体验
 

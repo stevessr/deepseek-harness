@@ -68,7 +68,7 @@ interface ModelChoice {
   searchText: string
 }
 
-/** Localized labels needed to build ordinary and speed-tier model rows. */
+/** Localized labels for the built-in service-tier ids. */
 interface TierLabels {
   standard: string
   fast: string
@@ -159,12 +159,10 @@ function serviceTierLabel(tier: ModelServiceTier, labels: TierLabels): string {
   return tier.name
 }
 
-/** Build every selectable row for one provider, including valid speed aliases. */
-function choicesOf(group: ModelProviderGroup, labels: TierLabels): ModelChoice[] {
+/** Build every selectable row for one provider. */
+function choicesOf(group: ModelProviderGroup): ModelChoice[] {
   const choices: ModelChoice[] = group.models.map((model) => {
-    const label = group.tiers === undefined
-      ? model.name
-      : `${labels.standard} · ${model.name}`
+    const label = model.name
     return {
       key: model.id,
       group,
@@ -184,29 +182,6 @@ function choicesOf(group: ModelProviderGroup, labels: TierLabels): ModelChoice[]
       searchText: `${model.id} ${model.name} ${model.description ?? ''} ${label}`.toLowerCase(),
     }
   })
-  for (const [tier, modelId] of Object.entries(group.tiers ?? {})) {
-    const model = group.models.find(candidate => candidate.id === modelId)
-    if (model === undefined) continue
-    const label = tier === 'ultrafast' ? labels.ultrafast : labels.fast
-    choices.push({
-      key: `tier:${tier}`,
-      group,
-      model,
-      label: `${label} · ${model.name}`,
-      description: model.id,
-      selection: {
-        provider: group.id,
-        model: model.id,
-        ...model.reasoning?.defaultEffort === undefined
-          ? {}
-          : { reasoningEffort: model.reasoning.defaultEffort },
-        ...model.serviceTiers?.defaultTier === undefined
-          ? {}
-          : { serviceTier: model.serviceTiers.defaultTier },
-      } satisfies ModelSelection,
-      searchText: `${model.id} ${model.name} ${label}`.toLowerCase(),
-    })
-  }
   return choices
 }
 
@@ -262,9 +237,9 @@ export function ModelSelect(
   }), [t])
   const choicesByProvider = useMemo(() => {
     const result = new Map<string, readonly ModelChoice[]>()
-    for (const group of state.groups) result.set(group.id, choicesOf(group, tierLabels))
+    for (const group of state.groups) result.set(group.id, choicesOf(group))
     return result
-  }, [state.groups, tierLabels])
+  }, [state.groups])
   const allChoices = useMemo(
     () => Array.from(choicesByProvider.values()).flatMap(choices => choices),
     [choicesByProvider],

@@ -14,13 +14,9 @@ Every resident directory refetches directly on forwarded `llm/adapters-updated` 
 
 The `/client` exports are the plugin body (`apply`/`inject`), `ModelDirectoryResolver`, `ModelDirectory` with its state fields, and the seat's injected face type.
 
-## Provider tiers
-
-Provider metadata may expose `fast` and `ultrafast` aliases alongside ordinary model rows. The directory assigns opaque presentation IDs to those rows and resolves them through the current provider/model groups; it never parses a row ID or persists a tier selection. Selecting a tier therefore uses the same `session.selectModel` wire contract as selecting its target model, and a removed or invalid alias disappears on the next directory refresh.
-
 ## Service tiers
 
-Exact-model service-tier metadata is independent from the provider's `fast` and `ultrafast` model aliases. When a model declares tiers, **More settings** shows a Service tier row and submits the selected opaque id through `session.selectModel`; the row is absent when the exact model has no declaration. The selected tier is a request preference, so it remains attached to the provider/model selection across subsequent requests.
+Exact-model service-tier metadata belongs to the selected provider/model route. When a model declares tiers, **More settings** shows a Service tier row and submits the selected opaque id through `session.selectModel`; the row is absent when the exact model has no declaration. The selected tier is a request preference, so it remains attached to the provider/model selection across subsequent requests.
 
 ## Model Experience
 

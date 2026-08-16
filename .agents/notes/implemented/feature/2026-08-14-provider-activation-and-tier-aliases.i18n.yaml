@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-14-provider-activation-and-tier-aliases.md
-2026-08-14-provider-activation-and-tier-aliases.md: 5967317e1fc2826c47c1b00a59c1f9fecf5aa861
-2026-08-14-provider-activation-and-tier-aliases.zh.md: a00d11267d94c9e94961742397885ee18c156606
+2026-08-14-provider-activation-and-tier-aliases.md: 5397e28f0fb171c3e61c88ab461a7abab3e5cf02
+2026-08-14-provider-activation-and-tier-aliases.zh.md: d7b5248af021869a036f71b5b4cd36ef79377403

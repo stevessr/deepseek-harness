@@ -181,37 +181,6 @@ describe('PiAiAdapter provider routing', () => {
     expect(result.message.content).toEqual([{ type: 'text', text: 'hello' }])
   })
 
-  it('publishes configured provider tiers without changing model ids', () => {
-    const adapter = adapterOf({ 'acme-gateway': {
-      displayName: 'Acme Gateway',
-      api: 'openai-completions',
-      baseURL: 'https://acme.test/v1',
-      models: [{ id: 'fast-model' }, { id: 'slow-model' }],
-      fast: 'fast-model',
-      ultrafast: 'slow-model',
-    } })
-    expect(adapter.providerInfo('acme-gateway')).toEqual({
-      id: 'acme-gateway',
-      name: 'Acme Gateway',
-      tiers: { fast: 'fast-model', ultrafast: 'slow-model' },
-    })
-  })
-
-  it('omits tiers explicitly disabled by the settings layer', () => {
-    const adapter = adapterOf({ 'acme-gateway': {
-      displayName: 'Acme Gateway',
-      api: 'openai-completions',
-      baseURL: 'https://acme.test/v1',
-      models: [{ id: 'fast-model' }],
-      fast: false,
-      ultrafast: false,
-    } })
-    expect(adapter.providerInfo('acme-gateway')).toEqual({
-      id: 'acme-gateway',
-      name: 'Acme Gateway',
-    })
-  })
-
   it('keeps a disabled profile in the configurable directory without registering it', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
