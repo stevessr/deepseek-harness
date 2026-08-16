@@ -12,9 +12,9 @@ The MCP settings page previously required users to know that a remote Streamable
 
 WebServer-backed Streamable HTTP connections always receive an in-memory MCP SDK OAuth provider. The provider sends the initial request without a token; the SDK begins RFC 9728 protected-resource and RFC 8414/OpenID discovery only after an HTTP authentication challenge. A public server therefore remains an ordinary connection and is not shown in the OAuth status card.
 
-The host derives a loopback redirect from the bound WebServer port and includes the local `serverName` in `/mcp/oauth/callback`. An explicit `oauth.redirectUrl` remains the override for a remote browser origin, while the other `oauth` fields supply optional client metadata, a pre-registered client, a credential reference, or scopes. Discovery metadata, dynamic-registration information, PKCE state, and tokens stay in the process. Automatic entries join `ctx.mcpOAuth` only after discovery proves that the server requires OAuth, so the status surface does not advertise OAuth for public endpoints.
+The host derives a loopback redirect from the bound WebServer port and includes the local `serverName` in `/mcp/oauth/callback`. An explicit `oauth.redirectUrl` remains the override for a remote browser origin, while the other `oauth` fields supply optional client metadata, a pre-registered client, a credential reference, or scopes. Dynamic-registration information and token sets use a server-specific credential reference when `ctx.credentials` is composed; discovery metadata, PKCE state, and pending authorization state stay in the process. Restored state is settled before the provider exposes a pending authorization URL, and token updates retain an existing refresh token when a response omits a replacement. Automatic entries join `ctx.mcpOAuth` only after discovery proves that the server requires OAuth, so the status surface does not advertise OAuth for public endpoints.
 
-When an authorization URL is pending, the connection supervisor pauses its reconnect budget and waits for the callback. The callback completes the SDK exchange in memory and wakes one fresh connection attempt. The WebUI states that detection is automatic and presents the OAuth form only for explicit client overrides; it no longer makes an enable checkbox a prerequisite for standard discovery.
+When an authorization URL is pending, the connection supervisor pauses its reconnect budget and waits for the callback. The callback completes the SDK exchange in memory and wakes one fresh connection attempt. The WebUI states that detection is automatic and presents the OAuth form only for explicit client overrides; it no longer makes an enable checkbox a prerequisite for standard discovery. The browser stores only the names of servers that already produced an authorization notice, suppressing duplicate notices across controller instances and clearing the entry when the server becomes authorized.
 
 ## Alternatives considered
 
@@ -25,7 +25,7 @@ When an authorization URL is pending, the connection supervisor pauses its recon
 
 ## Consequences
 
-The WebUI path needs no OAuth-specific input for standards-compliant servers, and dynamic discovery is reused across reconnects. Loopback redirects are correct for local access; remote access must set an explicit redirect URL. Compositions without a WebServer retain static-header and explicit-OAuth behavior, but automatic browser authorization is unavailable because no callback carrier exists. OAuth remains process-local, so a Host restart deliberately requires a new authorization.
+The WebUI path needs no OAuth-specific input for standards-compliant servers, and dynamic discovery is reused across reconnects. Loopback redirects are correct for local access; remote access must set an explicit redirect URL. Compositions without a WebServer retain static-header and explicit-OAuth behavior, but automatic browser authorization is unavailable because no callback carrier exists. OAuth client registration and tokens survive a Host restart when the credential service is composed; PKCE and pending callback state remain process-local.
 
 ## Testing
 

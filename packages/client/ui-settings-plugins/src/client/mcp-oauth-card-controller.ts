@@ -21,7 +21,7 @@ export interface McpOAuthServerState {
   oauth: boolean
   /** Whether the latest connection generation completed synchronization. */
   connected: boolean
-  /** Whether the host holds an access or refresh token in memory. */
+  /** Whether the host has a usable access or refresh token. */
   authorized: boolean
   /** Authorization URL returned by the host, when pending. */
   authorizationUrl?: string
@@ -64,11 +64,54 @@ export interface McpOAuthCardFace {
   setToolEnabled: (serverName: string, toolName: string, enabled: boolean) => void
 }
 
-/** Callback raised once the Host reports a server with an authorization URL ready to open. */
+/** Callback raised once per pending server until its authorization state changes. */
 export type McpOAuthAuthorizationNotice = (serverName: string) => void
 
 /** Poll cadence for MCP status transitions that happen outside the settings page. */
 const STATUS_POLL_MS = 2500
+
+/** Browser storage key for non-secret authorization notice state. */
+const AUTHORIZATION_NOTICE_STORAGE_KEY = 'dsh.mcp.oauth.authorization-notices.v1'
+
+/** Storage used only to suppress duplicate non-secret authorization notices. */
+interface AuthorizationNoticeStore {
+  /** Load server names that have already produced a notice. */
+  load(): readonly string[]
+  /** Save the current set of server names. */
+  save(serverNames: readonly string[]): void
+}
+
+/** Use local storage when available; an in-memory fallback still suppresses one session. */
+function browserAuthorizationNoticeStore(): AuthorizationNoticeStore | undefined {
+  let storage: Storage
+  try {
+    storage = window.localStorage
+  } catch {
+    // Browser privacy settings can deny storage access; in-memory deduplication remains available.
+    return undefined
+  }
+  return {
+    load: () => {
+      try {
+        const raw = storage.getItem(AUTHORIZATION_NOTICE_STORAGE_KEY)
+        if (raw === null) return []
+        const parsed: unknown = JSON.parse(raw)
+        if (!Array.isArray(parsed)) return []
+        return parsed.filter((value): value is string => typeof value === 'string' && value.length > 0)
+      } catch {
+        // A stale or inaccessible browser entry must not block the OAuth card.
+        return []
+      }
+    },
+    save: (serverNames) => {
+      try {
+        storage.setItem(AUTHORIZATION_NOTICE_STORAGE_KEY, JSON.stringify([...serverNames].sort()))
+      } catch {
+        // Storage writes are best effort; the controller's in-memory set remains authoritative for this instance.
+      }
+    },
+  }
+}
 
 /** Maintains sanitized MCP status and emits authorization notices. */
 export class McpOAuthCardController {
@@ -78,18 +121,22 @@ export class McpOAuthCardController {
     servers: [],
   })
   private generation = 0
-  private announcedUnauthorizedServers = new Set<string>()
+  private announcedUnauthorizedServers: Set<string>
   private pollTimer: ReturnType<typeof setTimeout> | undefined
   private polling = false
 
   /**
    * @param api - host API client used for status and runtime actions.
-   * @param onAuthorizationRequired - raised once per server whose authorization URL becomes available.
+   * @param onAuthorizationRequired - raised once per pending server whose authorization URL becomes available.
+   * @param noticeStore - optional persistence for non-secret notice deduplication.
    */
   constructor(
     private readonly api: Pick<IApiClient, 'mcp'>,
     private readonly onAuthorizationRequired: McpOAuthAuthorizationNotice = () => {},
-  ) {}
+    private readonly noticeStore: AuthorizationNoticeStore | undefined = browserAuthorizationNoticeStore(),
+  ) {
+    this.announcedUnauthorizedServers = new Set(this.noticeStore?.load() ?? [])
+  }
 
   /**
    * Return the sanitized status controls consumed by the renderer.
@@ -217,17 +264,28 @@ export class McpOAuthCardController {
   }
 
   private announceUnauthorizedServers(servers: readonly McpOAuthServerState[]): void {
-    const next = new Set<string>()
+    const knownServers = new Set<string>()
+    const next = new Set(this.announcedUnauthorizedServers)
     for (const server of servers) {
+      knownServers.add(server.serverName)
       // The notice accompanies the frame-wide authorize button, so it fires
       // only once a URL the user can actually open exists.
-      if (server.oauth === false || server.authorized || server.authorizationUrl === undefined) continue
-      next.add(server.serverName)
-      if (!this.announcedUnauthorizedServers.has(server.serverName)) {
+      if (!server.oauth || server.authorized || server.authorizationUrl === undefined) {
+        next.delete(server.serverName)
+        continue
+      }
+      if (!next.has(server.serverName)) {
+        next.add(server.serverName)
         this.onAuthorizationRequired(server.serverName)
       }
     }
+    // A removed server should not suppress a future notice if the same name is
+    // later assigned to a new MCP configuration.
+    for (const serverName of next) {
+      if (!knownServers.has(serverName)) next.delete(serverName)
+    }
     this.announcedUnauthorizedServers = next
+    this.noticeStore?.save([...next])
   }
 
   private stopPolling(): void {

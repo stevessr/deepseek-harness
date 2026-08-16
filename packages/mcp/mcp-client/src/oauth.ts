@@ -228,6 +228,17 @@ function serializeState(state: McpOAuthPersistedState): string {
   })
 }
 
+/** Preserve a refresh token when a token response rotates only the access token. */
+function mergeTokens(previous: OAuthTokens | undefined, next: OAuthTokens): OAuthTokens {
+  return {
+    ...previous,
+    ...next,
+    ...next.refresh_token === undefined && previous?.refresh_token !== undefined
+      ? { refresh_token: previous.refresh_token }
+      : {},
+  }
+}
+
 function stateReference(serverName: string, serverUrl: string, clientId: string | undefined): ReturnType<typeof credentialRef> {
   const identity = JSON.stringify([serverName, serverUrl, clientId ?? ''])
   const digest = createHash('sha256').update(identity).digest('hex').slice(0, 32).toUpperCase()
@@ -282,6 +293,8 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
   private readonly listeners = new Set<() => void>()
   private readonly stateStore: McpOAuthStateStore | undefined
   private readonly stateReady: Promise<void>
+  /** Prevents status consumers from treating an asynchronous restore as an unauthenticated state. */
+  private stateLoaded: boolean
   private persistTail: Promise<void> = Promise.resolve()
 
   /**
@@ -320,6 +333,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
       }
     }
     this.stateStore = stateStore
+    this.stateLoaded = stateStore === undefined
     this.stateReady = stateStore === undefined ? Promise.resolve() : this.restoreState(stateStore)
   }
 
@@ -392,8 +406,8 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
       return
     }
     return this.commitState(
-      state => ({ ...state, tokens }),
-      () => { this.commitTokens(tokens) },
+      state => ({ ...state, tokens: mergeTokens(state.tokens, tokens) }),
+      (state) => { this.commitTokens(state.tokens ?? tokens) },
     )
   }
 
@@ -420,7 +434,7 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
   }
 
   private commitTokens(tokens: OAuthTokens): void {
-    this.tokenSet = tokens
+    this.tokenSet = mergeTokens(this.tokenSet, tokens)
     this.authorizationUrl = undefined
     this.lastError = undefined
     this.publish()
@@ -428,11 +442,11 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
 
   private commitState(
     update: (state: McpOAuthPersistedState) => McpOAuthPersistedState,
-    commit: () => void,
+    commit: (state: McpOAuthPersistedState) => void,
   ): Promise<void> {
     const store = this.stateStore
     if (store === undefined) {
-      commit()
+      commit(update(this.currentPersistedState()))
       return Promise.resolve()
     }
     const run = this.persistTail.then(async () => {
@@ -445,9 +459,11 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
         this.publish()
         throw error
       }
-      commit()
+      commit(next)
     })
-    this.persistTail = run.catch(() => {})
+    this.persistTail = run.catch(() => {
+      // Keep later saves usable after one credential-provider write fails.
+    })
     return run
   }
 
@@ -459,9 +475,10 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
         this.clientInfo = state.clientInformation
       }
       this.tokenSet = state.tokens
-      this.publish()
     } catch {
       this.lastError = 'MCP OAuth saved authorization could not be loaded'
+    } finally {
+      this.stateLoaded = true
       this.publish()
     }
   }
@@ -500,8 +517,8 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
   getStatus(): McpOAuthStatus {
     return {
       configured: true,
-      authorized: this.tokenSet !== undefined,
-      ...this.authorizationUrl === undefined ? {} : { authorizationUrl: this.authorizationUrl },
+      authorized: this.stateLoaded && this.tokenSet !== undefined,
+      ...!this.stateLoaded || this.authorizationUrl === undefined ? {} : { authorizationUrl: this.authorizationUrl },
       ...this.lastError === undefined ? {} : { error: this.lastError },
     }
   }

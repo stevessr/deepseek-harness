@@ -928,6 +928,32 @@ describe('createTransport', () => {
     expect(completed).toEqual(['authorized'])
   })
 
+  it('does not expose a pending authorization URL while durable state is loading', async () => {
+    let resolveLoad!: (value: undefined) => void
+    const store = {
+      load: () => new Promise<undefined>((resolve) => { resolveLoad = resolve }),
+      save: async () => {},
+    }
+    const provider = new McpOAuthProvider(
+      { redirectUrl: 'http://127.0.0.1/callback' },
+      () => {},
+      undefined,
+      undefined,
+      store,
+    )
+    const state = provider.state()
+    provider.redirectToAuthorization(new URL(`https://auth.example/authorize?state=${state}`))
+
+    expect(provider.getStatus()).toEqual({ configured: true, authorized: false })
+    resolveLoad(undefined)
+    await provider.tokens()
+    expect(provider.getStatus()).toEqual({
+      configured: true,
+      authorized: false,
+      authorizationUrl: `https://auth.example/authorize?state=${state}`,
+    })
+  })
+
   it('persists OAuth tokens and dynamic client information through credentials', async () => {
     const values = new Map<string, string>()
     const setCredential = vi.fn(async (reference: string, value: string) => { values.set(reference, value) })
@@ -952,12 +978,18 @@ describe('createTransport', () => {
       refresh_token: 'refresh-secret',
       token_type: 'Bearer',
     }))
+    await Promise.resolve(first.saveTokens({
+      access_token: 'rotated-access-secret',
+      token_type: 'Bearer',
+      expires_in: 3600,
+    }))
 
     const restarted = new McpOAuthProvider(config, () => {}, undefined, undefined, store)
     await expect(restarted.tokens()).resolves.toEqual({
-      access_token: 'access-secret',
+      access_token: 'rotated-access-secret',
       refresh_token: 'refresh-secret',
       token_type: 'Bearer',
+      expires_in: 3600,
     })
     await expect(restarted.clientInformation()).resolves.toEqual({
       client_id: 'registered-client',
@@ -969,7 +1001,7 @@ describe('createTransport', () => {
     await expect(restarted.tokens()).resolves.toBeUndefined()
     expect(restarted.getStatus()).toEqual({ configured: true, authorized: false })
     expect(JSON.parse(values.values().next().value as string)).not.toHaveProperty('tokens')
-    expect(setCredential).toHaveBeenCalledTimes(3)
+    expect(setCredential).toHaveBeenCalledTimes(4)
   })
 
   it('rejects an authorization code paired with a different OAuth state', async () => {

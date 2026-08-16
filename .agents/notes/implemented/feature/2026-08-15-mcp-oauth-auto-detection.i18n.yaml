@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-15-mcp-oauth-auto-detection.md
-2026-08-15-mcp-oauth-auto-detection.md: ee3631d4837d83536c5c526c9558cc41bf4e2415
-2026-08-15-mcp-oauth-auto-detection.zh.md: bc8ac021122da9e68c89b1c6fd679b53446165f6
+2026-08-15-mcp-oauth-auto-detection.md: 2ad78ee9139f76d5511cd99d2ca52f329e0e1bfd
+2026-08-15-mcp-oauth-auto-detection.zh.md: 4034c2b5cc3ebd65b7119bb072cb72e43467976f

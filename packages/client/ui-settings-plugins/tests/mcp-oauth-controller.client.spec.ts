@@ -69,6 +69,42 @@ describe('MCP OAuth card controller', () => {
     }
   })
 
+  it('persists an authorization notice across controller instances until authorization completes', async () => {
+    let announced = new Set<string>()
+    const noticeStore = {
+      load: () => [...announced],
+      save: (serverNames: readonly string[]) => { announced = new Set(serverNames) },
+    }
+    const oauth = vi.fn()
+      .mockImplementationOnce(() => ok([server({ authorizationUrl: 'https://auth.example/one' })]))
+      .mockImplementationOnce(() => ok([server({ authorizationUrl: 'https://auth.example/two' })]))
+      .mockImplementationOnce(() => ok([server({ authorized: true, connected: true })]))
+      .mockImplementationOnce(() => ok([server({ authorizationUrl: 'https://auth.example/three' })]))
+    const firstNotice = vi.fn()
+    const first = new McpOAuthCardController({ mcp: { oauth } } as never, firstNotice, noticeStore)
+    first.inject().refresh()
+    await vi.waitFor(() => { expect(firstNotice).toHaveBeenCalledWith('remote') })
+    first.dispose()
+
+    const secondNotice = vi.fn()
+    const second = new McpOAuthCardController({ mcp: { oauth } } as never, secondNotice, noticeStore)
+    second.inject().refresh()
+    await vi.waitFor(() => { expect(oauth).toHaveBeenCalledTimes(2) })
+    expect(secondNotice).not.toHaveBeenCalled()
+    second.dispose()
+
+    const authorized = new McpOAuthCardController({ mcp: { oauth } } as never, () => {}, noticeStore)
+    authorized.inject().refresh()
+    await vi.waitFor(() => { expect(oauth).toHaveBeenCalledTimes(3) })
+    authorized.dispose()
+
+    const thirdNotice = vi.fn()
+    const third = new McpOAuthCardController({ mcp: { oauth } } as never, thirdNotice, noticeStore)
+    third.inject().refresh()
+    await vi.waitFor(() => { expect(thirdNotice).toHaveBeenCalledWith('remote') })
+    third.dispose()
+  })
+
   it('retains known controls when a later status request is unavailable', async () => {
     const oauth = vi.fn()
       .mockImplementationOnce(() => ok([server({ tools: [{ name: 'mcp__remote__search', description: 'Search', enabled: true }] })]))
