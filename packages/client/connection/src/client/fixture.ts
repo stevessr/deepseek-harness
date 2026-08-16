@@ -901,7 +901,7 @@ function guardedTokens(value: unknown): number {
 function fixtureDayKey(time: number): string {
   const date = new Date(time)
   const pad = (value: number): string => String(value).padStart(2, '0')
-  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 /** Add one usage record onto a totals base. */
@@ -920,7 +920,7 @@ function addFixtureUsage(base: FixtureModelUsage | undefined, usage: FixtureMode
 function fixtureBucketKey(dayKey: string, granularity: 'day' | 'week' | 'month'): string {
   const fields = fixtureDayFields(dayKey)
   if (granularity === 'day') return dayKey
-  if (granularity === 'month') return fields.year + '-' + String(fields.month).padStart(2, '0') + '-01'
+  if (granularity === 'month') return `${fields.year}-${String(fields.month).padStart(2, '0')}-01`
   const date = new Date(fields.year, fields.month - 1, fields.day)
   date.setDate(date.getDate() - (date.getDay() + 6) % 7)
   return fixtureDayKey(date.getTime())
@@ -3064,6 +3064,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     mcp: {
       oauth: request => ok(request, { servers: [] }),
       reconnect: request => ok(request, {}),
+      logout: request => ok(request, {}),
       setToolEnabled: request => ok(request, {}),
     },
     llm: {
@@ -3353,6 +3354,7 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'llm.discoverModels': return this.api.llm.discoverModels(request, signal)
       case 'mcp.oauth': return this.api.mcp.oauth(request)
       case 'mcp.reconnect': return this.api.mcp.reconnect(request)
+      case 'mcp.logout': return this.api.mcp.logout(request)
       case 'mcp.setToolEnabled': return this.api.mcp.setToolEnabled(request)
       case 'cost.summary': return this.api.cost.summary(request, signal)
       case 'cost.pricing': return this.api.cost.pricing(request, signal)

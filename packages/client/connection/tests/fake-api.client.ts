@@ -249,6 +249,7 @@ export class FakeApiClient implements IApiClient {
   readonly mcp: IApiClient['mcp'] = {
     oauth: payload => this.record('mcp.oauth', payload, Promise.resolve(ok({ servers: [] }))),
     reconnect: payload => this.record('mcp.reconnect', payload, Promise.resolve(ok({}))),
+    logout: payload => this.record('mcp.logout', payload, Promise.resolve(ok({}))),
     setToolEnabled: payload => this.record('mcp.setToolEnabled', payload, Promise.resolve(ok({}))),
   }
 

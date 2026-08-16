@@ -120,14 +120,15 @@ const DEFAULT_MAX_MESSAGES = 50
 /**
  * Non-model settings namespaces intentionally served to the Web client. The
  * plugin-owned entries (`agent-loop`, `llm-retry`, `shell`, `web-search-deepseek`) are the
- * host-plane sections the plugin configuration page edits; a namespace absent
- * here answers `settings-not-exposed` even when its owner registered it, so
- * adding a section to that page is a decision made here rather than by the
- * registering plugin. The `mcp` namespace is the WebUI-owned server list and
- * is exposed only when the settings-backed MCP manager is composed.
+ * host-plane sections the plugin configuration page edits; the `skills` namespace is
+ * the explicit skill-management section. A namespace absent here answers
+ * `settings-not-exposed` even when its owner registered it, so adding a section
+ * to that page is a decision made here rather than by the registering plugin.
+ * The `mcp` namespace is the WebUI-owned server list and is exposed only when
+ * the settings-backed MCP manager is composed.
  */
 const WEB_SETTINGS_NAMESPACES = [
-  'agent-loop', 'llm-retry', 'shell', 'locale', 'permission', 'ui-conversation', 'ui-theme', 'web-search-deepseek', 'mcp',
+  'agent-loop', 'llm-retry', 'shell', 'locale', 'permission', 'ui-conversation', 'ui-theme', 'web-search-deepseek', 'mcp', 'skills',
 ] as const
 
 /** Provider work budget: at most 100 calls and 2,000 inspected hits. */
@@ -1949,9 +1950,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return { code: 'cost-unavailable', message: 'cost service is absent: this deployment does not mount @deepseek-ai/dsh-cost in its composition', details: {} }
   }
 
-  /** Missing-service report for an optional MCP OAuth management deployment. */
+  /** Missing-service report for an optional MCP management deployment. */
   function mcpOAuthAbsent(): RpcError {
-    return { code: 'internal', message: 'MCP OAuth management is unavailable: this deployment has no OAuth-enabled MCP HTTP client', details: {} }
+    return { code: 'internal', message: 'MCP management is unavailable: this deployment has no MCP client', details: {} }
   }
 
   /** Map one redacted settings descriptor to its wire view. */
@@ -3433,13 +3434,18 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         const registry = ctx.get('mcpOAuth')
         if (registry === undefined) return Promise.resolve(ok(request, { servers: [] }))
         return Promise.resolve(ok(request, {
-          servers: registry.list().map(entry => ({
-            serverName: entry.serverName,
-            authorized: entry.status.authorized,
-            ...entry.status.authorizationUrl === undefined ? {} : { authorizationUrl: entry.status.authorizationUrl },
-            ...entry.status.error === undefined ? {} : { error: entry.status.error },
-            tools: entry.tools.map(tool => ({ ...tool })),
-          })),
+          servers: registry.list().map((entry) => {
+            const status = entry.status
+            return {
+              serverName: entry.serverName,
+              oauth: status !== undefined,
+              connected: entry.connected,
+              authorized: status?.authorized ?? false,
+              ...status?.authorizationUrl === undefined ? {} : { authorizationUrl: status.authorizationUrl },
+              ...status?.error === undefined ? {} : { error: status.error },
+              tools: entry.tools.map(tool => ({ ...tool })),
+            }
+          }),
         }))
       },
       async reconnect(request) {
@@ -3451,6 +3457,20 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           return err(request, {
             code: 'internal',
             message: 'MCP server reconnection failed',
+            details: { serverName: request.payload.serverName },
+          })
+        }
+        return ok(request, {})
+      },
+      async logout(request) {
+        const registry = ctx.get('mcpOAuth')
+        if (registry === undefined) return err(request, mcpOAuthAbsent())
+        try {
+          await registry.logout(request.payload.serverName)
+        } catch {
+          return err(request, {
+            code: 'internal',
+            message: 'MCP OAuth logout failed',
             details: { serverName: request.payload.serverName },
           })
         }

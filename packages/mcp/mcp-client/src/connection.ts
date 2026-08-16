@@ -150,7 +150,7 @@ export function startConnection(
         ? undefined
         : createMcpOAuthStateStore(credentials, config.serverName, config.url, oauthConfig.clientId)
     })()
-  let unregisterOAuth: (() => void) | undefined
+  const registry = ensureMcpOAuthRegistry(ctx)
   let disposed = false
   /** Current generation: the connecting or connected client; undefined during backoff waits and after final failure. */
   let client: Client | undefined
@@ -329,6 +329,7 @@ export function startConnection(
       requestManualReconnect()
       return Promise.resolve()
     },
+    connected: () => client !== undefined && connectedAt !== undefined,
     listTools: () => knownTools.map(tool => ({
       ...tool,
       enabled: disposers.has(tool.name),
@@ -336,9 +337,10 @@ export function startConnection(
     setToolEnabled,
   }
   function registerOAuth(): void {
-    if (oauth === undefined || unregisterOAuth !== undefined) return
-    unregisterOAuth = ensureMcpOAuthRegistry(ctx).register(config.serverName, oauth, serverControl)
+    if (oauth === undefined) return
+    registry.attachOAuth(config.serverName, oauth)
   }
+  const unregisterManagement = registry.register(config.serverName, undefined, serverControl)
   const oauth = oauthConfig === undefined
     ? undefined
     : new McpOAuthProvider(
@@ -457,7 +459,7 @@ export function startConnection(
     ready,
     ...oauth === undefined ? {} : { oauth },
     async dispose(): Promise<void> {
-      unregisterOAuth?.()
+      unregisterManagement?.()
       disposed = true
       if (reconnectTimer !== undefined) {
         clearTimeout(reconnectTimer)

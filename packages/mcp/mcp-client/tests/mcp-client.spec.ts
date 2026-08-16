@@ -735,6 +735,7 @@ describe('createTransport', () => {
     const onDiscovery = vi.fn(() => {
       registry.register('remote', provider, {
         reconnect: async () => {},
+        connected: () => false,
         listTools: () => [],
         setToolEnabled: async () => {},
       })
@@ -753,6 +754,29 @@ describe('createTransport', () => {
     expect(onDiscovery).toHaveBeenCalledOnce()
     expect(provider.discoveryState()).toEqual(state)
     expect(registry.list()).toHaveLength(1)
+  })
+
+  it('lists and controls a standard MCP server without OAuth state', async () => {
+    const ctx = new Context()
+    const registry = ensureMcpOAuthRegistry(ctx)
+    const reconnect = vi.fn(async () => {})
+    const setToolEnabled = vi.fn(async () => {})
+    registry.register('stdio', undefined, {
+      reconnect,
+      connected: () => true,
+      listTools: () => [{ name: 'mcp__stdio__search', description: 'Search', enabled: true }],
+      setToolEnabled,
+    })
+
+    expect(registry.list()).toEqual([{
+      serverName: 'stdio',
+      connected: true,
+      tools: [{ name: 'mcp__stdio__search', description: 'Search', enabled: true }],
+    }])
+    await registry.reconnect('stdio')
+    await registry.setToolEnabled('stdio', 'mcp__stdio__search', false)
+    expect(reconnect).toHaveBeenCalledOnce()
+    expect(setToolEnabled).toHaveBeenCalledWith('mcp__stdio__search', false)
   })
 
   it('requires the credential service for a confidential-client secret reference', async () => {
@@ -845,12 +869,14 @@ describe('createTransport', () => {
     })
     const unregister = registry.register('remote', provider, {
       reconnect: async () => {},
+      connected: () => false,
       listTools: () => [],
       setToolEnabled: async () => {},
     })
     expect(registry.list()).toEqual([{
       serverName: 'remote',
       status: { configured: true, authorized: false, authorizationUrl: `https://auth.example/authorize?state=${state}` },
+      connected: false,
       tools: [],
     }])
     await registry.completePending(undefined, 'one-time-code', state)
@@ -860,7 +886,7 @@ describe('createTransport', () => {
     expect(registry.list()).toEqual([])
   })
 
-  it('delegates manual reconnect and tool selection without exposing OAuth secrets', async () => {
+  it('delegates reconnect, logout, and tool selection without exposing OAuth secrets', async () => {
     const ctx = new Context()
     const registry = ensureMcpOAuthRegistry(ctx)
     const reconnect = vi.fn(async () => {})
@@ -868,14 +894,16 @@ describe('createTransport', () => {
     const provider = new McpOAuthProvider({ redirectUrl: 'http://127.0.0.1/callback' }, () => {})
     registry.register('remote', provider, {
       reconnect,
+      connected: () => false,
       listTools: () => [{ name: 'mcp__remote__search', description: 'Search', enabled: true }],
       setToolEnabled,
     })
 
     await registry.reconnect('remote')
+    await registry.logout('remote')
     await registry.setToolEnabled('remote', 'mcp__remote__search', false)
 
-    expect(reconnect).toHaveBeenCalledOnce()
+    expect(reconnect).toHaveBeenCalledTimes(2)
     expect(setToolEnabled).toHaveBeenCalledWith('mcp__remote__search', false)
     expect(registry.list()[0]?.tools).toEqual([{ name: 'mcp__remote__search', description: 'Search', enabled: true }])
     expect(JSON.stringify(registry.list())).not.toContain('callback')
@@ -937,7 +965,11 @@ describe('createTransport', () => {
       token_endpoint_auth_method: 'client_secret_post',
     })
     expect(restarted.getStatus()).toEqual({ configured: true, authorized: true })
-    expect(setCredential).toHaveBeenCalledTimes(2)
+    await restarted.logout()
+    await expect(restarted.tokens()).resolves.toBeUndefined()
+    expect(restarted.getStatus()).toEqual({ configured: true, authorized: false })
+    expect(JSON.parse(values.values().next().value as string)).not.toHaveProperty('tokens')
+    expect(setCredential).toHaveBeenCalledTimes(3)
   })
 
   it('rejects an authorization code paired with a different OAuth state', async () => {
@@ -977,6 +1009,7 @@ describe('createTransport', () => {
     })
     registry.register('remote', provider, {
       reconnect: async () => {},
+      connected: () => false,
       listTools: () => [],
       setToolEnabled: async () => {},
     })

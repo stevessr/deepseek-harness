@@ -10,42 +10,52 @@
     - button "插件":
       - img
       - text: 插件
+    - button "费用":
+      - img
+      - text: 费用
     - button "Agent 预设":
       - img
       - text: Agent 预设
     - button "MCP":
       - img
       - text: MCP
+    - button "Skills 管理":
+      - img
+      - text: Skills 管理
   - button "打开配置文件"
   - button "关闭":
     - img
     - text: 关闭
-  - heading "自定义 MCP 服务" [level=2]
-  - paragraph: 添加 stdio 或 Streamable HTTP MCP 服务。密钥保存在凭据存储中，不会写入此页面。
-  - list:
-    - listitem:
-      - strong: demo
-      - button "删除"
-      - text: 服务名称
-      - textbox "服务名称":
-        - /placeholder: ""
-        - text: demo
-      - text: 传输方式
-      - combobox "传输方式":
-        - option "Stdio"
-        - option "Streamable HTTP" [selected]
-      - text: MCP 地址
-      - textbox "MCP 地址":
-        - /placeholder: ""
-        - text: https://mcp.example.test
-      - text: HTTP 请求头
-      - button "HTTP 请求头": 添加键值对
-      - text: 工具调用超时（毫秒）
-      - spinbutton "工具调用超时（毫秒）": "60000"
-      - checkbox "首次连接失败时阻止启动"
-      - text: 首次连接失败时阻止启动
-      - group: 重连策略
-  - button "添加 stdio 服务"
-  - button "添加 HTTP 服务"
-  - button "放弃修改"
-  - button "保存"
+  - heading "MCP" [level=2]
+  - paragraph: 配置 MCP 服务、管理连接和工具；启用 OAuth 的服务还会提供授权控件。
+  - tablist "MCP 分区":
+    - tab "配置" [selected]
+    - tab "管理"
+  - tabpanel "配置":
+    - list:
+      - listitem:
+        - strong: demo
+        - button "删除"
+        - text: 服务名称
+        - textbox "服务名称":
+          - /placeholder: ""
+          - text: demo
+        - text: 传输方式
+        - combobox "传输方式":
+          - option "Stdio"
+          - option "Streamable HTTP" [selected]
+        - text: MCP 地址
+        - textbox "MCP 地址":
+          - /placeholder: ""
+          - text: https://mcp.example.test
+        - text: HTTP 请求头
+        - button "HTTP 请求头": 添加键值对
+        - text: 工具调用超时（毫秒）
+        - spinbutton "工具调用超时（毫秒）": "60000"
+        - checkbox "首次连接失败时阻止启动"
+        - text: 首次连接失败时阻止启动
+        - group: 重连策略
+    - button "添加 stdio 服务"
+    - button "添加 HTTP 服务"
+    - button "放弃修改"
+    - button "保存"

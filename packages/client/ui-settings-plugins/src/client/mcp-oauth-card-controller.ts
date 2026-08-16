@@ -1,4 +1,4 @@
-/** Client controller for the process-local MCP OAuth management card. */
+/** Client controller for the MCP management panel. */
 
 import type { IApiClient } from '@deepseek-ai/dsh-client-connection/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
@@ -13,10 +13,14 @@ export interface McpOAuthToolState {
   enabled: boolean
 }
 
-/** One OAuth-enabled MCP server's sanitized status. */
+/** One live MCP server's sanitized status. */
 export interface McpOAuthServerState {
   /** Stable server namespace. */
   serverName: string
+  /** Whether this server uses OAuth 2.0 authorization. */
+  oauth: boolean
+  /** Whether the latest connection generation completed synchronization. */
+  connected: boolean
   /** Whether the host holds an access or refresh token in memory. */
   authorized: boolean
   /** Authorization URL returned by the host, when pending. */
@@ -33,10 +37,12 @@ export interface McpOAuthCardState {
   loading: boolean
   /** Whether the latest status request failed. */
   unavailable: boolean
-  /** Sanitized OAuth server statuses. */
+  /** Sanitized MCP server statuses. */
   servers: readonly McpOAuthServerState[]
   /** Server whose connection generation is being restarted. */
   reconnectingServer?: string
+  /** Server whose OAuth login or logout is being processed. */
+  authenticatingServer?: string
   /** Tool whose model-use selection is being updated. */
   updatingTool?: { serverName: string; toolName: string }
 }
@@ -46,10 +52,14 @@ export interface McpOAuthCardFace {
   hooks: {
     mcpOAuthCard: SnapshotStore<McpOAuthCardState>
   }
-  /** Re-read all OAuth statuses from the host. */
+  /** Re-read all MCP statuses from the host. */
   refresh: () => void
   /** Request a fresh connection generation for one server. */
   reconnect: (serverName: string) => void
+  /** Start OAuth login for one server by requesting a fresh connection. */
+  login: (serverName: string) => void
+  /** Remove saved OAuth authorization for one server. */
+  logout: (serverName: string) => void
   /** Enable or disable one server-provided tool for model use. */
   setToolEnabled: (serverName: string, toolName: string, enabled: boolean) => void
 }
@@ -57,10 +67,10 @@ export interface McpOAuthCardFace {
 /** Callback raised once the Host reports a server with an authorization URL ready to open. */
 export type McpOAuthAuthorizationNotice = (serverName: string) => void
 
-/** Poll cadence for OAuth status transitions that happen outside the settings page. */
+/** Poll cadence for MCP status transitions that happen outside the settings page. */
 const STATUS_POLL_MS = 2500
 
-/** Maintains sanitized OAuth status and emits authorization notices. */
+/** Maintains sanitized MCP status and emits authorization notices. */
 export class McpOAuthCardController {
   private readonly store = createSnapshotStore<McpOAuthCardState>({
     loading: false,
@@ -90,6 +100,8 @@ export class McpOAuthCardController {
       hooks: { mcpOAuthCard: this.store },
       refresh: () => { void this.read() },
       reconnect: (serverName) => { void this.reconnect(serverName) },
+      login: (serverName) => { void this.login(serverName) },
+      logout: (serverName) => { void this.logout(serverName) },
       setToolEnabled: (serverName, toolName, enabled) => { void this.setToolEnabled(serverName, toolName, enabled) },
     }
   }
@@ -162,6 +174,30 @@ export class McpOAuthCardController {
     }
   }
 
+  private async login(serverName: string): Promise<void> {
+    await this.runAuthorizationAction(serverName, () => this.api.mcp.reconnect({ serverName }))
+  }
+
+  private async logout(serverName: string): Promise<void> {
+    await this.runAuthorizationAction(serverName, () => this.api.mcp.logout({ serverName }))
+  }
+
+  private async runAuthorizationAction(serverName: string, action: () => Promise<unknown>): Promise<void> {
+    this.store.set({ ...this.store.getSnapshot(), authenticatingServer: serverName })
+    try {
+      await action()
+    } catch {
+      // The following status read owns visible failure state; a slot action is fire-and-forget.
+    } finally {
+      const current = this.store.getSnapshot()
+      if (current.authenticatingServer === serverName) {
+        const { authenticatingServer: _authenticatingServer, ...withoutAction } = current
+        this.store.set(withoutAction)
+      }
+      await this.read()
+    }
+  }
+
   private async setToolEnabled(serverName: string, toolName: string, enabled: boolean): Promise<void> {
     const updatingTool = { serverName, toolName }
     this.store.set({ ...this.store.getSnapshot(), updatingTool })
@@ -185,7 +221,7 @@ export class McpOAuthCardController {
     for (const server of servers) {
       // The notice accompanies the frame-wide authorize button, so it fires
       // only once a URL the user can actually open exists.
-      if (server.authorized || server.authorizationUrl === undefined) continue
+      if (server.oauth === false || server.authorized || server.authorizationUrl === undefined) continue
       next.add(server.serverName)
       if (!this.announcedUnauthorizedServers.has(server.serverName)) {
         this.onAuthorizationRequired(server.serverName)

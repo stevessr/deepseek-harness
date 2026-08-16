@@ -34,7 +34,6 @@ import { RetryCard } from './RetryCard.tsx'
 import { RetryCardController, RETRY_NS } from './retry-card-controller.ts'
 import { WebSearchCard } from './WebSearchCard.tsx'
 import { AGENT_LOOP_NS, AgentLoopCardController } from './agent-loop-card-controller.ts'
-import { McpOAuthCard } from './McpOAuthCard.tsx'
 import { McpOAuthBanner } from './McpOAuthBanner.tsx'
 import { McpOAuthCardController } from './mcp-oauth-card-controller.ts'
 import { McpSettingsSection } from './McpSettingsSection.tsx'
@@ -89,7 +88,7 @@ export function apply(ctx: ClientContext): void {
       stopPolling()
       mcpOAuth.dispose()
     }
-  }, 'ui-settings-plugins: OAuth status polling')
+  }, 'ui-settings-plugins: MCP status polling')
   // The credential a card reports is not part of any settings section, so its
   // scope publishes nothing when one is written. This is the only signal that
   // a key written on another surface reached the Host.
@@ -153,7 +152,15 @@ export function apply(ctx: ClientContext): void {
     order: 20,
     label: () => t('mcpNav'),
     locale: NS,
-    inject: () => mcp.inject(),
+    inject: () => {
+      const settingsFace = mcp.inject()
+      const oauthFace = mcpOAuth.inject()
+      return {
+        ...settingsFace,
+        ...oauthFace,
+        hooks: { ...settingsFace.hooks, ...oauthFace.hooks },
+      }
+    },
   }, McpSettingsSection))
 
   // The existing configuration page is one ordinary tab. It keeps ownership
@@ -171,8 +178,8 @@ export function apply(ctx: ClientContext): void {
   }, ConfigurablePluginsTab))
 
   // Authorization is host-wide, so the action must be reachable from every
-  // page: the frame-wide banner offers the button while the settings card
-  // (below) owns reconnect and tool management. Both share one controller.
+  // page: the frame-wide banner offers the button while the MCP management tab
+  // owns login, logout, reconnect, and tool management. Both share one controller.
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay',
     id: 'mcp-oauth',
@@ -210,12 +217,5 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: () => webSearch.inject(),
     }, WebSearchCard)
-    yield ctx.slots.register({
-      name: 'settings.plugin.item',
-      id: 'mcp-oauth',
-      order: 25,
-      locale: NS,
-      inject: () => mcpOAuth.inject(),
-    }, McpOAuthCard)
   })
 }

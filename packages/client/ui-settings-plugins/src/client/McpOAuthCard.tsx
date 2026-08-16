@@ -1,4 +1,4 @@
-/** MCP OAuth authorization and runtime-management card for the Plugins settings section. */
+/** MCP management panel for server status, OAuth authorization, and model-facing tool selection. */
 
 import { useState } from 'react'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -9,15 +9,17 @@ import css from './McpOAuthCard.module.css'
 
 /** Props bound by the settings slot runtime. */
 export type McpOAuthCardProps =
-  PropsRuntime<'settings.plugin.item'>
+  PropsRuntime<'settings.section'>
   & PropsLocale<'settings.plugins'>
   & InjectFace<McpOAuthCardFace>
 
-/** One OAuth-detected server's authorization and tool controls. */
+/** One live MCP server's authorization and tool controls. */
 function McpOAuthServer({ server, props }: { server: McpOAuthServerState; props: McpOAuthCardProps }) {
   const { t } = props
   const [copied, setCopied] = useState(false)
+  const oauth = server.oauth
   const reconnecting = props.useMcpOAuthCard(state => state.reconnectingServer === server.serverName)
+  const authenticating = props.useMcpOAuthCard(state => state.authenticatingServer === server.serverName)
   const updatingTool = props.useMcpOAuthCard(state => state.updatingTool)
   const copyAuthorization = (): void => {
     if (server.authorizationUrl === undefined || copied) return
@@ -31,21 +33,42 @@ function McpOAuthServer({ server, props }: { server: McpOAuthServerState; props:
     <section className={css.server}>
       <div className={css.serverHeader}>
         <strong>{server.serverName}</strong>
-        <span className={server.authorized ? css.authorized : css.pending}>
-          {server.authorized ? t('mcpOAuthAuthorized') : t('mcpOAuthPending')}
+        <span className={oauth
+          ? server.authorized ? css.authorized : css.pending
+          : server.connected === true ? css.authorized : css.pending}>
+          {oauth
+            ? server.authorized ? t('mcpOAuthAuthorized') : t('mcpOAuthPending')
+            : server.connected === true ? t('mcpConnected') : t('mcpDisconnected')}
         </span>
       </div>
       {server.error ? <p className={css.error} role="status">{t('mcpOAuthFailed')}</p> : null}
       <div className={css.serverActions}>
-        <button
-          type="button"
-          className={css.action}
-          disabled={reconnecting}
-          onClick={() => { props.reconnect(server.serverName) }}
-        >
-          {t('mcpOAuthReconnect')}
-        </button>
-        {server.authorizationUrl === undefined ? null : (
+        {oauth ? (
+          <button
+            type="button"
+            className={css.action}
+            disabled={authenticating || reconnecting}
+            onClick={() => {
+              if (server.authorized) props.logout(server.serverName)
+              else props.login(server.serverName)
+            }}
+          >
+            {authenticating
+              ? t('mcpOAuthWorking')
+              : server.authorized ? t('mcpOAuthLogout') : t('mcpOAuthLogin')}
+          </button>
+        ) : null}
+        {!oauth || server.authorized ? (
+          <button
+            type="button"
+            className={css.action}
+            disabled={reconnecting || authenticating}
+            onClick={() => { props.reconnect(server.serverName) }}
+          >
+            {t('mcpOAuthReconnect')}
+          </button>
+        ) : null}
+        {!oauth || server.authorizationUrl === undefined ? null : (
           <>
             <button
               type="button"
@@ -90,19 +113,15 @@ function McpOAuthServer({ server, props }: { server: McpOAuthServerState; props:
 }
 
 /**
- * Render OAuth-detected MCP server status and process-local controls.
+ * Render MCP server status and management controls.
  * @param props - locale copy, status hook, and host actions.
- * @returns the card, or nothing when no OAuth-enabled MCP server exists.
+ * @returns the management panel.
  */
 export function McpOAuthCard(props: McpOAuthCardProps) {
   const { t } = props
   const state = props.useMcpOAuthCard(snapshot => snapshot)
-  // A background status failure must not occupy the plugin settings with an
-  // empty OAuth card. Once a server has been observed, retain its controls and
-  // show any subsequent status error beside them.
-  if (state.servers.length === 0) return null
   return (
-    <li className={css.card}>
+    <section className={css.card}>
       <div className={css.header}>
         <span className={css.name}>{t('mcpOAuthTitle')}</span>
         <button type="button" className={css.refresh} disabled={state.loading} onClick={props.refresh}>
@@ -111,8 +130,10 @@ export function McpOAuthCard(props: McpOAuthCardProps) {
       </div>
       <div className={css.body}>
         {state.unavailable ? <p className={css.message} role="status">{t('mcpOAuthUnavailable')}</p> : null}
-        {state.servers.map(server => <McpOAuthServer key={server.serverName} server={server} props={props} />)}
+        {state.servers.length === 0
+          ? <p className={css.message}>{t('mcpOAuthNoServers')}</p>
+          : state.servers.map(server => <McpOAuthServer key={server.serverName} server={server} props={props} />)}
       </div>
-    </li>
+    </section>
   )
 }

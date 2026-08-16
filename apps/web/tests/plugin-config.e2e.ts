@@ -75,6 +75,7 @@ describe('web e2e: plugin configuration section', () => {
   it('shows one card per exposed host-plane namespace', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-cards'))
     const dialog = await openPlugins()
+    expect(await dialog.getByText('MCP 管理', { exact: true }).count()).toBe(0)
 
     // Every card the shipped web composition exposes: the shell executor, the
     // agent loop, and the DeepSeek search provider.
@@ -200,7 +201,13 @@ describe('web e2e: plugin configuration section', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-mcp'))
     const dialog = await openPlugins()
     await dialog.getByRole('button', { name: 'MCP', exact: true }).click()
-    await dialog.getByRole('heading', { name: '自定义 MCP 服务', exact: true }).waitFor({ timeout: 10_000 })
+    await dialog.getByRole('heading', { name: 'MCP', exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => dialog.getByRole('tab', { name: '配置', exact: true }).getAttribute('aria-selected'), { timeout: 5_000 })
+      .toBe('true')
+    await dialog.getByRole('tab', { name: '管理', exact: true }).click()
+    await dialog.getByText('MCP 管理', { exact: true }).waitFor({ timeout: 10_000 })
+    expect(await dialog.getByText('当前没有可管理的 MCP 服务。', { exact: true }).count()).toBe(1)
+    await dialog.getByRole('tab', { name: '配置', exact: true }).click()
     expect(await dialog.getByText('尚未配置自定义 MCP 服务。', { exact: true }).count()).toBe(1)
 
     await dialog.getByRole('button', { name: '添加 HTTP 服务', exact: true }).click()
@@ -218,6 +225,13 @@ describe('web e2e: plugin configuration section', () => {
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(async () => (await settingsDocument()).includes('mcp:'), { timeout: 10_000 }).toBe(true)
     await expect.poll(() => dialog.getByRole('button', { name: '保存', exact: true }).isDisabled(), { timeout: 10_000 }).toBe(true)
+    // The live manager lists the configured server even when this intentionally
+    // unreachable non-OAuth endpoint is disconnected.
+    await dialog.getByRole('tab', { name: '管理', exact: true }).click()
+    await dialog.getByRole('button', { name: '刷新状态', exact: true }).click()
+    await dialog.getByText('demo', { exact: true }).waitFor({ timeout: 10_000 })
+    expect(await dialog.getByText('未连接', { exact: true }).count()).toBe(1)
+    expect(await dialog.getByRole('button', { name: 'OAuth 2.0 登录', exact: true }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

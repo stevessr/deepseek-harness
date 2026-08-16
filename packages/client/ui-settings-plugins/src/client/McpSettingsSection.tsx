@@ -1,16 +1,23 @@
-/** Settings page for user-managed stdio and Streamable HTTP MCP servers. */
+/** MCP settings page for user-managed servers and runtime management. */
 
-import { useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { PluginsSettingsLocaleKey } from './locales.ts'
 import type { McpServerDraft, McpServerPatch, McpSettingsFace } from './mcp-settings-controller.ts'
+import { McpOAuthCard } from './McpOAuthCard.tsx'
+import type { McpOAuthCardFace } from './mcp-oauth-card-controller.ts'
 import css from './McpSettingsSection.module.css'
 
 /** Props delivered by the settings slot runtime. */
+type McpSettingsSectionInjected =
+  Omit<McpSettingsFace, 'hooks'>
+  & Omit<McpOAuthCardFace, 'hooks'>
+  & { hooks: McpSettingsFace['hooks'] & McpOAuthCardFace['hooks'] }
+
 export type McpSettingsSectionProps =
   PropsRuntime<'settings.section'>
   & PropsLocale<'settings.plugins'>
-  & InjectFace<McpSettingsFace>
+  & InjectFace<McpSettingsSectionInjected>
 
 type Copy = (key: PluginsSettingsLocaleKey) => string
 
@@ -352,15 +359,12 @@ function ServerCard(props: {
   )
 }
 
-/** Render the custom MCP settings page. */
-export function McpSettingsSection(props: McpSettingsSectionProps): ReactNode {
+function McpConfigPanel(props: McpSettingsSectionProps): ReactNode {
   const state = props.useMcpSettings(snapshot => snapshot)
   if (!state.available) return <p className={css.message}>{props.t('mcpUnavailable')}</p>
   const disabled = !state.writable || state.saving
   return (
-    <div className={css.section}>
-      <h2 className={css.title}>{props.t('mcpTitle')}</h2>
-      <p className={css.intro}>{props.t('mcpIntro')}</p>
+    <>
       {state.invalid ? <p className={css.error} role="status">{props.t('mcpInvalid')}</p> : null}
       {state.failed ? <p className={css.error} role="status">{props.t('mcpSaveFailed')}</p> : null}
       {!state.writable ? <p className={css.message} role="status">{props.t('readOnly')}</p> : null}
@@ -368,7 +372,7 @@ export function McpSettingsSection(props: McpSettingsSectionProps): ReactNode {
         <ul className={css.cards}>
           {state.servers.map((server, index) => (
             <ServerCard
-              key={`${server.serverName}-${index}`}
+              key={`${server.serverName}-${String(index)}`}
               server={server}
               disabled={disabled}
               invalid={state.invalid}
@@ -393,6 +397,69 @@ export function McpSettingsSection(props: McpSettingsSectionProps): ReactNode {
         <button type="button" className={css.primaryButton} disabled={!state.dirty || state.invalid || state.saving || !state.writable} onClick={props.save}>
           {props.t(state.saving ? 'saving' : 'save')}
         </button>
+      </div>
+    </>
+  )
+}
+
+/** Render the MCP configuration and management subtabs. */
+export function McpSettingsSection(props: McpSettingsSectionProps): ReactNode {
+  const tabsId = useId()
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const [activeTab, setActiveTab] = useState<'config' | 'management'>('config')
+  const tabs = [
+    { id: 'config' as const, label: props.t('mcpConfigTab') },
+    { id: 'management' as const, label: props.t('mcpManagementTab') },
+  ]
+  return (
+    <div className={css.section}>
+      <h2 className={css.title}>{props.t('mcpTitle')}</h2>
+      <p className={css.intro}>{props.t('mcpIntro')}</p>
+      <div className={css.tabs} role="tablist" aria-label={props.t('mcpTabs')}>
+        {tabs.map((tab, index) => {
+          const selected = tab.id === activeTab
+          return (
+            <button
+              key={tab.id}
+              ref={(element) => { tabRefs.current[index] = element }}
+              id={`${tabsId}-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              className={css.tab}
+              aria-selected={selected}
+              aria-controls={`${tabsId}-panel-${tab.id}`}
+              data-active={selected ? 'true' : undefined}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => { setActiveTab(tab.id) }}
+              onKeyDown={(event) => {
+                let nextIndex: number
+                switch (event.key) {
+                  case 'ArrowRight': nextIndex = (index + 1) % tabs.length; break
+                  case 'ArrowLeft': nextIndex = (index - 1 + tabs.length) % tabs.length; break
+                  case 'Home': nextIndex = 0; break
+                  case 'End': nextIndex = tabs.length - 1; break
+                  default: return
+                }
+                event.preventDefault()
+                const nextTab = tabs[nextIndex]
+                const nextButton = tabRefs.current[nextIndex]
+                if (nextTab === undefined || nextButton === null || nextButton === undefined) return
+                setActiveTab(nextTab.id)
+                nextButton.focus()
+              }}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+      <div
+        id={`${tabsId}-panel-${activeTab}`}
+        className={css.panel}
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-tab-${activeTab}`}
+      >
+        {activeTab === 'config' ? <McpConfigPanel {...props} /> : <McpOAuthCard {...props} />}
       </div>
     </div>
   )

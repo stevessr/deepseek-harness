@@ -118,6 +118,7 @@ const PRIVILEGED_METHODS = new Set([
   'llm.discoverModels',
   'mcp.oauth',
   'mcp.reconnect',
+  'mcp.logout',
   'mcp.setToolEnabled',
 ])
 

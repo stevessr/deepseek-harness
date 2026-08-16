@@ -26,7 +26,7 @@ export type McpOAuthBannerProps =
 export function McpOAuthBanner(props: McpOAuthBannerProps) {
   const { t } = props
   const state = props.useMcpOAuthCard(snapshot => snapshot)
-  const pending = state.servers.flatMap(server => server.authorized || server.authorizationUrl === undefined
+  const pending = state.servers.flatMap(server => server.oauth === false || server.authorized || server.authorizationUrl === undefined
     ? []
     : [{ serverName: server.serverName, authorizationUrl: server.authorizationUrl }])
   if (pending.length === 0) return null

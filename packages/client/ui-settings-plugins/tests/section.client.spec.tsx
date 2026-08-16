@@ -256,6 +256,28 @@ describe('McpSettingsSection', () => {
     expect(add).toHaveBeenCalledWith('streamable-http')
   })
 
+  it('switches between configuration and management subtabs', () => {
+    const settingsStore = createSnapshotStore<McpSettingsState>({
+      available: true, writable: true, dirty: false, invalid: false, saving: false, failed: false, servers: [],
+    })
+    const oauthStore = createSnapshotStore<McpOAuthCardState>({ loading: false, unavailable: false, servers: [] })
+    const props = {
+      t,
+      useMcpSettings: bindSnapshotSelector(settingsStore),
+      useMcpOAuthCard: bindSnapshotSelector(oauthStore),
+      add: vi.fn(), edit: vi.fn(), remove: vi.fn(), save: vi.fn(), discard: vi.fn(),
+      refresh: vi.fn(), reconnect: vi.fn(), login: vi.fn(), logout: vi.fn(), setToolEnabled: vi.fn(),
+    } as unknown as McpSettingsSectionProps
+    render(<McpSettingsSection {...props} />)
+
+    expect(screen.getByText(en.mcpEmpty)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: en.mcpManagementTab }))
+    expect(screen.getByText(en.mcpOAuthTitle)).toBeTruthy()
+    expect(screen.getByText(en.mcpOAuthNoServers)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: en.mcpConfigTab }))
+    expect(screen.getByText(en.mcpEmpty)).toBeTruthy()
+  })
+
   it('does not expose OAuth client overrides on an HTTP server', () => {
     const store = createSnapshotStore<McpSettingsState>({
       available: true,
@@ -442,31 +464,41 @@ describe('BashCard', () => {
 })
 
 describe('McpOAuthCard', () => {
-  it('does not render an empty loading card before background discovery finds a server', () => {
-    const store = createSnapshotStore<McpOAuthCardState>({ loading: true, unavailable: false, servers: [] })
+  it('shows a refreshable management panel before background discovery finds a server', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({ loading: false, unavailable: false, servers: [] })
+    const refresh = vi.fn()
     const props = {
       t,
       useMcpOAuthCard: bindSnapshotSelector(store),
-      refresh: vi.fn(),
+      refresh,
       reconnect: vi.fn(),
+      login: vi.fn(),
+      logout: vi.fn(),
       setToolEnabled: vi.fn(),
     } as unknown as McpOAuthCardProps
     render(<McpOAuthCard {...props} />)
-    expect(screen.queryByText(en.mcpOAuthTitle)).toBeNull()
+    expect(screen.getByText(en.mcpOAuthTitle)).toBeTruthy()
+    expect(screen.getByText(en.mcpOAuthNoServers)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthRefresh }))
+    expect(refresh).toHaveBeenCalledOnce()
   })
 
-  it('opens or copies authorization, reconnects, and manages synchronized tools', () => {
+  it('logs in or out, opens authorization, reconnects, and manages synchronized tools', () => {
     const store = createSnapshotStore<McpOAuthCardState>({
       loading: false,
       unavailable: false,
       servers: [{
         serverName: 'remote',
+        oauth: true,
+        connected: false,
         authorized: false,
         authorizationUrl: 'https://auth.example/start?state=callback-state',
         tools: [{ name: 'mcp__remote__search', description: 'Search the remote service', enabled: true }],
       }],
     })
     const reconnect = vi.fn()
+    const login = vi.fn()
+    const logout = vi.fn()
     const setToolEnabled = vi.fn()
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     const props = {
@@ -474,6 +506,8 @@ describe('McpOAuthCard', () => {
       useMcpOAuthCard: bindSnapshotSelector(store),
       refresh: vi.fn(),
       reconnect,
+      login,
+      logout,
       setToolEnabled,
     } as unknown as McpOAuthCardProps
     render(<McpOAuthCard {...props} />)
@@ -481,18 +515,69 @@ describe('McpOAuthCard', () => {
     expect(open).toHaveBeenCalledWith('https://auth.example/start?state=callback-state', '_blank', 'noopener,noreferrer')
     expect(screen.getByRole('button', { name: en.mcpOAuthCopyAuthorization })).toBeTruthy()
     expect(screen.queryByLabelText(/authorization code/i)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthReconnect }))
-    expect(reconnect).toHaveBeenCalledWith('remote')
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthLogin }))
+    expect(login).toHaveBeenCalledWith('remote')
     fireEvent.click(screen.getByText(en.mcpOAuthTools))
     fireEvent.click(screen.getByLabelText(`${en.mcpOAuthToolEnabled} mcp__remote__search`))
     expect(setToolEnabled).toHaveBeenCalledWith('remote', 'mcp__remote__search', false)
+    act(() => {
+      store.set({
+        loading: false,
+        unavailable: false,
+        servers: [{
+          serverName: 'remote',
+          oauth: true,
+          connected: true,
+          authorized: true,
+          tools: [{ name: 'mcp__remote__search', description: 'Search the remote service', enabled: true }],
+        }],
+      })
+    })
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthLogout }))
+    expect(logout).toHaveBeenCalledWith('remote')
     open.mockRestore()
+  })
+
+  it('shows connected standard MCP status with reconnect and tool controls only', () => {
+    const store = createSnapshotStore<McpOAuthCardState>({
+      loading: false,
+      unavailable: false,
+      servers: [{
+        serverName: 'stdio',
+        oauth: false,
+        connected: true,
+        authorized: false,
+        authorizationUrl: 'https://auth.example/should-not-show',
+        tools: [{ name: 'mcp__stdio__search', description: 'Search', enabled: true }],
+      }],
+    })
+    const reconnect = vi.fn()
+    const props = {
+      t,
+      useMcpOAuthCard: bindSnapshotSelector(store),
+      refresh: vi.fn(),
+      reconnect,
+      login: vi.fn(),
+      logout: vi.fn(),
+      setToolEnabled: vi.fn(),
+    } as unknown as McpOAuthCardProps
+    render(<McpOAuthCard {...props} />)
+
+    expect(screen.getByText(en.mcpConnected)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.mcpOAuthLogin })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.mcpOAuthLogout })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.mcpOAuthOpenAuthorization })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.mcpOAuthCopyAuthorization })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.mcpOAuthReconnect }))
+    expect(reconnect).toHaveBeenCalledWith('stdio')
   })
 })
 
 describe('McpOAuthBanner', () => {
   const pending = (serverName: string): McpOAuthCardState['servers'][number] => ({
     serverName,
+    oauth: true,
+    connected: false,
     authorized: false,
     authorizationUrl: `https://auth.example/start?server=${serverName}`,
     tools: [],
@@ -503,8 +588,9 @@ describe('McpOAuthBanner', () => {
       loading: false,
       unavailable: false,
       servers: [
-        { serverName: 'authorized', authorized: true, tools: [] },
-        { serverName: 'waiting', authorized: false, tools: [] },
+        { serverName: 'authorized', oauth: true, connected: true, authorized: true, tools: [] },
+        { serverName: 'waiting', oauth: true, connected: false, authorized: false, tools: [] },
+        { serverName: 'non-oauth', oauth: false, connected: false, authorized: false, authorizationUrl: 'https://auth.example/non-oauth', tools: [] },
       ],
     })
     const props = {
@@ -513,6 +599,7 @@ describe('McpOAuthBanner', () => {
     } as unknown as McpOAuthBannerProps
     render(<McpOAuthBanner {...props} />)
     expect(screen.queryByText(en.mcpOAuthBannerText.replace('{serverName}', 'waiting'))).toBeNull()
+    expect(screen.queryByText(en.mcpOAuthBannerText.replace('{serverName}', 'non-oauth'))).toBeNull()
   })
 
   it('offers one authorize button per pending server and opens the authorization URL', () => {

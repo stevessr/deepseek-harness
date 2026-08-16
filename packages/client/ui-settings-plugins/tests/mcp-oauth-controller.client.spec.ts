@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { McpOAuthCardController } from '../src/client/mcp-oauth-card-controller.ts'
 
 function server(overrides: Record<string, unknown> = {}) {
-  return { serverName: 'remote', authorized: false, tools: [], ...overrides }
+  return { serverName: 'remote', oauth: true, connected: false, authorized: false, tools: [], ...overrides }
 }
 
 function ok(servers: readonly object[]) {
@@ -45,9 +45,9 @@ describe('MCP OAuth card controller', () => {
         .mockImplementationOnce(() => ok([server({ authorizationUrl: 'https://auth.example/two' })]))
         .mockImplementationOnce(() => ok([
           server({ authorizationUrl: 'https://auth.example/two' }),
-          { serverName: 'second', authorized: false, authorizationUrl: 'https://auth.example/second', tools: [] },
-          { serverName: 'waiting', authorized: false, tools: [] },
-          { serverName: 'authorized', authorized: true, tools: [] },
+          { serverName: 'second', oauth: true, connected: false, authorized: false, authorizationUrl: 'https://auth.example/second', tools: [] },
+          { serverName: 'waiting', oauth: true, connected: false, authorized: false, tools: [] },
+          { serverName: 'authorized', oauth: true, connected: true, authorized: true, tools: [] },
         ]))
       const notice = vi.fn()
       const controller = new McpOAuthCardController({ mcp: { oauth } } as never, notice)
@@ -90,7 +90,7 @@ describe('MCP OAuth card controller', () => {
     const first = deferred<ReturnType<typeof ok> extends Promise<infer Value> ? Value : never>()
     const oauth = vi.fn()
       .mockImplementationOnce(() => first.promise)
-      .mockImplementationOnce(() => ok([{ serverName: 'new', authorized: false, tools: [] }]))
+      .mockImplementationOnce(() => ok([{ serverName: 'new', oauth: true, connected: false, authorized: false, tools: [] }]))
     const controller = new McpOAuthCardController({ mcp: { oauth } } as never)
     const face = controller.inject()
     face.refresh()
@@ -127,6 +127,23 @@ describe('MCP OAuth card controller', () => {
     controller.dispose()
   })
 
+  it('starts OAuth login with reconnect and removes authorization on logout', async () => {
+    const oauth = vi.fn(() => ok([server()]))
+    const reconnect = vi.fn(() => Promise.resolve({ result: { ok: true, value: {} } }))
+    const logout = vi.fn(() => Promise.resolve({ result: { ok: true, value: {} } }))
+    const controller = new McpOAuthCardController({ mcp: { oauth, reconnect, logout } } as never)
+    const face = controller.inject()
+
+    face.login('remote')
+    await vi.waitFor(() => { expect(reconnect).toHaveBeenCalledWith({ serverName: 'remote' }) })
+    await vi.waitFor(() => { expect(face.hooks.mcpOAuthCard.getSnapshot().authenticatingServer).toBeUndefined() })
+
+    face.logout('remote')
+    await vi.waitFor(() => { expect(logout).toHaveBeenCalledWith({ serverName: 'remote' }) })
+    await vi.waitFor(() => { expect(face.hooks.mcpOAuthCard.getSnapshot().authenticatingServer).toBeUndefined() })
+    controller.dispose()
+  })
+
   it('does not reschedule a poll after stopping an in-flight request', async () => {
     vi.useFakeTimers()
     try {
@@ -137,7 +154,7 @@ describe('MCP OAuth card controller', () => {
       await vi.advanceTimersByTimeAsync(0)
       stop()
       pending.resolve({ result: { ok: true, value: { servers: [] } } })
-      await vi.runAllTicks()
+      vi.runAllTicks()
       expect(vi.getTimerCount()).toBe(0)
       controller.dispose()
     } finally {

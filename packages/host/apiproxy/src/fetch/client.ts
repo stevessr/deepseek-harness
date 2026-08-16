@@ -62,7 +62,7 @@ import {
 } from '../api/credentials.schema.ts'
 import { llmDiscoverModelsValueSchema, llmModelsValueSchema, llmProvidersValueSchema } from '../api/llm.schema.ts'
 import {
-  mcpOauthValueSchema, mcpReconnectValueSchema, mcpSetToolEnabledValueSchema,
+  mcpLogoutValueSchema, mcpOauthValueSchema, mcpReconnectValueSchema, mcpSetToolEnabledValueSchema,
 } from '../api/mcp.schema.ts'
 import {
   costPricingValueSchema, costRefreshValueSchema, costSummaryValueSchema,
@@ -165,6 +165,7 @@ export interface IApiClient {
   mcp: {
     oauth(payload: RequestPayload<'mcp.oauth'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.oauth'>>>
     reconnect(payload: RequestPayload<'mcp.reconnect'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.reconnect'>>>
+    logout(payload: RequestPayload<'mcp.logout'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.logout'>>>
     setToolEnabled(payload: RequestPayload<'mcp.setToolEnabled'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'mcp.setToolEnabled'>>>
   }
   llm: {
@@ -240,6 +241,7 @@ const UNARY_VALUE_SCHEMAS: { [K in keyof RpcMethodMap]: z.ZodType<Wire<ResponseV
   'llm.discoverModels': llmDiscoverModelsValueSchema,
   'mcp.oauth': mcpOauthValueSchema,
   'mcp.reconnect': mcpReconnectValueSchema,
+  'mcp.logout': mcpLogoutValueSchema,
   'mcp.setToolEnabled': mcpSetToolEnabledValueSchema,
   'cost.summary': costSummaryValueSchema,
   'cost.pricing': costPricingValueSchema,
@@ -518,6 +520,7 @@ export abstract class AbstractApiClient implements IApiClient {
   readonly mcp: IApiClient['mcp'] = {
     oauth: (payload, signal) => this.callUnary('mcp.oauth', payload, signal),
     reconnect: (payload, signal) => this.callUnary('mcp.reconnect', payload, signal),
+    logout: (payload, signal) => this.callUnary('mcp.logout', payload, signal),
     setToolEnabled: (payload, signal) => this.callUnary('mcp.setToolEnabled', payload, signal),
   }
 

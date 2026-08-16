@@ -187,8 +187,8 @@ async function harness(options?: {
   await ctx.plugin(LlmRuntime)
   if (options?.settings !== false) await ctx.plugin(MemorySettings, options?.settings)
   if (options?.credentials !== false) await ctx.plugin(MemoryCredentials, options?.credentials)
-  // Model-provider namespaces plus the explicit Web preference and product
-  // onboarding allowlists are the proxy's complete settings surface.
+  // Model-provider namespaces plus the explicit Web preference, skills, and
+  // product onboarding allowlists are the proxy's complete settings surface.
   if (options?.configurableProviders !== false) {
     ctx.llm.registerConfigurableProviders([
       { provider: 'deepseek-official', displayName: 'DeepSeek', settingsNs: 'llm-deepseek', settingsPath: [] },
@@ -329,8 +329,8 @@ describe('settings domain', () => {
     // The settings seam is general: any plugin may register a namespace for
     // its own configuration. The Web configuration plane remains opt-in, so a
     // future internal plugin cannot become remotely configurable just by
-    // registering; locale, permission, conversation, theme, MCP, and the
-    // product onboarding namespace are intentionally admitted by this surface.
+    // registering; locale, permission, conversation, theme, MCP, skills, and
+    // the product onboarding namespace are intentionally admitted by this surface.
     const ctx = await harness()
     ctx.settings.register(NS, AdapterConfig)
     ctx.settings.register(settingsNamespace('some-other-plugin'), z.object({ secretPath: z.string() }))
@@ -363,12 +363,15 @@ describe('settings domain', () => {
     ctx.settings.register(settingsNamespace('mcp'), z.object({
       servers: z.array(z.object({ serverName: z.string() })).default([]),
     }))
+    ctx.settings.register(settingsNamespace('skills'), z.object({
+      entries: z.dict(z.string()).default({}),
+    }))
     const api = createApiProxy(ctx, DEFAULTS)
 
     const value = expectOk(await api.settings.describe(request({})))
     expect(value.namespaces.map(view => view.ns)).toEqual([
       'llm-deepseek', 'permission', 'ui-theme', 'locale', 'ui-conversation',
-      'shell', 'agent-loop', 'llm-retry', 'web-search-deepseek', 'mcp',
+      'shell', 'agent-loop', 'llm-retry', 'web-search-deepseek', 'mcp', 'skills',
     ])
     const permission = expectOk(await api.settings.mutate(request({
       ns: 'permission',
@@ -410,6 +413,11 @@ describe('settings domain', () => {
       ops: [{ op: 'set', path: ['baseURL'], value: 'https://search.test/v1' }],
     })))
     expect(webSearch.value).toEqual({ baseURL: 'https://search.test/v1' })
+    const skills = expectOk(await api.settings.mutate(request({
+      ns: 'skills',
+      ops: [{ op: 'set', path: ['entries'], value: { '/tmp/skill': 'hidden' } }],
+    })))
+    expect(skills.value).toEqual({ entries: { '/tmp/skill': 'hidden' } })
 
     for (const response of [
       await api.settings.update(request({ ns: 'some-other-plugin', patch: { secretPath: '/etc/shadow' } })),
@@ -634,18 +642,21 @@ describe('credentials domain', () => {
 })
 
 describe('MCP domain', () => {
-  it('exposes sanitized MCP OAuth status with reconnect and tool controls', async () => {
+  it('exposes sanitized MCP status with reconnect and tool controls', async () => {
     const ctx = await harness()
     const seen: string[] = []
     const registry: McpOAuthRegistry = {
       list: () => [{
         serverName: 'remote',
         status: { configured: true, authorized: false, authorizationUrl: 'https://auth.example/start' },
+        connected: false,
         tools: [{ name: 'mcp__remote__search', description: 'Search', enabled: true }],
       }],
       completePending: async () => {},
       reconnect: async (serverName) => { seen.push(`reconnect:${serverName}`) },
+      logout: async (serverName) => { seen.push(`logout:${serverName}`) },
       setToolEnabled: async (serverName, toolName, enabled) => { seen.push(`${serverName}:${toolName}:${String(enabled)}`) },
+      attachOAuth: () => {},
       register: () => () => {},
     }
     ctx.reflect.provide('mcpOAuth', registry)
@@ -653,15 +664,43 @@ describe('MCP domain', () => {
     const status = expectOk(await api.mcp.oauth(request({})))
     expect(status).toEqual({
       servers: [{
-        serverName: 'remote', authorized: false, authorizationUrl: 'https://auth.example/start',
+        serverName: 'remote', oauth: true, connected: false, authorized: false, authorizationUrl: 'https://auth.example/start',
         tools: [{ name: 'mcp__remote__search', description: 'Search', enabled: true }],
       }],
     })
     expectOk(await api.mcp.reconnect(request({ serverName: 'remote' })))
+    expectOk(await api.mcp.logout(request({ serverName: 'remote' })))
     expectOk(await api.mcp.setToolEnabled(request({
       serverName: 'remote', toolName: 'mcp__remote__search', enabled: false,
     })))
-    expect(seen).toEqual(['reconnect:remote', 'remote:mcp__remote__search:false'])
+    expect(seen).toEqual(['reconnect:remote', 'logout:remote', 'remote:mcp__remote__search:false'])
+  })
+
+  it('exposes a standard MCP server without OAuth controls', async () => {
+    const ctx = await harness()
+    const registry: McpOAuthRegistry = {
+      list: () => [{
+        serverName: 'stdio',
+        connected: true,
+        tools: [{ name: 'mcp__stdio__search', description: 'Search', enabled: true }],
+      }],
+      completePending: async () => {},
+      reconnect: async () => {},
+      logout: async () => {},
+      setToolEnabled: async () => {},
+      attachOAuth: () => {},
+      register: () => () => {},
+    }
+    ctx.reflect.provide('mcpOAuth', registry)
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const status = expectOk(await api.mcp.oauth(request({})))
+    expect(status).toEqual({
+      servers: [{
+        serverName: 'stdio', oauth: false, connected: true, authorized: false,
+        tools: [{ name: 'mcp__stdio__search', description: 'Search', enabled: true }],
+      }],
+    })
   })
 })
 describe('llm domain', () => {

@@ -65,7 +65,7 @@ import {
 } from '../api/credentials.schema.ts'
 import { llmDiscoverModelsRequestSchema, llmModelsRequestSchema, llmProvidersRequestSchema } from '../api/llm.schema.ts'
 import {
-  mcpOauthRequestSchema, mcpReconnectRequestSchema, mcpSetToolEnabledRequestSchema,
+  mcpLogoutRequestSchema, mcpOauthRequestSchema, mcpReconnectRequestSchema, mcpSetToolEnabledRequestSchema,
 } from '../api/mcp.schema.ts'
 import {
   costPricingRequestSchema, costRefreshRequestSchema, costSummaryRequestSchema,
@@ -148,6 +148,7 @@ const UNARY_ROUTES: UnaryRoutes = {
   'llm.discoverModels': { schema: llmDiscoverModelsRequestSchema, invoke: (api, r, signal) => api.llm.discoverModels(r, signal) },
   'mcp.oauth': { schema: mcpOauthRequestSchema, invoke: (api, r) => api.mcp.oauth(r) },
   'mcp.reconnect': { schema: mcpReconnectRequestSchema, invoke: (api, r) => api.mcp.reconnect(r) },
+  'mcp.logout': { schema: mcpLogoutRequestSchema, invoke: (api, r) => api.mcp.logout(r) },
   'mcp.setToolEnabled': { schema: mcpSetToolEnabledRequestSchema, invoke: (api, r) => api.mcp.setToolEnabled(r) },
   'cost.summary': { schema: costSummaryRequestSchema, invoke: (api, r, signal) => api.cost.summary(r, signal) },
   'cost.pricing': { schema: costPricingRequestSchema, invoke: (api, r, signal) => api.cost.pricing(r, signal) },

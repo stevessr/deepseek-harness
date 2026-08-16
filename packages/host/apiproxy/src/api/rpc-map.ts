@@ -78,6 +78,7 @@ export interface RpcMethodMap {
   'llm.discoverModels': LlmApi['discoverModels']
   'mcp.oauth': McpApi['oauth']
   'mcp.reconnect': McpApi['reconnect']
+  'mcp.logout': McpApi['logout']
   'mcp.setToolEnabled': McpApi['setToolEnabled']
   'cost.summary': CostApi['summary']
   'cost.pricing': CostApi['pricing']

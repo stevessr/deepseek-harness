@@ -1,4 +1,4 @@
-/** Wire schemas for MCP OAuth status and runtime management methods. */
+/** Wire schemas for MCP status and runtime management methods. */
 
 import { z } from 'zod'
 import type { RequestPayload, ResponseValue } from './rpc-map.ts'
@@ -12,19 +12,21 @@ export const mcpToolViewSchema = z.object({
   enabled: z.boolean(),
 }) satisfies z.ZodType<Wire<McpToolView>>
 
-/** MCP OAuth status view. */
+/** MCP server status view. */
 export const mcpOAuthViewSchema = z.object({
   serverName: z.string().min(1),
+  oauth: z.boolean(),
+  connected: z.boolean(),
   authorized: z.boolean(),
   authorizationUrl: z.url().optional(),
   error: z.string().optional(),
   tools: z.array(mcpToolViewSchema),
 }) satisfies z.ZodType<Wire<McpOAuthView>>
 
-/** MCP OAuth status request. */
+/** MCP management status request. */
 export const mcpOauthRequestSchema = z.object({}) satisfies z.ZodType<Wire<RequestPayload<'mcp.oauth'>>>
 
-/** MCP OAuth status response. */
+/** MCP management status response. */
 export const mcpOauthValueSchema = z.object({
   servers: z.array(mcpOAuthViewSchema),
 }) satisfies z.ZodType<Wire<ResponseValue<'mcp.oauth'>>>
@@ -36,6 +38,14 @@ export const mcpReconnectRequestSchema = z.object({
 
 /** MCP reconnect response. */
 export const mcpReconnectValueSchema = z.object({}) satisfies z.ZodType<Wire<ResponseValue<'mcp.reconnect'>>>
+
+/** MCP logout request. */
+export const mcpLogoutRequestSchema = z.object({
+  serverName: z.string().min(1),
+}) satisfies z.ZodType<Wire<RequestPayload<'mcp.logout'>>>
+
+/** MCP logout response. */
+export const mcpLogoutValueSchema = z.object({}) satisfies z.ZodType<Wire<ResponseValue<'mcp.logout'>>>
 
 /** MCP tool selection request. */
 export const mcpSetToolEnabledRequestSchema = z.object({

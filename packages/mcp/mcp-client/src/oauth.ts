@@ -57,11 +57,13 @@ export interface McpOAuthControl {
   getStatus(): McpOAuthStatus
   /** Observe authorization URL, token, and error transitions. */
   subscribe(listener: () => void): () => void
+  /** Remove saved tokens and revoke the live authorization session. */
+  logout(): Promise<void>
   /** Complete the pending authorization-code exchange. */
   completeAuthorization(code: string, state: string): Promise<void>
 }
 
-/** One model-facing MCP tool exposed through the OAuth management surface. */
+/** One model-facing MCP tool exposed through the management surface. */
 export interface McpManagedTool {
   /** Server-qualified public tool name registered with the harness. */
   name: string
@@ -71,22 +73,26 @@ export interface McpManagedTool {
   enabled: boolean
 }
 
-/** Process-local management controls for one OAuth-detected MCP server. */
+/** Process-local management controls for one MCP server. */
 export interface McpOAuthServerControl {
   /** Request a fresh connection generation without waiting for it to succeed. */
   reconnect(): Promise<void>
+  /** Whether the latest connection generation completed synchronization. */
+  connected(): boolean
   /** List the server's most recently synchronized tools. */
   listTools(): readonly McpManagedTool[]
   /** Register or unregister one synchronized model-facing tool. */
   setToolEnabled(toolName: string, enabled: boolean): Promise<void>
 }
 
-/** One server's OAuth status in the host management API. */
+/** One MCP server's status in the host management API. */
 export interface McpOAuthEntry {
   /** Stable MCP server namespace. */
   serverName: string
-  /** Public status without OAuth secrets. */
-  status: McpOAuthStatus
+  /** Public OAuth status, when this server uses OAuth. */
+  status?: McpOAuthStatus
+  /** Whether the latest connection generation completed synchronization. */
+  connected: boolean
   /** Most recently synchronized model-facing tools for this server. */
   tools: readonly McpManagedTool[]
 }
@@ -94,7 +100,7 @@ export interface McpOAuthEntry {
 /** Host-side registry consumed by the API proxy and WebUI. */
 export interface McpOAuthRegistry {
   /**
-   * List all OAuth-enabled MCP server instances.
+   * List all live MCP server instances, including servers without OAuth.
    * @returns detached, secret-free statuses ordered by server name.
    */
   list(): readonly McpOAuthEntry[]
@@ -106,10 +112,15 @@ export interface McpOAuthRegistry {
    */
   completePending(serverName: string | undefined, code: string, state: string): Promise<void>
   /**
-   * Request a fresh connection generation for one OAuth-detected server.
+   * Request a fresh connection generation for one MCP server.
    * @param serverName - configured MCP server namespace.
    */
   reconnect(serverName: string): Promise<void>
+  /**
+   * Remove saved authorization and restart one OAuth-enabled server.
+   * @param serverName - configured MCP server namespace.
+   */
+  logout(serverName: string): Promise<void>
   /**
    * Change whether one synchronized tool is registered for model use.
    * @param serverName - configured MCP server namespace.
@@ -118,18 +129,24 @@ export interface McpOAuthRegistry {
    */
   setToolEnabled(serverName: string, toolName: string, enabled: boolean): Promise<void>
   /**
-   * Register a live server control.
+   * Attach OAuth controls to a registered MCP server.
    * @param serverName - configured MCP server namespace.
    * @param control - process-local authorization control.
-   * @param server - process-local reconnect and tool controls.
+   */
+  attachOAuth(serverName: string, control: McpOAuthControl): void
+  /**
+   * Register a live server control.
+   * @param serverName - configured MCP server namespace.
+   * @param control - process-local authorization control, when configured.
+   * @param server - process-local reconnect, status, and tool controls.
    * @returns disposer releasing the server namespace.
    */
-  register(serverName: string, control: McpOAuthControl, server: McpOAuthServerControl): () => void
+  register(serverName: string, control: McpOAuthControl | undefined, server: McpOAuthServerControl): () => void
 }
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** OAuth controls for live MCP HTTP clients. */
+    /** Management controls for live MCP clients. */
     mcpOAuth: McpOAuthRegistry
   }
 }
@@ -380,6 +397,21 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
     )
   }
 
+  /** Remove persisted tokens before the connection is restarted by the registry. */
+  logout(): Promise<void> {
+    return this.commitState(
+      state => state.clientInformation === undefined ? {} : { clientInformation: state.clientInformation },
+      () => {
+        this.tokenSet = undefined
+        this.authorizationUrl = undefined
+        this.lastError = undefined
+        this.verifier = undefined
+        this.pendingState = undefined
+        this.publish()
+      },
+    )
+  }
+
   private currentPersistedState(): McpOAuthPersistedState {
     return {
       ...this.staticClientId === undefined && this.clientInfo !== undefined ? { clientInformation: this.clientInfo } : {},
@@ -520,41 +552,58 @@ export function ensureMcpOAuthRegistry(ctx: Context): McpOAuthRegistry {
   const root = ctx.root
   const existing = oauthRegistries.get(root) ?? root.get('mcpOAuth')
   if (existing !== undefined) return existing
-  const records = new Map<string, { oauth: McpOAuthControl; server: McpOAuthServerControl }>()
+  const records = new Map<string, { oauth?: McpOAuthControl; server: McpOAuthServerControl }>()
   const registry: McpOAuthRegistry = {
     list: () => [...records.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([serverName, record]) => ({
         serverName,
-        status: record.oauth.getStatus(),
+        ...record.oauth === undefined ? {} : { status: record.oauth.getStatus() },
+        connected: record.server.connected(),
         tools: record.server.listTools().map(tool => ({ ...tool })),
       })),
+    attachOAuth: (serverName, control) => {
+      const record = records.get(serverName)
+      if (record === undefined) throw new Error('MCP server ' + serverName + ' is not configured')
+      record.oauth = control
+    },
     completePending: async (serverName, code, state) => {
       if (serverName !== undefined) {
         const record = records.get(serverName)
-        if (record === undefined) throw new Error(`MCP OAuth server "${serverName}" is not configured`)
+        if (record === undefined || record.oauth === undefined) throw new Error(`MCP OAuth server "${serverName}" is not configured`)
         await record.oauth.completeAuthorization(code, state)
         return
       }
-      const pending = [...records.entries()].filter(([, record]) => record.oauth.getStatus().authorizationUrl !== undefined)
+      const pending = [...records.entries()].filter(([, record]) => record.oauth?.getStatus().authorizationUrl !== undefined)
       if (pending.length !== 1) throw new Error('MCP OAuth callback does not identify one pending server')
       const candidate = pending[0]
       if (candidate === undefined) throw new Error('MCP OAuth callback does not identify one pending server')
-      await candidate[1].oauth.completeAuthorization(code, state)
+      const oauth = candidate[1].oauth
+      if (oauth === undefined) throw new Error('MCP OAuth callback does not identify one pending server')
+      await oauth.completeAuthorization(code, state)
     },
     reconnect: async (serverName) => {
       const record = records.get(serverName)
-      if (record === undefined) throw new Error(`MCP OAuth server "${serverName}" is not configured`)
+      if (record === undefined) throw new Error(`MCP server "${serverName}" is not configured`)
+      await record.server.reconnect()
+    },
+    logout: async (serverName) => {
+      const record = records.get(serverName)
+      if (record === undefined || record.oauth === undefined) throw new Error(`MCP OAuth server "${serverName}" is not configured`)
+      await record.oauth.logout()
       await record.server.reconnect()
     },
     setToolEnabled: async (serverName, toolName, enabled) => {
       const record = records.get(serverName)
-      if (record === undefined) throw new Error(`MCP OAuth server "${serverName}" is not configured`)
+      if (record === undefined) throw new Error(`MCP server "${serverName}" is not configured`)
       await record.server.setToolEnabled(toolName, enabled)
     },
     register: (serverName, control, server) => {
-      if (records.has(serverName)) throw new Error(`MCP OAuth server "${serverName}" is already registered`)
-      records.set(serverName, { oauth: control, server })
+      if (records.has(serverName)) throw new Error(`MCP server "${serverName}" is already registered`)
+      records.set(serverName, {
+        server,
+        ...control === undefined ? {} : { oauth: control },
+      })
       return () => { records.delete(serverName) }
     },
   }

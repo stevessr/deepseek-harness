@@ -197,6 +197,7 @@ describe('reconnect supervisor', () => {
     expect(registry.list()).toEqual([{
       serverName: 'oauth-srv',
       status: { configured: true, authorized: false },
+      connected: true,
       tools: [{ name: 'mcp__oauth-srv__remote', description: '', enabled: true }],
     }])
 
