@@ -13,6 +13,41 @@ import type { CollectedOutput, DshEnvironment } from '@deepseek-ai/dsh-subproces
 export { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-subprocess'
 export type { CollectedOutput, DshEnvironment, DshEnvironmentKey } from '@deepseek-ai/dsh-subprocess'
 
+/** Shell grammar used by the completion provider. */
+export type ShellSyntax = 'bash' | 'dash' | 'zsh' | 'fish' | 'ash' | 'posix'
+
+/** One executable and its grammar used for shell command execution. */
+export interface ShellExecution {
+  /** Stable selection key; built-ins use their executable name. */
+  readonly id: string
+  /** Executable path or a name resolved through PATH. */
+  readonly path: string
+  /** Grammar used to choose the completion strategy. */
+  readonly syntax: ShellSyntax
+}
+
+/** One completion request for a selected shell execution object. */
+export interface ShellCompletionRequest {
+  /** Complete shell command line at the caret. */
+  readonly query: string
+  /** Directory used for filesystem and shell completion context. */
+  readonly cwd?: string | undefined
+  /** Execution-object id; omitted selects the provider default. */
+  readonly executionId?: string | undefined
+  /** Maximum number of candidates returned by the provider. */
+  readonly limit?: number | undefined
+  /** Cancels the bounded completion subprocess. */
+  readonly signal?: AbortSignal | undefined
+}
+
+/** One shell completion row. */
+export interface ShellCompletionCandidate {
+  /** Candidate text; grammar-aware providers may return text relative to the current token. */
+  readonly name: string
+  /** Optional provider-supplied explanation. */
+  readonly description?: string
+}
+
 /**
  * Sandbox facts for one run, present iff a sandboxing executor handled it.
  * Facts are reported independently of process exit status so callers can
@@ -37,6 +72,8 @@ export interface ShellSandboxInfo {
  */
 export interface ShellExecRequest {
   command: string
+  /** Execution-object id; omitted selects the provider's configured default. */
+  executionId?: string | undefined
   /** Working directory override (default: implementation-configured). */
   workdir?: string | undefined
   /** Timeout override in milliseconds (implementations cap it). */
@@ -85,6 +122,8 @@ export interface ShellExecRequest {
  */
 export interface ShellExecSpec {
   command: string
+  /** Selected execution object, when the provider exposes one. */
+  execution?: ShellExecution | undefined
   workdir: string
   timeoutMs: number
   /**

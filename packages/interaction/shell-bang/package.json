@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-shell-bang",
-  "description": "`!` shell commands in the chat input: executes through ctx.shell and returns failures to the model; also serves fish completions for the web composer",
+  "description": "`!` shell commands in the chat input: executes through ctx.shell and returns failures to the model; also serves selected-shell completions for the web composer",
   "version": "0.1.0-rc.5",
   "publishConfig": {
     "access": "public"

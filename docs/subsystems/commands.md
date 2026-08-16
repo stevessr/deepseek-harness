@@ -37,8 +37,48 @@ interface CommandDefinition {
    * that payload in the session log.
    */
   readonly recordInput?: boolean
+   /** Resolve metadata appended to `command/run` before the handler is called. */
+   readonly runMetadata?: (context: CommandRunContext) => CommandRunMetadata | undefined
   /** Execute against the receiving agent without sending the command to the model. */
   readonly handler: (invocation: CommandInvocation) => CommandResult | Promise<CommandResult>
+}
+```
+
+## Pre-run metadata
+
+Commands may resolve metadata from the receiving agent and raw input before `command/run` is appended. The handler receives the same resolved metadata, which lets a shell command persist the selected execution object and run with that exact object.
+
+```ts type-equiv
+/** Context available while a command/run record is being prepared. */
+interface CommandRunContext {
+  /** Pairing id minted for this command lifecycle. */
+  readonly commandId: CommandId
+  /** Exact agent whose UI received the command. */
+  readonly agent: Agent
+  /** Exact text following the registered command name, including separator whitespace. */
+  readonly rawInput: string
+  /** Cancellation signal owned by the dispatching UI request. */
+  readonly signal: AbortSignal
+}
+```
+
+```ts type-equiv
+/** Shell execution profile recorded on a shell command lifecycle. */
+interface CommandShellProfile {
+  /** Provider-owned execution id. */
+  readonly id: string
+  /** Executable path or PATH name used for the command. */
+  readonly path: string
+  /** Grammar selected for completion and execution. */
+  readonly syntax: 'bash' | 'dash' | 'zsh' | 'fish' | 'ash' | 'posix'
+}
+```
+
+```ts type-equiv
+/** Optional metadata written with a command/run event before the handler starts. */
+interface CommandRunMetadata {
+  /** Shell execution profile recorded by a shell command producer. */
+  readonly shellProfile?: CommandShellProfile
 }
 ```
 
@@ -48,15 +88,9 @@ The adapter owns cancellation and passes the exact target agent. `rawInput` begi
 
 ```ts type-equiv
 /** Invocation passed to one registered command handler. */
-interface CommandInvocation {
-  /** Pairing id already written to this invocation's `command/run` event. */
-  readonly commandId: CommandId
-  /** Exact agent whose UI received the command. */
-  readonly agent: Agent
-  /** Exact text following the registered command name, including separator whitespace. */
-  readonly rawInput: string
-  /** Cancellation signal owned by the dispatching UI request. */
-  readonly signal: AbortSignal
+interface CommandInvocation extends CommandRunContext {
+  /** Metadata resolved before the command/run event was appended. */
+  readonly runMetadata?: CommandRunMetadata
 }
 ```
 
@@ -161,7 +195,7 @@ find(agent: Agent, name: string): CommandDefinition | undefined
 
 Types: [Agent](core.md)
 
-Source: [`packages/interaction/commands/src/index.ts:225`](../../packages/interaction/commands/src/index.ts)
+Source: [`packages/interaction/commands/src/index.ts:235`](../../packages/interaction/commands/src/index.ts)
 
 <a id="commands-events"></a>
 
@@ -183,5 +217,5 @@ A command was registered or unregistered. This is an unfiltered registry notific
 'commands/change'(): void
 ```
 
-Source: [`packages/interaction/commands/src/types.ts:72`](../../packages/interaction/commands/src/types.ts)
+Source: [`packages/interaction/commands/src/types.ts:88`](../../packages/interaction/commands/src/types.ts)
 <!-- END GENERATED cordis-surface -->

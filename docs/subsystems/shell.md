@@ -6,11 +6,58 @@ The bash execution seam is split across a Service Definition ([dsh-shell](../../
 
 Source: [`packages/shell/shell/src/types.ts`](../../packages/shell/shell/src/types.ts)
 
+## Execution objects and completion
+
+`ShellExecution` identifies an executable path and its grammar (`bash`, `dash`, `zsh`, `fish`, `ash`, or generic `posix`). Providers may expose a roster through `executions` and select `defaultExecution`; an empty roster means that the provider does not support shell selection. `ShellCompletionRequest` selects the same object and carries a bounded query, cwd, limit, and cancellation signal. The local POSIX provider uses fish's native grammar completion, command-name completion for bash and zsh, and PATH executable discovery for dash, ash, and custom paths explicitly configured with the `posix` grammar. Every custom path declares its grammar; programmable completion adapters use the managed shell run path, so sandbox providers confine the selected executable.
+
 ## Managed shell environment namespace
 
 `DSH_*` variables are Harness-owned child-process facts. The model-facing bash tool collects them through `ctx.shellEnv` and passes them through `ShellExecRequest.dshEnv`; the subprocess service removes inherited `DSH_*` names before merging the current snapshot. The `DshEnvironmentKey`/`DshEnvironment` vocabulary is owned by the [subprocess seam](subprocess.md) and re-exported by `dsh-shell`.
 
 ## Request vs. spec: the `resolve()` split
+
+```ts type-equiv
+/** Shell grammar used by the completion provider. */
+type ShellSyntax = 'bash' | 'dash' | 'zsh' | 'fish' | 'ash' | 'posix'
+```
+
+```ts type-equiv
+/** One executable and its grammar used for shell command execution. */
+interface ShellExecution {
+  /** Stable selection key; built-ins use their executable name. */
+  readonly id: string
+  /** Executable path or a name resolved through PATH. */
+  readonly path: string
+  /** Grammar used to choose the completion strategy. */
+  readonly syntax: ShellSyntax
+}
+```
+
+```ts type-equiv
+/** One completion request for a selected shell execution object. */
+interface ShellCompletionRequest {
+  /** Complete shell command line at the caret. */
+  readonly query: string
+  /** Directory used for filesystem and shell completion context. */
+  readonly cwd?: string | undefined
+  /** Execution-object id; omitted selects the provider default. */
+  readonly executionId?: string | undefined
+  /** Maximum number of candidates returned by the provider. */
+  readonly limit?: number | undefined
+  /** Cancels the bounded completion subprocess. */
+  readonly signal?: AbortSignal | undefined
+}
+```
+
+```ts type-equiv
+/** One shell completion row. */
+interface ShellCompletionCandidate {
+  /** Candidate text; grammar-aware providers may return text relative to the current token. */
+  readonly name: string
+  /** Optional provider-supplied explanation. */
+  readonly description?: string
+}
+```
 
 The seam separates the **model-/plugin-facing request** (optional `workdir`/`timeoutMs`/`stdoutMaxBytes`, filled from config or request policy) from the **fully-resolved spec** the executor acts on (those fields required). The tool layer calls `ctx.shell.resolve(request)` between them (the repo's "explicit > implicit at package boundaries" rule); a `ShellExecSpec` carries resolved values.
 
@@ -23,6 +70,8 @@ The seam separates the **model-/plugin-facing request** (optional `workdir`/`tim
  */
 interface ShellExecRequest {
   command: string
+  /** Execution-object id; omitted selects the provider's configured default. */
+  executionId?: string | undefined
   /** Working directory override (default: implementation-configured). */
   workdir?: string | undefined
   /** Timeout override in milliseconds (implementations cap it). */
@@ -73,6 +122,8 @@ interface ShellExecRequest {
  */
 interface ShellExecSpec {
   command: string
+  /** Selected execution object, when the provider exposes one. */
+  execution?: ShellExecution | undefined
   workdir: string
   timeoutMs: number
   /**
@@ -232,7 +283,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.shell` — `ShellExecutor` (abstract seam)
 
-Abstract bash execution service. Subclass, implement the abstract methods, and load the subclass as a plugin — it registers as `ctx.shell` (one implementation per context; loading a second throws, which is cordis' standard duplicate-service behavior).
+Abstract shell execution service. Subclass, implement the abstract methods, and load the subclass as a plugin — it registers as `ctx.shell` (one implementation per context; loading a second throws, which is cordis' standard duplicate-service behavior).
 
 Implementations must honor these semantics:
 
@@ -242,6 +293,15 @@ Implementations must honor these semantics:
 - A still-running background process is stopped and awaited when its owning composition tears down. With the subprocess seam that boundary is `ctx.subprocess` disposal, so a background process survives an executor-only reload.
 
 ```ts cordis-catalog
+/**
+ * Complete one shell command line. The base seam returns no candidates so a
+ * provider can opt into grammar-aware completion without forcing it on every
+ * executor family.
+ * @param _request - shell line, execution selection, and bounded context.
+ * @returns provider candidates in display order.
+ */
+complete(_request: ShellCompletionRequest): Promise<readonly ShellCompletionCandidate[]>
+
 /**
  * Apply implementation-owned defaults and caps to a request before execution.
  * @param request - the caller's request; omitted fields get this
@@ -266,7 +326,7 @@ abstract run(spec: ShellExecSpec): Promise<ShellRunResult>
 abstract start(spec: ShellExecSpec): ShellProcess
 ```
 
-Source: [`packages/shell/shell/src/index.ts:65`](../../packages/shell/shell/src/index.ts)
+Source: [`packages/shell/shell/src/index.ts:72`](../../packages/shell/shell/src/index.ts)
 
 <a id="ctxshellenv--shellenvregistry"></a>
 

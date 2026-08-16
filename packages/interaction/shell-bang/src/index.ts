@@ -10,20 +10,19 @@
  * registered as the ordinary `/shell` slash command.
  *
  * With a `webServer` service composed (the web profile), the plugin also
- * serves `/api/shell-bang/complete`, which the browser half uses for fish
- * completions.
+ * serves `/api/shell-bang/complete`, which delegates to the configured shell
+ * execution object's grammar-aware completion provider.
  * @module @deepseek-ai/dsh-shell-bang
  */
-import { execFile } from 'node:child_process'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { isAbsolute } from 'node:path'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { CommandId } from '@deepseek-ai/dsh-commands/brand'
 import type {} from '@deepseek-ai/dsh-commands'
-import type { ShellRunResult } from '@deepseek-ai/dsh-shell'
+import type { ShellCompletionCandidate, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import type {} from '@deepseek-ai/dsh-shell'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 
@@ -34,9 +33,11 @@ const PLUGIN_ID = 'shell-bang'
 const COMMAND_NAME = 'shell'
 const PREFIX = '!'
 const EMPTY_COMMAND = `Shell command is empty. Usage: ${PREFIX}<command>`
-const FISH_CANDIDATE_LIMIT = 50
-const FISH_QUERY_LIMIT = 1000
-const FISH_TIMEOUT_MS = 1500
+const COMPLETION_QUERY_LIMIT = 1000
+const COMPLETION_SESSION_ID_LIMIT = 256
+const COMPLETION_CANDIDATE_LIMIT = 500
+const COMPLETION_CANDIDATE_FIELD_LIMIT = 4096
+const COMPLETION_RESPONSE_LIMIT = 1_024 * 1_024
 
 /** Extract a `!` command from one user message; undefined when it is an ordinary prompt. */
 function bangCommand(message: UserMessage): string | undefined {
@@ -59,16 +60,16 @@ function errorText(value: unknown): string {
 }
 
 /** Render one settled shell run for both the transcript row and the model. */
-function renderShellResult(command: string, result: ShellRunResult): string {
-  const lines = [`$ ${command}`]
-  const stdout = result.stdout?.text ?? ''
-  const stderr = result.stderr?.text ?? ''
+function renderShellResult(command: string, result: ShellRunResult, profile?: ShellExecution): string {
+  const lines = [`$ ${profile === undefined ? '' : `[${profile.id}] `}${command}`]
+  const stdout = result.stdout.text
+  const stderr = result.stderr.text
   if (stdout !== '') lines.push(stdout.trimEnd())
   if (stderr !== '') lines.push(`[stderr]\n${stderr.trimEnd()}`)
-  if (result.stdout?.truncated === true) lines.push('[stdout truncated]')
-  if (result.stderr?.truncated === true) lines.push('[stderr truncated]')
-  if (result.stdout?.spillPath !== undefined) lines.push(`[stdout spilled to ${result.stdout.spillPath}]`)
-  if (result.stderr?.spillPath !== undefined) lines.push(`[stderr spilled to ${result.stderr.spillPath}]`)
+  if (result.stdout.truncated) lines.push('[stdout truncated]')
+  if (result.stderr.truncated) lines.push('[stderr truncated]')
+  if (result.stdout.spillPath !== undefined) lines.push(`[stdout spilled to ${result.stdout.spillPath}]`)
+  if (result.stderr.spillPath !== undefined) lines.push(`[stderr spilled to ${result.stderr.spillPath}]`)
   if (result.timedOut) {
     lines.push(`[timed out after ${result.timeoutMs}ms]`)
   } else if (result.aborted) {
@@ -100,24 +101,39 @@ function shellFailed(result: ShellRunResult): boolean {
 interface ShellOutcome {
   failed: boolean
   text: string
+  profile?: ShellExecution
 }
 
 /** Run one command in the receiving session's workspace. */
-async function executeShell(ctx: Context, agent: Agent, command: string, signal: AbortSignal): Promise<ShellOutcome> {
+async function executeShell(
+  ctx: Context,
+  agent: Agent,
+  command: string,
+  signal: AbortSignal,
+  executionId?: string,
+): Promise<ShellOutcome> {
   if (command === '') return { failed: true, text: EMPTY_COMMAND }
+  let profile: ShellExecution | undefined
   try {
     const request = {
       command,
+      ...(executionId === undefined ? {} : { executionId }),
       ...(agent.session.header.cwd === undefined ? {} : { workdir: agent.session.header.cwd }),
       signal,
     }
     const spec = ctx.shell.resolve(request)
+    profile = spec.execution ?? ctx.shell.defaultExecution
     const result = await ctx.shell.run(spec)
-    return { failed: shellFailed(result), text: renderShellResult(command, result) }
+    return {
+      failed: shellFailed(result),
+      text: renderShellResult(command, result, profile),
+      ...profile === undefined ? {} : { profile },
+    }
   } catch (error: unknown) {
     return {
       failed: true,
-      text: `$ ${command}\n[shell error: ${errorText(error instanceof Error ? error.message : error)}]`,
+      text: `$ ${profile === undefined ? '' : `[${profile.id}] `}${command}\n[shell error: ${errorText(error instanceof Error ? error.message : error)}]`,
+      ...profile === undefined ? {} : { profile },
     }
   }
 }
@@ -130,6 +146,7 @@ function appendCommandLifecycle(agent: Agent, command: string, outcome: ShellOut
     name: COMMAND_NAME,
     args: ` ${command}`,
     source: { kind: 'user' },
+    ...outcome.profile === undefined ? {} : { shellProfile: outcome.profile },
   })
   agent.session.append('command/done', {
     commandId,
@@ -163,63 +180,73 @@ function failureForModel(command: string, output: string): UserMessage {
   })
 }
 
-/** One fish completion row. */
-interface FishCandidate {
-  name: string
-  description?: string
+/** Bind completion work to the request lifetime. */
+function completionCancellation(req: IncomingMessage): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController()
+  const abort = (): void => { controller.abort() }
+  req.once('aborted', abort)
+  req.once('close', abort)
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      req.removeListener('aborted', abort)
+      req.removeListener('close', abort)
+    },
+  }
 }
 
-/** Run fish's completion machinery against one query line. */
-function runFishCompletions(query: string, cwd: string | undefined): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'fish',
-      ['-c', 'complete -C "$argv[1]"', '--', query],
-      { cwd, timeout: FISH_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
-      (error, stdout) => {
-        if (error !== null) {
-          reject(error)
-          return
-        }
-        resolve(stdout)
-      },
-    )
-  })
+/** Return the immutable cwd belonging to a live session id. */
+function completionSession(ctx: Context, rawSessionId: string | null) {
+  if (rawSessionId === null || rawSessionId === '' || rawSessionId.length > COMPLETION_SESSION_ID_LIMIT) return undefined
+  return ctx.get('sessions')?.get(SessionId(rawSessionId))
 }
 
-/** Parse fish's tab-separated completion output. */
-function parseFishCompletions(stdout: string): FishCandidate[] {
-  const rows: FishCandidate[] = []
-  for (const line of stdout.split('\n').slice(0, FISH_CANDIDATE_LIMIT)) {
-    if (line === '') continue
-    const separator = line.indexOf('\t')
-    const name = (separator === -1 ? line : line.slice(0, separator)).trim()
-    if (name === '') continue
-    const description = separator === -1 ? undefined : line.slice(separator + 1).trim()
-    rows.push(description === undefined || description === '' ? { name } : { name, description })
-    if (rows.length >= FISH_CANDIDATE_LIMIT) break
+/** Keep the final wire response bounded even when a provider is replaced. */
+function boundedCompletionCandidates(candidates: readonly ShellCompletionCandidate[]): readonly ShellCompletionCandidate[] {
+  const rows: ShellCompletionCandidate[] = []
+  for (const candidate of candidates) {
+    if (rows.length >= COMPLETION_CANDIDATE_LIMIT) break
+    if (typeof candidate.name !== 'string' || candidate.name.length > COMPLETION_CANDIDATE_FIELD_LIMIT) continue
+    if (candidate.description !== undefined
+      && (typeof candidate.description !== 'string' || candidate.description.length > COMPLETION_CANDIDATE_FIELD_LIMIT)) continue
+    const row: ShellCompletionCandidate = {
+      name: candidate.name,
+      ...candidate.description === undefined ? {} : { description: candidate.description },
+    }
+    const next = [...rows, row]
+    const serialized = JSON.stringify({ candidates: next })
+    if (Buffer.byteLength(serialized, 'utf8') > COMPLETION_RESPONSE_LIMIT) break
+    rows.push(row)
   }
   return rows
 }
 
-/** Answer one /api/shell-bang/complete request. */
-async function handleCompletions(req: IncomingMessage, res: ServerResponse): Promise<void> {
+/** Answer one /api/shell-bang/complete request through the composed shell provider. */
+async function handleCompletions(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://dsh.invalid')
-  const query = (url.searchParams.get('query') ?? '').slice(0, FISH_QUERY_LIMIT)
-  const requestedCwd = url.searchParams.get('cwd') ?? undefined
-  const cwd = requestedCwd !== undefined && isAbsolute(requestedCwd) && requestedCwd.length < 4096
-    ? requestedCwd
-    : undefined
-  let candidates: FishCandidate[] = []
-  try {
-    candidates = parseFishCompletions(await runFishCompletions(query, cwd))
-  } catch {
-    // Fish may be missing or the query may not be completable; an empty
-    // list is the useful answer, not a route failure.
-    candidates = []
+  const query = (url.searchParams.get('query') ?? '').slice(0, COMPLETION_QUERY_LIMIT)
+  const session = completionSession(ctx, url.searchParams.get('sessionId'))
+  const executionId = url.searchParams.get('shell') ?? undefined
+  let candidates: readonly ShellCompletionCandidate[] = []
+  if (session?.header.cwd !== undefined) {
+    const cancellation = completionCancellation(req)
+    try {
+      candidates = await ctx.shell.complete({
+        query,
+        cwd: session.header.cwd,
+        ...(executionId === undefined ? {} : { executionId }),
+        signal: cancellation.signal,
+      })
+    } catch {
+      // An unavailable executable, aborted request, or shell-specific completion
+      // failure is an empty menu, not a failed web route.
+      candidates = []
+    } finally {
+      cancellation.dispose()
+    }
   }
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-  res.end(JSON.stringify({ candidates }))
+  res.end(JSON.stringify({ candidates: boundedCompletionCandidates(candidates) }))
 }
 
 /** Register the optional web completion endpoint when a web server is composed. */
@@ -228,8 +255,8 @@ function registerCompletionRoute(ctx: Context): void {
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
       path: '/api/shell-bang/complete',
-      handler: handleCompletions,
-    }), 'shell-bang: fish completion route')
+      handler: (req, res) => handleCompletions(ctx, req, res),
+    }), 'shell-bang: shell completion route')
   })
 }
 
@@ -283,9 +310,20 @@ export function apply(ctx: Context): void {
     name: COMMAND_NAME,
     description: 'Run a shell command in this session (alias: !<command>)',
     input: { hint: '<command>' },
-    handler: async ({ agent, rawInput, signal }) => {
+    runMetadata: ({ agent, rawInput, signal }) => {
       const command = rawInput.trim()
-      const outcome = await executeShell(ctx, agent, command, signal)
+      if (command === '') return undefined
+      const spec = ctx.shell.resolve({
+        command,
+        ...(agent.session.header.cwd === undefined ? {} : { workdir: agent.session.header.cwd }),
+        signal,
+      })
+      const profile = spec.execution ?? ctx.shell.defaultExecution
+      return profile === undefined ? undefined : { shellProfile: profile }
+    },
+    handler: async ({ agent, rawInput, signal, runMetadata }) => {
+      const command = rawInput.trim()
+      const outcome = await executeShell(ctx, agent, command, signal, runMetadata?.shellProfile?.id)
       if (outcome.failed) agent.followup(failureForModel(command, outcome.text))
       return { kind: outcome.failed ? 'error' : 'success', text: outcome.text }
     },

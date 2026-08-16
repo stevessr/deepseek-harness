@@ -15,6 +15,7 @@ import type {
   CommandExecution,
   CommandInputDescriptor,
   CommandResult,
+  CommandRunMetadata,
 } from './types.ts'
 
 export { CommandId } from './brand.ts'
@@ -24,9 +25,9 @@ export const name = 'commands'
 
 const COMMAND_NAME = /^[a-z][a-z0-9_-]*$/u
 
-/** Invocation passed to one registered command handler. */
-export interface CommandInvocation {
-  /** Pairing id already written to this invocation's `command/run` event. */
+/** Context available while a command/run record is being prepared. */
+export interface CommandRunContext {
+  /** Pairing id minted for this command lifecycle. */
   readonly commandId: CommandId
   /** Exact agent whose UI received the command. */
   readonly agent: Agent
@@ -34,6 +35,12 @@ export interface CommandInvocation {
   readonly rawInput: string
   /** Cancellation signal owned by the dispatching UI request. */
   readonly signal: AbortSignal
+}
+
+/** Invocation passed to one registered command handler. */
+export interface CommandInvocation extends CommandRunContext {
+  /** Metadata resolved before the command/run event was appended. */
+  readonly runMetadata?: CommandRunMetadata
 }
 
 /** Plugin-owned command registration. */
@@ -50,6 +57,8 @@ export interface CommandDefinition {
    * that payload in the session log.
    */
   readonly recordInput?: boolean
+  /** Resolve metadata appended to `command/run` before the handler is called. */
+  readonly runMetadata?: (context: CommandRunContext) => CommandRunMetadata | undefined
   /** Execute against the receiving agent without sending the command to the model. */
   readonly handler: (invocation: CommandInvocation) => CommandResult | Promise<CommandResult>
 }
@@ -178,6 +187,7 @@ function normalizeDefinition(definition: CommandDefinition): RegisteredCommand {
     description: definition.description,
     ...input === undefined ? {} : { input },
     ...definition.recordInput === undefined ? {} : { recordInput: definition.recordInput },
+    ...definition.runMetadata === undefined ? {} : { runMetadata: definition.runMetadata },
     handler: definition.handler,
   })
   const descriptor = Object.freeze({
@@ -305,13 +315,19 @@ export class CommandRuntime extends TypertRemoteService {
     if (command === undefined) return undefined
     if (signal.aborted) throw abortError(signal)
     const commandId = this.mintCommandId()
+    const runContext = Object.freeze({ commandId, agent, rawInput: parsed.rawInput, signal })
+    const runMetadata = command.definition.runMetadata?.(runContext)
     this.appendLifecycle(agent.session, 'command/run', {
       commandId,
       name: parsed.name,
       ...command.definition.recordInput === false ? {} : { args: parsed.rawInput },
       source: { kind: 'user' },
+      ...runMetadata === undefined ? {} : runMetadata,
     })
-    const invocation = Object.freeze({ commandId, agent, rawInput: parsed.rawInput, signal })
+    const invocation = Object.freeze({
+      ...runContext,
+      ...runMetadata === undefined ? {} : { runMetadata },
+    })
     let result: CommandResult
     try {
       const output = command.definition.handler(invocation)

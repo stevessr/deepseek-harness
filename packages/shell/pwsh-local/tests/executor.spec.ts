@@ -189,6 +189,14 @@ describe('spawn construction (pure, every platform)', () => {
   })
 })
 
+describe('PwshLocalExecutor shell selection', () => {
+  it('rejects POSIX execution ids instead of silently running PowerShell', async () => {
+    const { bash } = await setup()
+    expect(() => bash.resolve({ command: 'Write-Output ok', executionId: 'zsh' }))
+      .toThrow('pwsh-local: shell execution selection is unsupported')
+  })
+})
+
 describe.skipIf(!hasPwsh)('PwshLocalExecutor.run', () => {
   it('resolves with output and the effective timeout', { timeout: 15_000 }, async () => {
     const { bash } = await setup({ timeoutMs: 10_000 })

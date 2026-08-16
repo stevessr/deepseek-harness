@@ -323,6 +323,21 @@
     },
     {
       "doc": "docs/subsystems/commands.md",
+      "symbol": "CommandRunContext",
+      "source": "packages/interaction/commands/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/commands.md",
+      "symbol": "CommandShellProfile",
+      "source": "packages/interaction/commands/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/commands.md",
+      "symbol": "CommandRunMetadata",
+      "source": "packages/interaction/commands/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/commands.md",
       "symbol": "CommandDefinition",
       "source": "packages/interaction/commands/src/index.ts"
     },
@@ -904,6 +919,26 @@
       "doc": "docs/subsystems/attachment.md",
       "symbol": "StoredImageAttachment",
       "source": "packages/attachment/attachment/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellSyntax",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellExecution",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellCompletionRequest",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellCompletionCandidate",
+      "source": "packages/shell/shell/src/types.ts"
     },
     {
       "doc": "docs/subsystems/shell.md",

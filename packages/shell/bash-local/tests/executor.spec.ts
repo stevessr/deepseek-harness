@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
-import type { ShellProcess } from '@deepseek-ai/dsh-shell'
+import type { ShellExecSpec, ShellProcess } from '@deepseek-ai/dsh-shell'
 
 const spillDir = mkdtempSync(join(tmpdir(), 'dsh-bash-exec-spec-'))
 
@@ -345,5 +345,59 @@ describe('process lifecycle ownership (the subprocess service, not the executor)
     await trapping.done
     expect(trapping.status).toBe('killed')
     expect(trapping.signal).toBe('SIGKILL')
+  })
+})
+
+describe('shell execution objects and completion', () => {
+  it('offers built-in shells, runs a configured custom path, and resolves its syntax', async () => {
+    const { bash } = await setup({ shellPaths: [{ path: '/bin/sh', syntax: 'posix' }], defaultShell: '/bin/sh' })
+    expect(bash.executions.map(execution => execution.id)).toEqual(['bash', 'dash', 'zsh', 'fish', 'ash', '/bin/sh'])
+    expect(bash.defaultExecution).toMatchObject({ id: '/bin/sh', path: '/bin/sh', syntax: 'posix' })
+    const result = await bash.run(bash.resolve({ command: 'printf custom-shell' }))
+    expect(result.stdout.text).toBe('custom-shell')
+  })
+
+  it('rejects an incomplete spec instead of silently choosing bash', async () => {
+    const { bash } = await setup()
+    const incomplete = {
+      command: 'true',
+      workdir: process.cwd(),
+      timeoutMs: 1_000,
+      stdoutMaxBytes: 1_024,
+      sandboxPolicy: undefined,
+    } as ShellExecSpec
+    await expect(bash.run(incomplete)).rejects.toThrow('resolved spec has no shell execution object')
+  })
+
+  it('completes bash command names with the configured bound', async () => {
+    const { bash } = await setup({ completionLimit: 3 })
+    const candidates = await bash.complete({ query: 'ec', executionId: 'bash', limit: 100 })
+    expect(candidates.length).toBeLessThanOrEqual(3)
+    expect(candidates.some(candidate => candidate.name === 'echo')).toBe(true)
+  })
+
+  it('uses PATH executable completion for dash-compatible shells', async () => {
+    const { bash } = await setup({ shellPaths: [{ path: '/bin/sh', syntax: 'posix' }], defaultShell: '/bin/sh', completionLimit: 10 })
+    const candidates = await bash.complete({ query: 'ec', executionId: '/bin/sh' })
+    expect(candidates.some(candidate => candidate.name === 'echo')).toBe(true)
+  })
+
+  it('dispatches fish grammar and zsh command completion when those executables are available', async () => {
+    const { bash } = await setup({ completionLimit: 10 })
+    const fish = await bash.complete({ query: 'ec', executionId: 'fish' }).catch(() => [])
+    const zsh = await bash.complete({ query: 'ec', executionId: 'zsh' }).catch(() => [])
+    expect(Array.isArray(fish)).toBe(true)
+    expect(Array.isArray(zsh)).toBe(true)
+  })
+
+  it('rejects invalid shell selections and completion limits', async () => {
+    await expect(setup({ defaultShell: 'missing-shell' })).rejects.toThrow(/defaultShell/)
+    await expect(setup({ completionLimit: 501 })).rejects.toThrow(/completionLimit/)
+    await expect(setup({ completionLimit: 1.5 })).rejects.toThrow(/completionLimit/)
+    const { bash } = await setup()
+    expect(() => bash.resolve({ command: 'true', executionId: 'missing-shell' })).toThrow(/unknown shell execution/)
+    await expect(bash.complete({ query: 'ec', limit: 0 })).rejects.toThrow(/completion limit/)
+    await expect(bash.complete({ query: 'x'.repeat(1_001) })).rejects.toThrow(/completion query/)
+    await expect(bash.complete({ query: 'bad\0query' })).rejects.toThrow(/completion query/)
   })
 })

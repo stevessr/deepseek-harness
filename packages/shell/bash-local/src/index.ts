@@ -1,21 +1,32 @@
 /**
- * Local Service Provider for the bash capability seam over the subprocess
- * capability seam. Public commands run as `bash -c` in a managed process group spawned
- * through `ctx.subprocess`; subclasses may reuse the same mechanics with an
- * explicit argv. This executor owns command defaulting, deadlines and cause
+ * Local Service Provider for the shell capability seam over the subprocess
+ * capability seam. Public commands run as `<configured-shell> -c` in a managed
+ * process group spawned through `ctx.subprocess`; subclasses may reuse the same
+ * mechanics with an explicit argv. This executor owns command defaulting, deadlines and cause
  * classification, the model-friendly terminal environment, and the model-facing
  * stdout/stderr merge for background reads. Execution policy belongs in
  * `tools/pre-execute` or a sandboxing executor.
  * @module @deepseek-ai/dsh-bash-local
  */
 
+import { access, opendir } from 'node:fs/promises'
+import { constants as fsConstants, type Dir } from 'node:fs'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { SHELL_SETTINGS_NAMESPACE, ShellExecutor } from '@deepseek-ai/dsh-shell'
-import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellProcessRead, ShellRunResult, CollectedOutput } from '@deepseek-ai/dsh-shell'
+import type {
+  ShellCompletionCandidate, ShellCompletionRequest, ShellExecRequest, ShellExecSpec, ShellExecution,
+  ShellProcess, ShellProcessRead, ShellRunResult, CollectedOutput,
+} from '@deepseek-ai/dsh-shell'
 import type { SubprocessCollect, SubprocessHandle, SubprocessOutputReader, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { installSettingsSection } from '@deepseek-ai/dsh-settings'
 import { clampTimeout, deadline, MAX_TIMER_DELAY_MS, timeoutOf } from '@deepseek-ai/dsh-timeout'
+import {
+  completionToken, parseCompletionLines, parseFishCompletionLines, shellExecutions, type ShellPathConfig,
+} from './executions.ts'
+
+/** Custom shell path configuration accepted by {@link Config.shellPaths}. */
+export type { ShellPathConfig } from './executions.ts'
 
 /**
  * Model-friendly environment overrides: disable colors, pagers, and
@@ -36,6 +47,11 @@ const DEFAULT_GRACE_MS = 3_000
 
 /** Default per-stream spill cap (the `maxSpillBytes` config). */
 const DEFAULT_MAX_SPILL_BYTES = 64 * 1024 * 1024
+const MAX_COMPLETION_LIMIT = 500
+const MAX_COMPLETION_QUERY_LENGTH = 1_000
+const COMPLETION_STDOUT_MAX_BYTES = 1_024 * 1_024
+const COMPLETION_PATH_DIRECTORY_LIMIT = 256
+const COMPLETION_PATH_ENTRY_LIMIT = 10_000
 
 /** Plugin config (all optional — `static Config` supplies the defaults). */
 export interface Config {
@@ -51,6 +67,16 @@ export interface Config {
   maxSpillBytes?: number
   /** Grace period for kill escalation and inherited pipes; at most `MAX_TIMER_DELAY_MS`. */
   graceMs?: number
+  /** Additional executable paths and explicit completion grammars. */
+  shellPaths?: ShellPathConfig[]
+  /** Execution-object id or path used when a request omits `executionId`. */
+  defaultShell?: string
+  /** Maximum candidates returned by native shell completion. */
+  completionLimit?: number
+  /** Whether the settings card exposes POSIX shell selection controls. */
+  shellSelection?: boolean
+  /** Managed programmable-completion adapter timeout in milliseconds. */
+  completionTimeoutMs?: number
 }
 
 /** The shape after schemastery applied the defaults (cwd has none). */
@@ -90,6 +116,92 @@ export function assertServiceableBashConfig(config: Config): void {
   if (resolved.graceMs > MAX_TIMER_DELAY_MS) {
     throw new Error(`bash-local: graceMs must be no greater than ${MAX_TIMER_DELAY_MS}`)
   }
+  if (!Number.isSafeInteger(resolved.completionLimit) || resolved.completionLimit <= 0) {
+    throw new Error('bash-local: completionLimit must be a positive safe integer')
+  }
+  if (resolved.completionLimit > MAX_COMPLETION_LIMIT) {
+    throw new Error(`bash-local: completionLimit must be no greater than ${MAX_COMPLETION_LIMIT}`)
+  }
+  assertPositiveFinite('completionTimeoutMs', resolved.completionTimeoutMs)
+  const seen = new Set<string>()
+  for (const entry of resolved.shellPaths) {
+    if (entry.path.trim() === '') throw new Error('bash-local: shellPaths must not contain empty paths')
+    if (seen.has(entry.path)) throw new Error(`bash-local: shellPaths contains duplicate path ${JSON.stringify(entry.path)}`)
+    seen.add(entry.path)
+  }
+  const available = shellExecutions(resolved.shellPaths)
+  if (!available.some(execution => execution.id === resolved.defaultShell || execution.path === resolved.defaultShell)) {
+    throw new Error(`bash-local: defaultShell must name one of ${available.map(execution => execution.id).join(', ')}`)
+  }
+}
+
+/** Fixed, non-interpolated adapter scripts for programmable completion. */
+function completionCommand(syntax: ShellExecution['syntax']): string | undefined {
+  switch (syntax) {
+    case 'fish':
+      return 'complete -C "$SHELL_COMPLETE_QUERY"'
+    case 'bash':
+      return 'compgen -c -- "$SHELL_COMPLETE_TOKEN"'
+    case 'zsh':
+      return 'print -rl -- ${(k)commands} ${(k)builtins} ${(k)aliases}'
+    case 'dash':
+    case 'ash':
+    case 'posix':
+      return undefined
+  }
+}
+
+/** Enumerate executable names in PATH for shells without programmable completion. */
+async function pathCompletions(
+  token: string,
+  cwd: string | undefined,
+  limit: number,
+  signal: AbortSignal | undefined,
+): Promise<readonly ShellCompletionCandidate[]> {
+  const names = new Set<string>()
+  const pathValue = process.env.PATH ?? ''
+  const base = cwd ?? process.cwd()
+  let directoryCount = 0
+  let entryCount = 0
+  for (const rawDir of pathValue.split(':')) {
+    if (directoryCount >= COMPLETION_PATH_DIRECTORY_LIMIT) break
+    signal?.throwIfAborted()
+    directoryCount += 1
+    const dir = rawDir === '' ? base : rawDir
+    let directory: Dir
+    try {
+      directory = await opendir(dir)
+    } catch {
+      continue
+    }
+    try {
+      while (entryCount < COMPLETION_PATH_ENTRY_LIMIT) {
+        signal?.throwIfAborted()
+        const entry = await directory.read()
+        if (entry === null) break
+        entryCount += 1
+        const name = entry.name
+        if (token !== '' && !name.startsWith(token)) continue
+        try {
+          await access(`${dir}/${name}`, fsConstants.X_OK)
+        } catch {
+          continue
+        }
+        names.add(name)
+        if (names.size >= limit) return [...names].map(item => ({ name: item }))
+      }
+    } finally {
+      await directory.close().catch(() => {})
+    }
+  }
+  return [...names].map(name => ({ name }))
+}
+
+/** Filter command-name output against the current incomplete shell token. */
+function filterCommandCompletions(stdout: string, token: string, limit: number): readonly ShellCompletionCandidate[] {
+  return parseCompletionLines(stdout, Number.MAX_SAFE_INTEGER)
+    .filter(candidate => token === '' || candidate.name.startsWith(token))
+    .slice(0, limit)
 }
 
 /**
@@ -109,6 +221,14 @@ export class LocalBashExecutor extends ShellExecutor {
     maxOutputBytes: z.number().default(64_000),
     maxSpillBytes: z.number().default(DEFAULT_MAX_SPILL_BYTES),
     graceMs: z.number().default(DEFAULT_GRACE_MS),
+    shellPaths: z.array(z.object({
+      path: z.string(),
+      syntax: z.union(['bash', 'dash', 'zsh', 'fish', 'ash', 'posix'] as const),
+    })).default([]),
+    defaultShell: z.string().default('bash'),
+    completionLimit: z.number().default(200),
+    shellSelection: z.boolean().default(true),
+    completionTimeoutMs: z.number().default(1_500),
   })
 
   /** The currently authoritative config: the settings section, or the composition entry. */
@@ -117,6 +237,23 @@ export class LocalBashExecutor extends ShellExecutor {
   /** Validated config (schemastery applied the defaults before construction). */
   get config(): ResolvedConfig {
     return this.source()
+  }
+
+  /** All built-in shell choices plus configured custom executable paths. */
+  override get executions(): readonly ShellExecution[] {
+    return shellExecutions(this.config.shellPaths)
+  }
+
+  /** The configured shell choice used by ordinary `ctx.shell` requests. */
+  override get defaultExecution(): ShellExecution {
+    const selected = this.resolveExecution(this.config.defaultShell)
+    if (selected === undefined) throw new Error(`bash-local: defaultShell ${JSON.stringify(this.config.defaultShell)} is unavailable`)
+    return selected
+  }
+
+  private resolveExecution(id: string | undefined): ShellExecution | undefined {
+    const requested = id ?? this.config.defaultShell
+    return this.executions.find(execution => execution.id === requested || execution.path === requested)
   }
 
   constructor(ctx: Context, config: Config) {
@@ -144,6 +281,10 @@ export class LocalBashExecutor extends ShellExecutor {
    * values and never re-default.
    */
   resolve(request: ShellExecRequest): ShellExecSpec {
+    const execution = this.resolveExecution(request.executionId)
+    if (execution === undefined) {
+      throw new Error(`bash-local: unknown shell execution ${JSON.stringify(request.executionId)}`)
+    }
     const timeoutMs = clampTimeout(
       request.timeoutMs,
       this.config.timeoutMs,
@@ -154,6 +295,7 @@ export class LocalBashExecutor extends ShellExecutor {
     assertPositiveFinite('request.stdoutMaxBytes', stdoutMaxBytes)
     return {
       command: request.command,
+      execution,
       workdir: request.workdir ?? this.config.cwd ?? process.cwd(),
       timeoutMs,
       stdoutMaxBytes,
@@ -208,8 +350,64 @@ export class LocalBashExecutor extends ShellExecutor {
     return { stdout, stderr }
   }
 
+  /**
+   * Run the selected shell's native command completion. Fish keeps its full
+   * grammar-aware `complete -C` behavior; bash and zsh provide command-name
+   * completion; dash, ash, and POSIX paths use executable names from PATH.
+   * Programmable adapters run through this executor's normal lifecycle, so a
+   * sandboxing subclass confines their exact selected-shell argv as well. PATH
+   * fallback enumeration uses the completion deadline and bounded scan.
+   */
+  override async complete(request: ShellCompletionRequest): Promise<readonly ShellCompletionCandidate[]> {
+    const execution = this.resolveExecution(request.executionId)
+    if (execution === undefined) throw new Error(`bash-local: unknown shell execution ${JSON.stringify(request.executionId)}`)
+    if (request.query.length > MAX_COMPLETION_QUERY_LENGTH || request.query.includes('\0')) {
+      throw new Error(`bash-local: completion query must be at most ${MAX_COMPLETION_QUERY_LENGTH} characters and contain no NUL`)
+    }
+    const requestedLimit = request.limit ?? this.config.completionLimit
+    if (!Number.isSafeInteger(requestedLimit) || requestedLimit <= 0) {
+      throw new Error('bash-local: completion limit must be a positive safe integer')
+    }
+    const limit = Math.min(requestedLimit, this.config.completionLimit)
+    const token = completionToken(request.query)
+    const workdir = request.cwd ?? this.config.cwd ?? process.cwd()
+    const command = completionCommand(execution.syntax)
+    if (command === undefined) {
+      using d = deadline(request.signal, this.config.completionTimeoutMs, 'BASH_COMPLETION_TIMEOUT')
+      try {
+        return await pathCompletions(token, workdir, limit, d.signal)
+      } catch {
+        return []
+      }
+    }
+    const env = execution.syntax === 'fish'
+      ? { SHELL_COMPLETE_QUERY: request.query }
+      : execution.syntax === 'bash'
+        ? { SHELL_COMPLETE_TOKEN: token }
+        : undefined
+    const result = await this.run(this.resolve({
+      command,
+      executionId: execution.id,
+      workdir,
+      timeoutMs: this.config.completionTimeoutMs,
+      stdoutMaxBytes: COMPLETION_STDOUT_MAX_BYTES,
+      ...request.signal !== undefined ? { signal: request.signal } : {},
+      ...env !== undefined ? { env } : {},
+    }))
+    if (result.exitCode !== 0 || result.signal !== null || result.timedOut || result.aborted) return []
+    if (execution.syntax === 'fish') return parseFishCompletionLines(result.stdout.text, limit)
+    return filterCommandCompletions(result.stdout.text, token, limit)
+  }
+
+  /** Build the direct `path -c command` argv for one resolved execution object. */
+  protected executionArgv(spec: ShellExecSpec): readonly string[] {
+    const execution = spec.execution
+    if (execution === undefined) throw new Error('bash-local: resolved spec has no shell execution object')
+    return [execution.path, '-c', spec.command]
+  }
+
   async run(spec: ShellExecSpec): Promise<ShellRunResult> {
-    return this.runArgv(spec, ['bash', '-c', spec.command])
+    return this.runArgv(spec, this.executionArgv(spec))
   }
 
   /**
@@ -240,7 +438,7 @@ export class LocalBashExecutor extends ShellExecutor {
   }
 
   start(spec: ShellExecSpec): ShellProcess {
-    return this.startArgv(spec, ['bash', '-c', spec.command])
+    return this.startArgv(spec, this.executionArgv(spec))
   }
 
   /**

@@ -6,6 +6,7 @@
 // convenient).
 
 import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
+import type { CommandShellProfile } from '@deepseek-ai/dsh-commands/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm/types'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
@@ -268,6 +269,8 @@ export interface CommandNode {
    * when omitted by the command or when the run fell outside the window.
    */
   args: string | null
+  /** Shell execution profile recorded by shell-bang, when this is a shell row. */
+  shellProfile?: CommandShellProfile
   /** Settlement outcome (done payload); null while the command is still executing. */
   outcome: {
     kind: 'success' | 'error'

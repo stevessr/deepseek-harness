@@ -75,6 +75,8 @@ export interface Config {
    * PowerShell 5.1), falling back to a bare `pwsh` resolved through PATH.
    */
   pwshPath?: string
+  /** POSIX shell selection controls are not served by the PowerShell provider. */
+  shellSelection?: boolean
 }
 
 /** The shape after schemastery applied the defaults (cwd/pwshPath have none). */
@@ -136,6 +138,7 @@ export class PwshLocalExecutor extends ShellExecutor {
     maxSpillBytes: z.number().default(DEFAULT_MAX_SPILL_BYTES),
     graceMs: z.number().default(DEFAULT_GRACE_MS),
     pwshPath: z.string(),
+    shellSelection: z.boolean().default(false),
   })
 
   /** The currently authoritative config: the settings section, or the composition entry. */
@@ -187,6 +190,9 @@ export class PwshLocalExecutor extends ShellExecutor {
    * `config.timeoutMs`, capped at `config.maxTimeoutMs`.
    */
   resolve(request: ShellExecRequest): ShellExecSpec {
+    if (request.executionId !== undefined) {
+      throw new Error(`pwsh-local: shell execution selection is unsupported (${JSON.stringify(request.executionId)})`)
+    }
     const timeoutMs = clampTimeout(
       request.timeoutMs,
       this.config.timeoutMs,

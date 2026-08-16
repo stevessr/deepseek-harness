@@ -35,11 +35,11 @@ export function GenericCommandCard({ node, t, runningSummary }: GenericCommandCa
   const summary = node.outcome === null
     ? runningSummary ?? t('command.running')
     : text ?? (node.outcome.kind === 'error' ? t('command.failed') : t('command.done'))
-  // Title is the bare command name: the row already reads `name · outcome`,
-  // and the dispatched line's own `/` and arguments only restate what the
-  // settlement text says (`permission · preset workspace-write`). A
-  // cross-window node whose run page fell out of the window has no name.
-  const title = node.name ?? t('command.title')
+  // Shell rows include the recorded execution id so replay does not infer it
+  // from current settings. A cross-window node whose run page fell out of the
+  // window has no name or profile.
+  const baseTitle = node.name ?? t('command.title')
+  const title = node.shellProfile === undefined ? baseTitle : `${baseTitle} · ${node.shellProfile.id}`
   const state = stateOf(node.outcome)
   const body = text !== undefined && text.includes('\n') ? text : null
   const open = expanded && body !== null

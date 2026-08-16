@@ -8,7 +8,10 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import type { ShellExecRequest, ShellExecSpec, ShellProcess, ShellRunResult } from './types.ts'
+import type {
+  ShellCompletionCandidate, ShellCompletionRequest, ShellExecRequest, ShellExecSpec, ShellExecution,
+  ShellProcess, ShellRunResult,
+} from './types.ts'
 
 /**
  * Settings namespace of this capability, owned here rather than by either
@@ -23,13 +26,17 @@ export const SHELL_SETTINGS_NAMESPACE = settingsNamespace('shell')
 
 export { DSH_ENV_PREFIX } from './types.ts'
 export type {
+  ShellCompletionCandidate,
+  ShellCompletionRequest,
   ShellExecRequest,
   ShellExecSpec,
+  ShellExecution,
   ShellProcess,
   ShellProcessRead,
   ShellProcessStatus,
   ShellRunResult,
   ShellSandboxInfo,
+  ShellSyntax,
   CollectedOutput,
   DshEnvironment,
   DshEnvironmentKey,
@@ -44,7 +51,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Abstract bash execution service. Subclass, implement the abstract methods,
+ * Abstract shell execution service. Subclass, implement the abstract methods,
  * and load the subclass as a plugin — it registers as `ctx.shell` (one
  * implementation per context; loading a second throws, which is cordis'
  * standard duplicate-service behavior).
@@ -74,6 +81,34 @@ export abstract class ShellExecutor extends Service {
    */
   get sandboxMode(): SandboxMode | undefined {
     return undefined
+  }
+
+  /**
+   * Execution objects available to shell-aware consumers such as shell-bang.
+   * Providers that do not expose selectable shells return an empty list.
+   * @returns the provider-owned executable choices.
+   */
+  get executions(): readonly ShellExecution[] {
+    return []
+  }
+
+  /**
+   * The execution object used when a request omits `executionId`.
+   * @returns the provider default, when one is exposed.
+   */
+  get defaultExecution(): ShellExecution | undefined {
+    return this.executions[0]
+  }
+
+  /**
+   * Complete one shell command line. The base seam returns no candidates so a
+   * provider can opt into grammar-aware completion without forcing it on every
+   * executor family.
+   * @param _request - shell line, execution selection, and bounded context.
+   * @returns provider candidates in display order.
+   */
+  complete(_request: ShellCompletionRequest): Promise<readonly ShellCompletionCandidate[]> {
+    return Promise.resolve([])
   }
 
   /**

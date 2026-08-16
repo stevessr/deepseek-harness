@@ -38,6 +38,22 @@ export interface CommandExecution {
   readonly result: CommandResult
 }
 
+/** Shell execution profile recorded on a shell command lifecycle. */
+export interface CommandShellProfile {
+  /** Provider-owned execution id. */
+  readonly id: string
+  /** Executable path or PATH name used for the command. */
+  readonly path: string
+  /** Grammar selected for completion and execution. */
+  readonly syntax: 'bash' | 'dash' | 'zsh' | 'fish' | 'ash' | 'posix'
+}
+
+/** Optional metadata written with a command/run event before the handler starts. */
+export interface CommandRunMetadata {
+  /** Shell execution profile recorded by a shell command producer. */
+  readonly shellProfile?: CommandShellProfile
+}
+
 /** Handler-free immutable command view returned to UI adapters. */
 export interface CommandDescriptor {
   /** Lowercase command name without the leading slash. */
@@ -84,8 +100,16 @@ declare module '@deepseek-ai/dsh-session/types' {
      * folding its own command records, a rich command card) never re-parses
      * a line. `args` is absent when the definition sets `recordInput: false`
      * because an authoritative domain event owns the input payload.
+      * A shell-bang command records `shellProfile` so replay does not infer the
+     * selected executable from current settings.
      */
-    'command/run': { commandId: CommandId; name: string; args?: string; source: CommandSource }
+    'command/run': {
+      commandId: CommandId
+      name: string
+      args?: string
+      source: CommandSource
+      shellProfile?: CommandShellProfile
+    }
     /**
      * The paired command settled. `kind`/`text` carry the handler's verbatim
      * outcome (a thrown/aborted handler settles as `kind: 'error'` with the

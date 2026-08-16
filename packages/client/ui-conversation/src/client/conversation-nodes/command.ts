@@ -44,6 +44,7 @@ function commandFromRun(match: ConversationMatch): CommandNode {
     commandId: data.commandId,
     name: data.name,
     args: data.args ?? null,
+    ...data.shellProfile === undefined ? {} : { shellProfile: data.shellProfile },
     outcome: null,
   }
 }
@@ -63,6 +64,7 @@ function commandFromDone(match: ConversationMatch, previous?: CommandNode): Comm
     commandId: data.commandId,
     name: previous?.name ?? null,
     args: previous?.args ?? null,
+    ...previous?.shellProfile === undefined ? {} : { shellProfile: previous.shellProfile },
     outcome: {
       kind: data.kind,
       ...data.text === undefined ? {} : { text: data.text },

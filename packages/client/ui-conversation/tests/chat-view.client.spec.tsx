@@ -1257,15 +1257,22 @@ describe('ChatView', () => {
   })
 
   it('renders command nodes as durable rows: settled text, error state, executing spinner, run-less soft-fall', () => {
-    // Settled success: the bare command name is the title, the outcome text
-    // the summary — neither the dispatched `/` nor its arguments reach the row
-    // (the settlement text already says what the command did).
+    // Settled success: the command name is the title, the outcome text the
+    // summary, and the recorded shell profile is part of the title when present.
     const settled = makeHarness({ nodes: [user(1, 'hi'), command({ args: ' now' })] })
     const view = render(<settled.ChatView {...settled.props} />)
     expect(view.getByText('plan')).toBeTruthy()
     expect(view.queryByText('/plan')).toBeNull()
     expect(view.queryByText('/plan now')).toBeNull()
     expect(view.getByText('已进入 plan mode')).toBeTruthy()
+
+    const shell = makeHarness({ nodes: [command({
+      name: 'shell',
+      shellProfile: { id: 'fish', path: 'fish', syntax: 'fish' },
+      outcome: { kind: 'success', text: '$ [fish] echo ok' },
+    })] })
+    const shellView = render(<shell.ChatView {...shell.props} />)
+    expect(shellView.getByText('shell · fish')).toBeTruthy()
 
     // Error outcome flips the row state; a text-less error gets the default copy.
     const failed = makeHarness({

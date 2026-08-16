@@ -6,11 +6,58 @@ bash 执行 seam 分为 Service Definition（[dsh-shell](../../packages/shell/sh
 
 源码：[`packages/shell/shell/src/types.ts`](../../packages/shell/shell/src/types.ts)
 
+## 执行对象与补全
+
+`ShellExecution` 标识可执行路径及其语法（`bash`、`dash`、`zsh`、`fish`、`ash` 或通用 `posix`）。提供方可以通过 `executions` 暴露对象列表，并通过 `defaultExecution` 选择默认对象；空列表表示提供方不支持 shell 选择。`ShellCompletionRequest` 选择同一个对象，并携带有界 query、cwd、数量上限和取消信号。本地 POSIX 提供方对 fish 使用原生语法补全，对 bash 与 zsh 使用命令名补全，对 dash、ash 以及显式配置为 `posix` 语法的自定义路径从 PATH 枚举可执行文件。每个自定义路径都必须声明语法。可编程补全适配器使用受管的 shell 执行路径，因此沙箱提供方会限制选定的可执行文件。
+
 ## 受管 shell 环境命名空间
 
 `DSH_*` 变量是归 Harness 所有的子进程事实。面向模型的 bash 工具通过 `ctx.shellEnv` 收集它们，再经由 `ShellExecRequest.dshEnv` 传递；子进程服务在合并当前快照之前会移除继承而来的 `DSH_*` 名称。`DshEnvironmentKey`／`DshEnvironment` 词汇归[子进程 seam](subprocess.md)所有，由 `dsh-shell` 重导出。
 
 ## 请求与规格：`resolve()` 拆分
+
+```ts type-equiv
+/** Shell grammar used by the completion provider. */
+type ShellSyntax = 'bash' | 'dash' | 'zsh' | 'fish' | 'ash' | 'posix'
+```
+
+```ts type-equiv
+/** One executable and its grammar used for shell command execution. */
+interface ShellExecution {
+  /** Stable selection key; built-ins use their executable name. */
+  readonly id: string
+  /** Executable path or a name resolved through PATH. */
+  readonly path: string
+  /** Grammar used to choose the completion strategy. */
+  readonly syntax: ShellSyntax
+}
+```
+
+```ts type-equiv
+/** One completion request for a selected shell execution object. */
+interface ShellCompletionRequest {
+  /** Complete shell command line at the caret. */
+  readonly query: string
+  /** Directory used for filesystem and shell completion context. */
+  readonly cwd?: string | undefined
+  /** Execution-object id; omitted selects the provider default. */
+  readonly executionId?: string | undefined
+  /** Maximum number of candidates returned by the provider. */
+  readonly limit?: number | undefined
+  /** Cancels the bounded completion subprocess. */
+  readonly signal?: AbortSignal | undefined
+}
+```
+
+```ts type-equiv
+/** One shell completion row. */
+interface ShellCompletionCandidate {
+  /** Candidate text; grammar-aware providers may return text relative to the current token. */
+  readonly name: string
+  /** Optional provider-supplied explanation. */
+  readonly description?: string
+}
+```
 
 该 seam 将**面向模型/插件的请求**（`workdir`/`timeoutMs`/`stdoutMaxBytes` 可选，由配置或请求策略补全）与执行器实际使用的**完全解析后的 spec**（这些字段均为必填）分开。工具层在二者之间调用 `ctx.shell.resolve(request)`（仓库的「包边界处显式优于隐式」规则）；`ShellExecSpec` 携带的是已解析的值。
 
@@ -23,6 +70,8 @@ bash 执行 seam 分为 Service Definition（[dsh-shell](../../packages/shell/sh
  */
 interface ShellExecRequest {
   command: string
+  /** Execution-object id; omitted selects the provider's configured default. */
+  executionId?: string | undefined
   /** Working directory override (default: implementation-configured). */
   workdir?: string | undefined
   /** Timeout override in milliseconds (implementations cap it). */
@@ -73,6 +122,8 @@ interface ShellExecRequest {
  */
 interface ShellExecSpec {
   command: string
+  /** Selected execution object, when the provider exposes one. */
+  execution?: ShellExecution | undefined
   workdir: string
   timeoutMs: number
   /**
@@ -232,7 +283,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.shell` — `ShellExecutor` (abstract seam)
 
-Abstract bash execution service. Subclass, implement the abstract methods, and load the subclass as a plugin — it registers as `ctx.shell` (one implementation per context; loading a second throws, which is cordis' standard duplicate-service behavior).
+Abstract shell execution service. Subclass, implement the abstract methods, and load the subclass as a plugin — it registers as `ctx.shell` (one implementation per context; loading a second throws, which is cordis' standard duplicate-service behavior).
 
 Implementations must honor these semantics:
 
@@ -242,6 +293,15 @@ Implementations must honor these semantics:
 - A still-running background process is stopped and awaited when its owning composition tears down. With the subprocess seam that boundary is `ctx.subprocess` disposal, so a background process survives an executor-only reload.
 
 ```ts cordis-catalog
+/**
+ * Complete one shell command line. The base seam returns no candidates so a
+ * provider can opt into grammar-aware completion without forcing it on every
+ * executor family.
+ * @param _request - shell line, execution selection, and bounded context.
+ * @returns provider candidates in display order.
+ */
+complete(_request: ShellCompletionRequest): Promise<readonly ShellCompletionCandidate[]>
+
 /**
  * Apply implementation-owned defaults and caps to a request before execution.
  * @param request - the caller's request; omitted fields get this
@@ -266,7 +326,7 @@ abstract run(spec: ShellExecSpec): Promise<ShellRunResult>
 abstract start(spec: ShellExecSpec): ShellProcess
 ```
 
-Source: [`packages/shell/shell/src/index.ts:65`](../../packages/shell/shell/src/index.ts)
+Source: [`packages/shell/shell/src/index.ts:72`](../../packages/shell/shell/src/index.ts)
 
 <a id="ctxshellenv--shellenvregistry"></a>
 

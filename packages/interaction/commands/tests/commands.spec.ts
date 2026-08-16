@@ -320,6 +320,33 @@ describe('CommandRuntime', () => {
     ])
   })
 
+  it('logs pre-handler run metadata and exposes it to the handler', async () => {
+    const ctx = await mount()
+    const { agent } = await mintAgentScope(ctx, 'a')
+    const profile = { id: 'fish', path: 'fish', syntax: 'fish' as const }
+    const seen = vi.fn()
+    ctx.commands.register({
+      name: 'profiled',
+      description: 'Profiled command',
+      runMetadata: (context) => {
+        expect(context.agent).toBe(agent)
+        return { shellProfile: profile }
+      },
+      handler: (invocation) => {
+        seen(invocation.runMetadata)
+        return { kind: 'success', text: 'profiled' }
+      },
+    })
+
+    await ctx.commands.execute(agent, '/profiled', new AbortController().signal)
+
+    expect(lifecycleOf(agent)).toMatchObject([
+      { type: 'command/run', data: { shellProfile: profile } },
+      { type: 'command/done', data: { kind: 'success', text: 'profiled' } },
+    ])
+    expect(seen).toHaveBeenCalledWith({ shellProfile: profile })
+  })
+
   it('preserves an earlier authoritative domain-event reference on successful settlement', async () => {
     const ctx = await mount()
     const { agent } = await mintAgentScope(ctx, 'a')

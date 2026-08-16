@@ -98,6 +98,20 @@ describe('the provider hand-off', () => {
     }])
   })
 
+  it('confines the selected custom shell argv instead of hardcoding bash', async () => {
+    const { bash, calls } = await setup({ shellPaths: [{ path: '/bin/sh', syntax: 'posix' }], defaultShell: '/bin/sh' })
+    const result = await bash.run(bash.resolve({ command: 'printf custom' }))
+    expect(result.stdout.text).toBe('custom')
+    expect(calls[0]?.argv).toEqual(['/bin/sh', '-c', 'printf custom'])
+  })
+
+  it('confines programmable completion through the selected shell argv', async () => {
+    const { bash, calls } = await setup()
+    const candidates = await bash.complete({ query: 'ec', executionId: 'bash' })
+    expect(candidates.some(candidate => candidate.name === 'echo')).toBe(true)
+    expect(calls[0]?.argv).toEqual(['bash', '-c', 'compgen -c -- "$SHELL_COMPLETE_TOKEN"'])
+  })
+
   it('hands the provider\'s returned argv directly to ctx.subprocess.spawn', async () => {
     const returnedArgv = ['env', 'DSH_WRAP=1', 'bash', '-c', 'printf "%s" "$DSH_WRAP"']
     const { ctx, bash } = await setup({}, () => ({ argv: returnedArgv, enforcement: 'full', denialSignatures: UNIX_SIGNATURES, runnerFailureRules: RUNNER_FAILURE }))
@@ -514,12 +528,15 @@ describe('result facts', () => {
     expect(result.sandbox).toEqual({ mode: 'read-only', denied: false, enforcement: 'full' })
   })
 
-  it('reports a real permission failure as a sandbox denial with the mode it ran under', async () => {
+  it.skipIf(process.getuid?.() === 0)('reports a real permission failure as a sandbox denial with the mode it ran under', async () => {
     const { bash } = await setup()
     const lockedDir = join(mkdtempSync(join(tmpdir(), 'dsh-sandbox-denied-')), 'locked')
     mkdirSync(lockedDir)
     chmodSync(lockedDir, 0o555)
-    const result = await bash.run(bash.resolve({ command: `echo x > ${lockedDir}/f` }))
+    const result = await bash.run(bash.resolve({
+      command: `echo x > ${lockedDir}/f`,
+      env: { LC_ALL: 'C', LANG: 'C' },
+    }))
     expect(result.exitCode).not.toBe(0)
     expect(result.sandbox).toEqual({ mode: 'read-only', denied: true, enforcement: 'full' })
   })
