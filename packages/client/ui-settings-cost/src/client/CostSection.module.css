@@ -177,6 +177,10 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+.editorInput {
+  width: 100%;
+}
+
 .selectorRow {
   display: flex;
   align-items: center;
