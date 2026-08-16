@@ -4,7 +4,7 @@ import type { CostUsageQuery } from '@deepseek-ai/dsh-cost/client'
 import type { RpcResponse, SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   buildCostUsageQuery, COST_SETTINGS_NAMESPACE, CostSettingsStore, DEFAULT_COST_SELECTION,
-  formatBucketLabel, formatTokens, formatUsd, messageOf, SERIES_LIMIT,
+  formatBucketLabel, formatTokens, formatUsd, messageOf, SERIES_LIMIT, totalInputTokens,
 } from '../src/client/store.ts'
 
 let nextRpc = 0
@@ -118,6 +118,10 @@ function api(overrides: FaceOverrides = {}) {
 }
 
 describe('CostSettingsStore', () => {
+  it('includes cache reads and writes in total input volume', () => {
+    expect(totalInputTokens({ inputTokens: 100, cacheReadTokens: 80, cacheWriteTokens: 4 })).toBe(184)
+  })
+
   it('joins the summary, pricing surface, and the cost namespace', async () => {
     const { face } = api()
     const store = new CostSettingsStore(face)

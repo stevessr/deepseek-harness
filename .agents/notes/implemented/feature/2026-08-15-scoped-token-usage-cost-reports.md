@@ -14,7 +14,7 @@ The `usageCost` projection stores provider route, whole-log model totals, and pe
 
 The cost summary request is a discriminated scope union: `all`, `workspace` by exact `SessionHeader.cwd`, or `session` by branded session id. It also selects `day`, `week`, or `month` buckets and the `api` or `model` dimension. Weeks begin on Monday. Responses carry complete-scope `rows` and `totals` plus newest-first `buckets`; series limits trim buckets without trimming whole-scope totals.
 
-The Web API validates required scope targets at the wire boundary. The settings client exposes the three selector families, resolves default workspace/session targets from framework hooks, shows token classes with secondary spend, and renders a bucket table. The client fixture mirrors host-local calendar bucketing so GUI tests exercise the same response fields as the host.
+The Web API validates required scope targets at the wire boundary. The settings client exposes the three selector families, resolves default workspace/session targets from framework hooks, shows total input volume alongside its separate billing classes and secondary spend, and renders a bucket table. The client fixture mirrors host-local calendar bucketing so GUI tests exercise the same response fields as the host.
 
 ## Alternatives considered
 

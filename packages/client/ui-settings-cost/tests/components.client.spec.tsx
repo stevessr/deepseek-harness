@@ -219,6 +219,7 @@ describe('CostSection', () => {
     await renderSection(face as never)
     expect(screen.getByText('费用统计')).toBeDefined()
     expect(screen.getAllByText('$1.23').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('1.03M').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('1.00M').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('500K').length).toBeGreaterThanOrEqual(2)
     // Usage row + series column header + pricing rows repeat the model id.

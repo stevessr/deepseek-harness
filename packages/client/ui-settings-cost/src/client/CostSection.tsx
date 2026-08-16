@@ -19,7 +19,7 @@ import type { SessionListState, WorkspaceListState } from '@deepseek-ai/dsh-clie
 import { Button, IconPlusOutline16, Input, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-web-react'
 import {
-  CostSettingsStore, DEFAULT_COST_SELECTION, formatBucketLabel, formatTokens, formatUsd,
+  CostSettingsStore, DEFAULT_COST_SELECTION, formatBucketLabel, formatTokens, formatUsd, totalInputTokens,
   type CostUsageSelection,
 } from './store.ts'
 import type { CostSettingsState } from './store.ts'
@@ -163,7 +163,7 @@ function SeriesCell({ bucket, groupKey }: { bucket: CostSeriesBucket; groupKey: 
   if (group === undefined) return <span className={styles['seriesDash']}>–</span>
   return (
     <span className={styles['seriesCell']}>
-      <span>{formatTokens(group.inputTokens + group.outputTokens + group.cacheReadTokens + group.cacheWriteTokens)}</span>
+      <span>{formatTokens(totalInputTokens(group) + group.outputTokens)}</span>
       <span className={styles['seriesCost']}>{formatUsd(group.costUsd)}</span>
     </span>
   )
@@ -409,6 +409,7 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
         <div className={styles['stats']}>
           <StatCell label={t('totalCost')} value={formatUsd(summary.totals.costUsd)} />
           <StatCell label={t('calls')} value={formatTokens(summary.totals.calls)} />
+          <StatCell label={t('totalInputTokens')} value={formatTokens(totalInputTokens(summary.totals))} />
           <StatCell label={t('inputTokens')} value={formatTokens(summary.totals.inputTokens)} />
           <StatCell label={t('outputTokens')} value={formatTokens(summary.totals.outputTokens)} />
           <StatCell label={t('cacheReadTokens')} value={formatTokens(summary.totals.cacheReadTokens)} />
@@ -478,6 +479,7 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
                 <tr>
                   <th>{t('group')}</th>
                   <th>{t('calls')}</th>
+                  <th>{t('totalInputTokens')}</th>
                   <th>{t('inputTokens')}</th>
                   <th>{t('outputTokens')}</th>
                   <th>{t('cacheReadTokens')}</th>
@@ -491,6 +493,7 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
                   <tr key={row.key}>
                     <td>{row.key}</td>
                     <td>{formatTokens(row.calls)}</td>
+                    <td>{formatTokens(totalInputTokens(row))}</td>
                     <td>{formatTokens(row.inputTokens)}</td>
                     <td>{formatTokens(row.outputTokens)}</td>
                     <td>{formatTokens(row.cacheReadTokens)}</td>
@@ -527,8 +530,7 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
                     ))}
                     <td>
                       <span className={styles['seriesCell']}>
-                        <span>{formatTokens(bucket.totals.inputTokens + bucket.totals.outputTokens
-                          + bucket.totals.cacheReadTokens + bucket.totals.cacheWriteTokens)}</span>
+                        <span>{formatTokens(totalInputTokens(bucket.totals) + bucket.totals.outputTokens)}</span>
                         <span className={styles['seriesCost']}>{formatUsd(bucket.totals.costUsd)}</span>
                       </span>
                     </td>

@@ -121,6 +121,19 @@ export function formatTokens(tokens: number): string {
 }
 
 /**
+ * Add uncached input, cache-read, and cache-write tokens into the total prompt volume.
+ * @param usage - one cost summary usage record.
+ * @returns all provider-reported input-side tokens for the record.
+ */
+export function totalInputTokens(usage: {
+  inputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}): number {
+  return usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens
+}
+
+/**
  * Format one series bucket's label from its start and end epoch milliseconds.
  * @param start - bucket start.
  * @param end - bucket end (exclusive).

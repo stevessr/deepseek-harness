@@ -14,7 +14,7 @@ cost 能力需要回答 token 用量发生在哪个范围、发生在什么时�
 
 费用汇总请求使用带判别字段的范围联合类型：`all` 汇总全部会话，`workspace` 精确匹配 `SessionHeader.cwd`，`session` 按带品牌的会话 id 精确匹配。请求还选择 `day`、`week` 或 `month`，以及 `api` 或 `model` 分组。每周从周一开始。响应提供完整范围的 `rows` 和 `totals`，以及按最新优先排列的 `buckets`；限制只裁剪时间序列，不裁剪完整范围的合计。
 
-Web API 在 wire 边界校验范围所需的目标。设置客户端通过三个选择器族提供范围、时间粒度和分组，从框架 hook 解析默认工作区或会话目标，展示各 token 类别和次要费用，并渲染时间桶表。客户端 fixture 复刻主机本地日历分桶，使 GUI 测试使用与 host 相同的响应字段。
+Web API 在 wire 边界校验范围所需的目标。设置客户端通过三个选择器族提供范围、时间粒度和分组，从框架 hook 解析默认工作区或会话目标，同时展示输入 token 合计、分离的记账类别和次要费用，并渲染时间桶表。客户端 fixture 复刻主机本地日历分桶，使 GUI 测试使用与 host 相同的响应字段。
 
 ## Alternatives considered
 
