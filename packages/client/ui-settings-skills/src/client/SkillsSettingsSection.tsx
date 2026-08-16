@@ -67,6 +67,7 @@ function SkillRow(props: {
       <label className={css.mode}>
         <span>{t('modeLabel')}</span>
         <select
+          className={css.select}
           value={mode}
           disabled={disabled}
           aria-label={`${entry.name}: ${t(modeKey(mode))}`}
