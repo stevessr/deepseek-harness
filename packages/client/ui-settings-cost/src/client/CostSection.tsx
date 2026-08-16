@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {
-  CostSeriesBucket, CostUsageDimension, CostUsageGranularity,
+  CostSummary, CostUsageDimension, CostUsageGranularity,
   CostUsageScope, PriceSource, PricingProfile, PricingRow,
 } from '@deepseek-ai/dsh-cost/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
@@ -107,7 +107,8 @@ function SegmentedRow({ label, options, value, onSelect }: {
 }
 
 /** One labeled dropdown picker over menu entries. */
-function Picker({ label, items, selectedId, onSelect, t }: {
+function Picker({ kind, label, items, selectedId, onSelect, t }: {
+  kind: 'workspace' | 'session'
   label: string
   items: readonly { id: string; label: string }[]
   selectedId: string | undefined
@@ -117,17 +118,19 @@ function Picker({ label, items, selectedId, onSelect, t }: {
   const [open, setOpen] = useState(false)
   const selected = items.find(item => item.id === selectedId)
   return (
-    <div className={styles['selectorRow']}>
+    <div className={styles['selectorRow']} data-cost-picker={kind}>
       <span className={styles['selectorLabel']}>{label}</span>
       <Menu
         open={open}
         align="start"
+        className={styles['pickerMenu'] ?? ''}
         anchor={(
           <Button
             size="sm"
             variant="ghost"
             aria-haspopup="menu"
             aria-expanded={open}
+            aria-label={`${label}: ${selected?.label ?? t('pickerEmpty')}`}
             onClick={() => { setOpen(previous => !previous) }}
           >
             {selected?.label ?? t('pickerEmpty')}
@@ -153,19 +156,167 @@ function resolveSelection(
     const workspacePath = selection.workspacePath ?? defaultWorkspacePath
     return workspacePath === undefined ? null : { ...selection, workspacePath }
   }
-  const sessionId = selection.sessionId ?? defaultSessionId
-  return sessionId === undefined ? null : { ...selection, sessionId }
+  const hasExplicitSessionContext = selection.sessionId !== undefined || selection.workspacePath !== undefined
+  const sessionId = selection.sessionId ?? (hasExplicitSessionContext ? undefined : defaultSessionId)
+  if (sessionId === undefined) return null
+  const workspacePath = selection.workspacePath
+    ?? (selection.sessionId === undefined ? defaultWorkspacePath : undefined)
+  return workspacePath === undefined ? { ...selection, sessionId } : { ...selection, sessionId, workspacePath }
 }
 
-/** One group cell of the usage series table: token volume and spend. */
-function SeriesCell({ bucket, groupKey }: { bucket: CostSeriesBucket; groupKey: string }): ReactNode {
-  const group = bucket.groups.find(candidate => candidate.key === groupKey)
-  if (group === undefined) return <span className={styles['seriesDash']}>–</span>
+const CHART_WIDTH = 720
+const CHART_HEIGHT = 280
+const CHART_LEFT = 52
+const CHART_RIGHT = 16
+const CHART_TOP = 18
+const CHART_BOTTOM = 42
+const SERIES_COLOR_COUNT = 4
+
+type UsageRecord = {
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+}
+
+/** Token volume plotted for a usage record, including all input-side classes. */
+function usageVolume(usage: UsageRecord): number {
+  return totalInputTokens(usage) + usage.outputTokens
+}
+
+/** X coordinate for a chronological point in the chart. */
+function chartX(index: number, count: number): number {
+  const width = CHART_WIDTH - CHART_LEFT - CHART_RIGHT
+  return CHART_LEFT + (count <= 1 ? width / 2 : (index / (count - 1)) * width)
+}
+
+/** Y coordinate for a non-negative token volume. */
+function chartY(value: number, maxValue: number): number {
+  const height = CHART_HEIGHT - CHART_TOP - CHART_BOTTOM
+  return CHART_TOP + height - (Math.max(0, Math.min(value, maxValue)) / maxValue) * height
+}
+
+/** Build an SVG line path from chronological values. */
+function linePath(values: readonly number[], maxValue: number): string {
+  return values.map((value, index) => `${index === 0 ? 'M' : 'L'} ${chartX(index, values.length)} ${chartY(value, maxValue)}`).join(' ')
+}
+
+/** Build the filled area beneath a chronological value series. */
+function areaPath(values: readonly number[], maxValue: number): string {
+  const baseline = CHART_HEIGHT - CHART_BOTTOM
+  const lastX = chartX(values.length - 1, values.length)
+  const firstX = chartX(0, values.length)
+  return `${linePath(values, maxValue)} L ${lastX} ${baseline} L ${firstX} ${baseline} Z`
+}
+
+/** Keep date labels legible by showing no more than six x-axis ticks. */
+function chartTickIndexes(count: number): readonly number[] {
+  if (count <= 6) return Array.from({ length: count }, (_, index) => index)
+  const step = Math.ceil((count - 1) / 5)
+  const indexes = [0]
+  for (let index = step; index < count - 1; index += step) indexes.push(index)
+  indexes.push(count - 1)
+  return [...new Set(indexes)]
+}
+
+/** Usage timeline rendered as a total area with one line per selected group. */
+function UsageTimelineChart({ summary, granularity, t }: {
+  summary: CostSummary
+  granularity: CostUsageGranularity
+  t: CostT
+}): ReactNode {
+  const buckets = [...summary.buckets].reverse()
+  const labels = buckets.map(bucket => formatBucketLabel(bucket.start, bucket.end, granularity))
+  const totals = buckets.map(bucket => usageVolume(bucket.totals))
+  const maxValue = Math.max(1, ...totals)
+  const chartTotal = totals.reduce((sum, value) => sum + value, 0)
+  const chartCost = buckets.reduce((sum, bucket) => sum + bucket.totals.costUsd, 0)
+  const series = summary.rows.map((row, seriesIndex) => {
+    const values = buckets.map((bucket) => {
+      const group = bucket.groups.find(candidate => candidate.key === row.key)
+      return group === undefined ? 0 : usageVolume(group)
+    })
+    const costs = buckets.map(bucket => bucket.groups.find(candidate => candidate.key === row.key)?.costUsd ?? 0)
+    return { key: row.key, values, costs, colorIndex: seriesIndex % SERIES_COLOR_COUNT }
+  })
+  const tickIndexes = chartTickIndexes(buckets.length)
+  const yTicks = [maxValue, maxValue / 2, 0]
+  const plotRight = CHART_WIDTH - CHART_RIGHT
+  const plotBottom = CHART_HEIGHT - CHART_BOTTOM
+
   return (
-    <span className={styles['seriesCell']}>
-      <span>{formatTokens(totalInputTokens(group) + group.outputTokens)}</span>
-      <span className={styles['seriesCost']}>{formatUsd(group.costUsd)}</span>
-    </span>
+    <figure className={styles['seriesChart']} data-cost-timeline>
+      <figcaption className={styles['chartCaption']}>
+        <span>{t('seriesChartDescription')}</span>
+        <strong>{formatTokens(chartTotal)} · {formatUsd(chartCost)}</strong>
+      </figcaption>
+      <div className={styles['chartFrame']}>
+        <svg
+          className={styles['chartSvg']}
+          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+          role="img"
+          aria-label={t('seriesChartDescription')}
+        >
+          <title>{t('seriesTitle')}</title>
+          <desc>{t('seriesChartDescription')}</desc>
+          {yTicks.map((value, index) => {
+            const y = chartY(value, maxValue)
+            return (
+              <g key={`y-${index}`}>
+                <line className={styles['chartGrid']} x1={CHART_LEFT} x2={plotRight} y1={y} y2={y} />
+                <text className={styles['chartAxisLabel']} x={CHART_LEFT - 8} y={y + 4} textAnchor="end">
+                  {formatTokens(value)}
+                </text>
+              </g>
+            )
+          })}
+          <path className={styles['seriesArea']} d={areaPath(totals, maxValue)} />
+          <path className={styles['totalLine']} d={linePath(totals, maxValue)} />
+          {series.map(entry => (
+            <g key={entry.key}>
+              <path className={styles[`seriesLine${entry.colorIndex}`]} d={linePath(entry.values, maxValue)} />
+              {entry.values.map((value, index) => (
+                <circle
+                  key={`${entry.key}-${index}`}
+                  className={styles[`seriesPoint${entry.colorIndex}`]}
+                  cx={chartX(index, buckets.length)}
+                  cy={chartY(value, maxValue)}
+                  r="3"
+                >
+                  <title>
+                    {`${labels[index] ?? ''} · ${entry.key}: ${formatTokens(value)} (${formatUsd(entry.costs[index] ?? 0)})`}
+                  </title>
+                </circle>
+              ))}
+            </g>
+          ))}
+          <line className={styles['chartAxis']} x1={CHART_LEFT} x2={plotRight} y1={plotBottom} y2={plotBottom} />
+          {tickIndexes.map(index => (
+            <text
+              key={`x-${index}`}
+              className={styles['chartAxisLabel']}
+              x={chartX(index, buckets.length)}
+              y={CHART_HEIGHT - 12}
+              textAnchor={index === 0 ? 'start' : index === buckets.length - 1 ? 'end' : 'middle'}
+            >
+              {labels[index] ?? ''}
+            </text>
+          ))}
+        </svg>
+      </div>
+      <div className={styles['chartLegend']} role="list">
+        <span className={styles['legendItem']} role="listitem">
+          <span className={styles['totalSwatch']} aria-hidden="true" />
+          {t('seriesTotal')}
+        </span>
+        {series.map(entry => (
+          <span className={styles['legendItem']} role="listitem" key={entry.key}>
+            <span className={`${styles['seriesSwatch']} ${styles[`seriesSwatch${entry.colorIndex}`]}`} aria-hidden="true" />
+            {entry.key}
+          </span>
+        ))}
+      </div>
+    </figure>
   )
 }
 
@@ -304,6 +455,12 @@ export function CostSection(props: CostSectionProps): ReactNode {
   return <Loaded injected={{ controller, useSnapshot }} runtime={props} t={t} />
 }
 
+interface SessionPickerItem {
+  id: SessionId
+  label: string
+  workspacePath?: string
+}
+
 function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runtime: CostSectionProps; t: CostT }): ReactNode {
   const { controller } = injected
   const state = injected.useSnapshot(snapshot => snapshot)
@@ -341,17 +498,73 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
   const currentCwd = sessions?.current === undefined ? undefined : sessions.byId[sessions.current]?.cwd
   const workspaceItems = (workspaces?.items ?? []).map(workspace => ({ id: workspace.path, label: workspace.title }))
   const defaultWorkspacePath = workspaceItems.find(item => item.id === currentCwd)?.id ?? workspaceItems[0]?.id
-  const sessionItems = (sessions?.ids ?? []).map(id => sessions?.byId[id]).filter(summary => summary !== undefined)
-    .map(summary => ({ id: summary.id, label: summary.displayTitle }))
+  const workspaceSessionPaths = new Map<string, string>()
+  for (const workspace of workspaces?.items ?? []) {
+    for (const sessionId of workspace.sessionIds) workspaceSessionPaths.set(String(sessionId), workspace.path)
+  }
+  const sessionItems: SessionPickerItem[] = []
+  for (const id of sessions?.ids ?? []) {
+    const session = sessions?.byId[id]
+    if (session === undefined) continue
+    const workspacePath = workspaceSessionPaths.get(String(session.id))
+    sessionItems.push(workspacePath === undefined
+      ? { id: session.id, label: session.displayTitle }
+      : { id: session.id, label: session.displayTitle, workspacePath })
+  }
   const defaultSessionId = (sessions?.current !== undefined ? sessions.byId[sessions.current]?.id : undefined)
     ?? sessionItems[0]?.id
   const resolved = resolveSelection(selection, defaultWorkspacePath, defaultSessionId)
   const scopeEmpty = resolved === null
+  const selectedWorkspacePath = selection.scope === 'session'
+    ? resolved?.workspacePath
+      ?? selection.workspacePath
+      ?? (selection.sessionId === undefined ? defaultWorkspacePath : undefined)
+    : undefined
+  const sessionPickerItems = selectedWorkspacePath === undefined
+    ? sessionItems
+    : sessionItems.filter(item => item.workspacePath === selectedWorkspacePath)
 
   const applySelection = (next: CostUsageSelection): void => {
     setSelection(next)
     const nextResolved = resolveSelection(next, defaultWorkspacePath, defaultSessionId)
     if (nextResolved !== null) void controller.load(nextResolved)
+  }
+
+  const changeScope = (scope: CostUsageScope): void => {
+    const next: CostUsageSelection = { ...selection, scope }
+    if (scope === 'session' && next.sessionId === undefined) {
+      const preferred = selection.scope === 'workspace' && next.workspacePath !== undefined
+        ? sessionItems.find(item => item.workspacePath === next.workspacePath)
+        : sessionItems.find(item => item.id === defaultSessionId)
+          ?? sessionItems.find(item => item.workspacePath === defaultWorkspacePath)
+          ?? sessionItems[0]
+      if (preferred === undefined) {
+        delete next.sessionId
+      } else {
+        next.sessionId = preferred.id
+        if (preferred.workspacePath !== undefined) next.workspacePath = preferred.workspacePath
+      }
+    }
+    applySelection(next)
+  }
+
+  const changeWorkspace = (workspacePath: string): void => {
+    const next: CostUsageSelection = { ...selection, workspacePath }
+    if (selection.scope === 'session') {
+      const current = sessionItems.find(item => item.id === selection.sessionId && item.workspacePath === workspacePath)
+      const first = current ?? sessionItems.find(item => item.workspacePath === workspacePath)
+      if (first === undefined) delete next.sessionId
+      else next.sessionId = first.id
+    }
+    applySelection(next)
+  }
+
+  const changeSession = (sessionId: string): void => {
+    const next: CostUsageSelection = { ...selection, sessionId: sessionId as SessionId }
+    const session = sessionItems.find(item => item.id === sessionId)
+    if (session?.workspacePath !== undefined) next.workspacePath = session.workspacePath
+    else delete next.workspacePath
+    applySelection(next)
   }
 
   const openAdd = (): void => {
@@ -398,7 +611,6 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
     ? t('neverFetched')
     : t('fetchedAt').replace('{time}', new Date(pricing.fetchedAt).toLocaleString())
   const editorOpen = adding || editingModel !== undefined
-  const seriesColumns = summary === null ? [] : summary.rows.map(row => row.key)
 
   return (
     <div className={styles['section']}>
@@ -425,25 +637,37 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
           { value: 'session', label: t('scopeSession') },
         ]}
         value={selection.scope}
-        onSelect={(value) => { applySelection({ ...selection, scope: value as CostUsageScope }) }}
+        onSelect={(value) => { changeScope(value as CostUsageScope) }}
       />
       {selection.scope === 'workspace' && (
         <Picker
+          kind="workspace"
           label={t('workspacePicker')}
           items={workspaceItems}
           selectedId={resolved?.workspacePath}
-          onSelect={(id) => { applySelection({ ...selection, workspacePath: id }) }}
+          onSelect={changeWorkspace}
           t={t}
         />
       )}
       {selection.scope === 'session' && (
-        <Picker
-          label={t('sessionPicker')}
-          items={sessionItems}
-          selectedId={resolved?.sessionId}
-          onSelect={(id) => { applySelection({ ...selection, sessionId: id as SessionId }) }}
-          t={t}
-        />
+        <div className={styles['targetPickers']}>
+          <Picker
+            kind="workspace"
+            label={t('workspacePicker')}
+            items={workspaceItems}
+            selectedId={selectedWorkspacePath}
+            onSelect={changeWorkspace}
+            t={t}
+          />
+          <Picker
+            kind="session"
+            label={t('sessionPicker')}
+            items={sessionPickerItems}
+            selectedId={resolved?.sessionId}
+            onSelect={changeSession}
+            t={t}
+          />
+        </div>
       )}
       <SegmentedRow
         label={t('granularityLabel')}
@@ -511,35 +735,7 @@ function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runti
       <h2 className={styles['subtitle']}>{t('seriesTitle')}</h2>
       {summary === null || summary.buckets.length === 0
         ? <p className={styles['empty']}>{t('seriesEmpty')}</p>
-        : (
-          <div className={styles['seriesScroll']}>
-            <table className={styles['table']}>
-              <thead>
-                <tr>
-                  <th>{t('seriesBucket')}</th>
-                  {seriesColumns.map(key => <th key={key}>{key}</th>)}
-                  <th>{t('seriesTotal')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.buckets.map(bucket => (
-                  <tr key={bucket.start}>
-                    <td>{formatBucketLabel(bucket.start, bucket.end, selection.granularity)}</td>
-                    {seriesColumns.map(key => (
-                      <td key={key}><SeriesCell bucket={bucket} groupKey={key} /></td>
-                    ))}
-                    <td>
-                      <span className={styles['seriesCell']}>
-                        <span>{formatTokens(totalInputTokens(bucket.totals) + bucket.totals.outputTokens)}</span>
-                        <span className={styles['seriesCost']}>{formatUsd(bucket.totals.costUsd)}</span>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        : <UsageTimelineChart summary={summary} granularity={selection.granularity} t={t} />}
 
       <div className={styles['pricingHead']}>
         <h2 className={styles['pricingTitle']}>{t('pricingTitle')}</h2>

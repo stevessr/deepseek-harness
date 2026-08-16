@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Section behavior over a scripted wire face: totals, usage and series tables
+ * Section behavior over a scripted wire face: totals, usage and timeline chart
  * over the scope/granularity/dimension selectors, the refresh action, and the
  * manual price editor.
  */
@@ -214,7 +214,7 @@ async function renderSection(face: Wire, store?: CostSettingsStore) {
 }
 
 describe('CostSection', () => {
-  it('renders the totals strip, the usage table, the series, and the pricing table', async () => {
+  it('renders the totals strip, usage table, timeline chart, and pricing table', async () => {
     const { face } = api()
     await renderSection(face as never)
     expect(screen.getByText('费用统计')).toBeDefined()
@@ -228,13 +228,18 @@ describe('CostSection', () => {
     // The selectors and the series bucket.
     expect(screen.getByText('范围')).toBeDefined()
     expect(screen.getByText('全部')).toBeDefined()
-    expect(screen.getAllByText('时间').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('时间')).toBeDefined()
     expect(screen.getByText('天')).toBeDefined()
     expect(screen.getAllByText('分组').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('API')).toBeDefined()
     expect(screen.getAllByText('模型').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText('用量时间线')).toBeDefined()
+    expect(screen.getAllByText('用量时间线').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('合计')).toBeDefined()
+    const chart = document.querySelector('[data-cost-timeline]')
+    expect(chart).not.toBeNull()
+    expect(chart?.querySelector('svg')).not.toBeNull()
+    expect(chart?.querySelectorAll('path').length).toBeGreaterThan(0)
+    expect(chart?.querySelector('table')).toBeNull()
     // Pricing rows with display names and source badges.
     expect(screen.getByText('DeepSeek Chat')).toBeDefined()
     expect(screen.getByText('ghost')).toBeDefined()
@@ -296,6 +301,8 @@ describe('CostSection', () => {
     expect(sent).toEqual([{
       scope: 'session', sessionId: sid('fx-alpha'), granularity: 'day', dimension: 'model', limit: 30,
     }])
+    expect(screen.getByRole('button', { name: '工作区: fixture' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '会话: fixture session' })).toBeDefined()
     expect(screen.getAllByText('fixture session').length).toBeGreaterThan(0)
   })
 

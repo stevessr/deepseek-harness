@@ -8,11 +8,11 @@ Browser settings plugin for scoped token-use and spend reporting. It registers t
 
 The section presents Chinese controls for:
 
-- `全部`, `工作区`, and `会话` scope. Workspace reports match a selected workspace directory; session reports match a selected session id. The current session's workspace or id is the default target when available.
+- `全部`, `工作区`, and `会话` scope. Workspace reports match a selected workspace directory; session reports match a selected session id. Session scope keeps workspace and session pickers visible together, and the workspace picker filters the session choices. The current session's workspace or id is the default target when available.
 - `天`, `周`, and `月` calendar buckets.
 - `API` and `模型` grouping. API rows use the provider route; model rows use the provider model id.
 
-The summary table shows total input tokens (uncached input plus cache-read and cache-write tokens), the uncached input component, output, cache-read, cache-write, calls, and secondary spend. The timeline table shows total token volume and spend for each returned bucket and group. A scoped query carries a fixed presentation limit: 30 day buckets or 12 week/month buckets. The host retains whole-scope rows and totals when that limit trims the timeline. The billing fields remain separate so each price class is charged once.
+The summary table shows total input tokens (uncached input plus cache-read and cache-write tokens), the uncached input component, output, cache-read, cache-write, calls, and secondary spend. The usage timeline is a chronological area chart for total token volume with one line per API or model group; hovering a point shows that group's tokens and spend. A scoped query carries a fixed presentation limit: 30 day buckets or 12 week/month buckets. The host retains whole-scope rows and totals when that limit trims the timeline. The billing fields remain separate so each price class is charged once.
 
 The session and workspace target lists come from the framework's `useSessions` and `useWorkspaces` hooks. If a requested scope has no target, the page explains the missing session or workspace instead of sending an invalid query. The selected scope, target, granularity, and dimension live for the mounted page and are not persisted as user settings.
 
@@ -39,6 +39,6 @@ None. Changing selectors or manual price settings does not alter a model prompt 
 ## Known Limitations and Deferred Work
 
 - The page uses the host's calendar timezone and does not offer a timezone selector.
-- The timeline is a table rather than a chart and displays only periods returned by the host summary.
+- The timeline chart displays only periods returned by the host summary; total token volume is its primary scale and exact spend is available on each group point.
 - Selection state is mounted-page state; a reload or remount returns to 全部 / 天 / 模型.
 - The browser depends on the host session and workspace lists for target pickers; an unavailable list cannot be reconstructed from the cost response alone.

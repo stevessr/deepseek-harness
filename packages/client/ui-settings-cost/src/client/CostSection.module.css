@@ -197,22 +197,186 @@
   flex-wrap: wrap;
 }
 
-.seriesScroll {
-  overflow-x: auto;
+.targetPickers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.seriesCell {
+.targetPickers .selectorRow {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.targetPickers .selectorLabel {
+  min-width: 0;
+}
+
+.pickerMenu {
+  display: block;
+  min-width: 0;
+}
+
+.pickerMenu button {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.seriesChart {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-3);
 }
 
-.seriesCost {
+.chartCaption {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
 
-.seriesDash {
-  color: var(--dsw-alias-label-tertiary);
+.chartCaption > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.chartCaption strong {
+  flex: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.chartFrame {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chartSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 180px;
+}
+
+.chartGrid {
+  stroke: var(--dsw-alias-border-l2);
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+}
+
+.chartAxis {
+  stroke: var(--dsw-alias-border-l3);
+  stroke-width: 1;
+}
+
+.chartAxisLabel {
+  fill: var(--dsw-alias-label-tertiary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.seriesArea {
+  fill: var(--dsw-alias-state-business-tertiary);
+  opacity: 0.65;
+}
+
+.totalLine {
+  fill: none;
+  stroke: var(--dsw-alias-state-business-primary);
+  stroke-width: 2;
+  opacity: 0.7;
+}
+
+.seriesLine0,
+.seriesLine1,
+.seriesLine2,
+.seriesLine3 {
+  fill: none;
+  stroke-width: 2;
+}
+
+.seriesLine0,
+.seriesPoint0,
+.seriesSwatch0 {
+  stroke: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.seriesLine1,
+.seriesPoint1,
+.seriesSwatch1 {
+  stroke: var(--dsw-alias-state-success-primary);
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.seriesLine2,
+.seriesPoint2,
+.seriesSwatch2 {
+  stroke: var(--dsw-alias-state-warn-primary);
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.seriesLine3,
+.seriesPoint3,
+.seriesSwatch3 {
+  stroke: var(--dsw-alias-state-error-primary);
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.seriesPoint0,
+.seriesPoint1,
+.seriesPoint2,
+.seriesPoint3 {
+  fill: var(--dsw-alias-bg-layer-3);
+  stroke-width: 2;
+}
+
+.chartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.totalSwatch,
+.seriesSwatch {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  border-radius: 999px;
+}
+
+.totalSwatch {
+  height: 8px;
+  background: var(--dsw-alias-state-business-tertiary);
+  border: 1px solid var(--dsw-alias-state-business-primary);
+}
+
+.seriesSwatch {
+  height: 3px;
+}
+
+@media (max-width: 620px) {
+  .targetPickers {
+    grid-template-columns: 1fr;
+  }
 }

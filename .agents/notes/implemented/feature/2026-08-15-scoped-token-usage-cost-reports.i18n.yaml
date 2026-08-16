@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-15-scoped-token-usage-cost-reports.md
-2026-08-15-scoped-token-usage-cost-reports.md: f4701d62a65947c1f38ebc7b238e7edc7fca22ff
-2026-08-15-scoped-token-usage-cost-reports.zh.md: da1f391dae0987f5d3a59c28a1343db6fcfd0415
+2026-08-15-scoped-token-usage-cost-reports.md: bb9818387b42f58081f7f34fdf711f8ba6305842
+2026-08-15-scoped-token-usage-cost-reports.zh.md: e8a8cd2a431b8e732450b1b1d028eee81df739ff

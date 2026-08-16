@@ -14,7 +14,7 @@ The `usageCost` projection stores provider route, whole-log model totals, and pe
 
 The cost summary request is a discriminated scope union: `all`, `workspace` by exact `SessionHeader.cwd`, or `session` by branded session id. It also selects `day`, `week`, or `month` buckets and the `api` or `model` dimension. Weeks begin on Monday. Responses carry complete-scope `rows` and `totals` plus newest-first `buckets`; series limits trim buckets without trimming whole-scope totals.
 
-The Web API validates required scope targets at the wire boundary. The settings client exposes the three selector families, resolves default workspace/session targets from framework hooks, shows total input volume alongside its separate billing classes and secondary spend, and renders a bucket table. The client fixture mirrors host-local calendar bucketing so GUI tests exercise the same response fields as the host.
+The Web API validates required scope targets at the wire boundary. The settings client exposes the three selector families, resolves default workspace/session targets from framework hooks, shows total input volume alongside its separate billing classes and secondary spend, renders the timeline as a chronological total area with one line per API/model group, and keeps workspace and session target pickers visible together in session scope. The client fixture mirrors host-local calendar bucketing so GUI tests exercise the same response fields as the host.
 
 ## Alternatives considered
 
@@ -34,7 +34,7 @@ The projection retains one day record per model and the summary recomputes spend
 
 ## Testing
 
-The cost package covers projection, calendar, loader composition, and summary ladders, including all/workspace/session scopes, API/model grouping, day/week/month buckets, limits, and empty corpora. The API proxy tests cover payload forwarding and malformed scoped requests. The client store and component suites cover query construction, selectors, target defaults, sparse series rendering, and price writes.
+The cost package covers projection, calendar, loader composition, and summary ladders, including all/workspace/session scopes, API/model grouping, day/week/month buckets, limits, and empty corpora. The API proxy tests cover payload forwarding and malformed scoped requests. The client store and component suites cover query construction, selectors, target defaults, combined session target pickers, sparse timeline chart rendering, and price writes.
 
 ## Related
 
