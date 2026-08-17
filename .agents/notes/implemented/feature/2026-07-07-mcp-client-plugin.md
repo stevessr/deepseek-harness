@@ -26,7 +26,7 @@ MCP Client only (no server side — ACP already covers the "expose harness as an
 
 ### Plugin shape
 
-Namespace plugin (named exports `name`/`inject`/`Config`/`apply`, no `export default`). `inject: ['tools']`. Static mode connects one MCP server per `cordis.yml` entry, while manager mode accepts `servers` and reconciles the `mcp` settings namespace for a WebUI-managed server list.
+Namespace plugin (named exports `name`/`inject`/`Config`/`apply`, no `export default`). `inject: ['tools']`. Each MCP server is one plugin instance in `cordis.yml` — the same package loaded N times with different configs, like `dsh-tool-subagent`.
 
 ### Configuration
 
@@ -48,13 +48,6 @@ interface StreamableHttpConfig {
   serverName: string          // required namespace, ^[A-Za-z0-9_-]{1,32}$
   url: string
   headers?: Record<string, string>
-  oauth?: {
-    redirectUrl: string
-    clientName?: string
-    clientId?: string
-    clientSecretEnv?: string
-    scopes?: string[]
-  }
   toolCallTimeoutMs?: number  // default 60_000
 }
 
@@ -88,15 +81,9 @@ Example `cordis.yml` usage:
 
 The model sees `mcp__github__create_issue`, `mcp__github__search_code`, `mcp__web__search`.
 
-The settings-backed manager uses `ManagedMcpServerConfig` entries: static transport fields except `oauth`. The WebUI writes the complete `servers` array; the manager validates unique names, reserves each live namespace, and disposes or starts connections as committed settings change. An empty list keeps the manager loaded without opening a connection. Static composition remains the only source for explicit OAuth client metadata, and settings entries carrying `oauth` are rejected rather than silently ignored.
-
-Streamable HTTP may use the MCP SDK's OAuth 2.0 client support. `redirectUrl` is required when explicit OAuth metadata is configured; the client may use dynamic registration or a configured `clientId`. `clientSecretEnv` is a credential reference, requires `clientId`, and resolves through `ctx.credentials` so the secret never enters settings or the browser API. Dynamic client registration and token sets are persisted through the credential service under a server-specific reference; the PKCE verifier, pending OAuth state, and discovery state remain process-local. A WebServer makes HTTP connections OAuth-capable for automatic challenge discovery; their supervisor registers before its first connection settles regardless of `failOnStartupError`, keeping the Host and Web UI usable while authorization is pending.
-
-The root registry publishes sanitized OAuth status and the latest synchronized tool inventory to privileged Host methods and the Web settings page. It also exposes process-local reconnect and tool-selection controls. `/mcp/oauth/callback` accepts an authorization code and matching state, completes either the named server or the sole pending flow, returns fixed no-store text, and wakes the connection supervisor after the exchange. The Web card opens or copies the pending authorization URL, requests a manual reconnect, and changes the enabled state of synchronized tools; it never submits a code or state. Tokens, codes, PKCE verifiers, and client secrets are never returned to the browser.
-
 ### Lifecycle
 
-Static mode starts from `cordis.yml`. HMR (`@cordisjs/plugin-hmr`) provides hot-swap: editing the yml entry triggers dispose of the old instance (disconnects, unregisters tools, and discards pending OAuth, discovery, and tool-selection state) and creation of a new one (connects, discovers, registers, and restores persisted OAuth state). Manager mode watches committed `mcp` settings and applies the same lifecycle per server without restarting the Host. Public names are pure functions of `(serverName, rawName)`, so an HMR swap or settings edit that keeps `serverName` recreates identical model-facing names — session history and permission rules stay valid — and adding or removing an unrelated server never renames an existing tool.
+Boot-time from `cordis.yml`. HMR (`@cordisjs/plugin-hmr`) provides hot-swap: editing the yml entry triggers dispose of the old instance (disconnects, unregisters tools) and creation of a new one (connects, discovers, registers). No runtime-dynamic API for now. Public names are pure functions of `(serverName, rawName)`, so an HMR swap that keeps `serverName` recreates identical model-facing names — session history and permission rules stay valid — and adding or removing an unrelated server never renames an existing tool.
 
 ### Tool discovery and registration
 
@@ -154,11 +141,11 @@ Tools are never silently skipped; which tools are available never depends on plu
 A unified `execute` handler for all tools from one MCP server:
 
 1. Resolve `rawName` (the executor closes over it) and call `client.callTool({ name: rawName, arguments }, { signal: exec.signal })` with the configured timeout — the public name is never sent to the server.
-2. Map the result:
-   - Multiple `text` content blocks → join with `'\n'` into a single `TextBlock` (required: `flattenText` uses `join('')` without separator, so multiple blocks would lose inter-block boundaries).
-   - `image` content blocks → discard with a `ctx.logger.warn` (the harness has no image content block type; [drop-image Agent Note](../simplification/2026-07-04-drop-image-content-block.md)).
-   - `isError: true` → map to the harness `isError` result path (`{ content: [...], isError: true }`).
-3. Cancellation: `exec.signal` (from the agent loop's cancel) is passed through to the MCP SDK's `callTool`, which sends `$/cancelRequest` to the server.
+2. Preserve canonical success as `{ content: JsonValue[], structuredContent? }`; complete MCP JSON blocks remain the programmatic/Code Mode value. `isError: true` throws before any image persistence so the registry owns the failure path.
+3. Prepare a separate ordered Native projection. Text runs join with `'\n'`; resource links preserve name and URI as text; audio, embedded resources, malformed blocks, and unknown types become explicit diagnostics. If any image exists, the bridge strictly decodes the complete batch, resolves the calling agent's latest exact route, requires an attachment store plus explicit model image input, and delegates all-member validation and ordered persistence to `AttachmentStore.saveImages()`. Any decode, capability, or storage refusal renders every image as diagnostic text and returns no partial references.
+4. Keep `output.render` synchronous and pure. The executor stages its richer projection in a generation-local `WeakMap` keyed by the exact execution; `finalizeContent` installs it only when the registry's post-execute result still has the original canonical value and fallback content. A policy block, value replacement, or content replacement remains authoritative, and a re-sync cannot let an older generation consume new execution state.
+5. Code Mode receives the untouched canonical value. Its generic dispatch bridge defers a successful final content sequence containing an image through the outer `run_code` result, so MCP requires no private parent-token special case.
+6. Cancellation: `exec.signal` (from the agent loop's cancel) is passed through to the MCP SDK's `callTool`, exact-model lookup, and the pre-storage gate.
 
 ### Subprocess environment (stdio transport)
 
@@ -202,18 +189,25 @@ Rejected. The remote name is untrusted, non-unique across deployments, and chang
 
 Rejected. `flattenText()` in the DeepSeek serializer uses `join('')` (no separator) when flattening `ContentBlock[]` to wire format. Multiple text blocks would silently lose inter-block boundaries — a correctness bug. All existing tools return a single TextBlock; the MCP bridge follows suit.
 
-### Persist OAuth tokens in settings or browser storage
+### Replace the canonical MCP result with core `ContentBlock[]`
 
-Rejected. Settings and Web storage would expose bearer and refresh tokens to broader readers and require encryption and rotation rules. The MCP client instead stores tokens and dynamic registration in the credential provider, while transient authorization state stays process-local and a Host restart re-runs only the flow when no saved token is usable.
+Rejected. Programmatic callers need protocol-complete MCP blocks and `structuredContent`, while Native consumers need durable core images rather than base64. One canonical protocol value plus a separate projection preserves both contracts.
+
+### Add a generic RichContent service or perform I/O in `output.render`
+
+Rejected. Core already owns the role-neutral content vocabulary, and a second service would duplicate its logging and ordering contracts. `output.render` is pure, synchronous, and replayable, so attachment I/O belongs in async execution with an exact finalization handoff.
+
+### Let each image-returning tool special-case Code Mode parents
+
+Rejected. That couples leaf tools to composite-tool internals and misses future rich tools. The generic Code Mode bridge observes the final post-policy content and forwards image-bearing results uniformly.
 
 ## Testing
 
 Coverage is named per tier; each behavior lives at the cheapest tier that can express it.
 
-- **Unit** (`tests/mcp-client.spec.ts`, `tests/apply.spec.ts`, mocked MCP SDK): the `publicToolName` algorithm (clean, normalize, truncate-and-hash, determinism, distinct-identity separation), raw-vs-public wire discipline, cross-server and native-tool coexistence, duplicate-`serverName` load failure and reservation release, invalid-tool-list rejection, generation swap/rollback, failed-re-sync retention, result mapping, cancellation, OAuth configuration validation, state checks, code exchange, sanitized status, and credential lookup. 100% per-file coverage gates the package.
-- **Web/API**: Host tests pin privileged `mcp.oauth`, `mcp.reconnect`, and `mcp.setToolEnabled` methods plus the fixed callback response; component tests pin deferred OAuth status polling, absent, pending, authorized, and failure states without exposing secrets; manager tests pin settings reconciliation, namespace release, and nonblocking OAuth-capable startup.
-- **E2E** (`tests/mcp-client.e2e.ts`, keyless): the real MCP protocol against the in-repo fixture server, `@modelcontextprotocol/server-everything`, and `@modelcontextprotocol/server-filesystem` over stdio, and against an in-process `StreamableHTTPServerTransport` server over Streamable HTTP — discovery under the namespace, dotted-name normalization end to end, execution round-trips, duplicate-`serverName` rejection, disposal.
-- **Snapshot**: deliberately none. MCP tools introduce no new presentation shape — they register as raw `ToolDefinition`s and UI consumers use the generic-card fallback already pinned by their presentation suites. Adding an MCP server to a runnable snapshot composition would mutate its pinned system-prompt fixture and make every replay depend on spawning an external MCP server process for no new behavior. If a later change gives MCP tools their own render intent, that change names its snapshot coverage then.
+- **Unit** (`tests/mcp-client.spec.ts`, `tests/apply.spec.ts`, mocked MCP SDK): the `publicToolName` algorithm (clean, normalize, truncate-and-hash, determinism, distinct-identity separation), raw-vs-public wire discipline, cross-server and native-tool coexistence, duplicate-`serverName` load failure and reservation release, invalid-tool-list rejection, generation swap/rollback, failed-re-sync retention, lossless canonical results, mixed rich ordering, atomic malformed batches, exact capability/store refusal, explicit non-image diagnostics, post-execute policy precedence, cancellation, and config schema validation. 100% per-file coverage gates the package.
+- **E2E** (`tests/mcp-client.e2e.ts`, keyless): the real MCP protocol against the in-repo fixture server, `@modelcontextprotocol/server-everything`, and `@modelcontextprotocol/server-filesystem` over stdio, and against an in-process `StreamableHTTPServerTransport` server over Streamable HTTP — discovery under the namespace, dotted-name normalization end to end, execution round-trips, durable image save/read with base64 retained only in the canonical value, explicit refusal without an image route, duplicate-`serverName` rejection, and disposal.
+- **Snapshot**: the assembled ACP example owns the transport-visible inline-image transcript and the Code Mode image-forwarding transcript; package E2E owns the real MCP wire because the runnable snapshot must stay keyless and deterministic rather than spawning third-party server packages. MCP tool cards still use the generic-card fallback and require no package-specific UI snapshot.
 
 ## Consequences
 
@@ -223,6 +217,5 @@ Coverage is named per tier; each behavior lives at the cheapest tier that can ex
 - **MCP SDK stability**: the `@modelcontextprotocol/sdk` is still evolving; breaking changes require updating the bridge. The version is pinned, and the SDK is widely adopted (Claude Desktop, Cursor, VS Code) so breaking changes are unlikely to be silent.
 - **Tool schema quality**: MCP servers may expose poorly-described tools (vague descriptions, incomplete JSON schemas). The harness passes them through as-is — garbage-in-garbage-out; that is the server author's responsibility, not the bridge's.
 - **Stdio process management**: a misbehaving MCP server that ignores signals could wedge dispose. The Cordis fiber disposal has bounded quiescence; a stuck transport eventually times out at the framework level.
-- Crash recovery is automatic within the [reconnect budget](2026-08-06-mcp-client-auto-reconnect.md); manual reload remains the path after exhaustion or with `reconnect.enabled: false`, except that an OAuth-managed server offers a process-local manual reconnect control.
-- OAuth-enabled HTTP servers complete authorization through the Host callback and then enter the ordinary reconnect and discovery lifecycle. Pending authorization, discovery, and OAuth-card tool-selection state do not survive process restart; persisted tokens and dynamic client registration do.
-- The WebUI's MCP page is a settings client, not a second transport implementation: it writes validated non-OAuth server entries, while the Host manager owns credentials, OAuth state, connections, and tool registration.
+- Crash recovery is automatic within the [reconnect budget](2026-08-06-mcp-client-auto-reconnect.md); manual reload remains the path after exhaustion or with `reconnect.enabled: false`.
+- Image payloads can enter model context only through the shared durable attachment store and an exact positive route capability. Audio and embedded-resource payloads remain execution-local with explicit diagnostics.

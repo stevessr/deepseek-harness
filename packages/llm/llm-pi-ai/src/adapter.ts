@@ -37,7 +37,6 @@ import {
   LlmAdapter,
   LlmError,
   ReasoningEffortId,
-  ServiceTierId,
 } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions,
@@ -51,7 +50,6 @@ import type {
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
-import type { PiAiServiceTierCapability } from './catalog.ts'
 import { toPiContext } from './context.ts'
 import { toStreamChunks } from './stream.ts'
 
@@ -78,6 +76,11 @@ export interface PiAiAdapterOptions {
   resolveApiKey: (provider: string, profile: ResolvedPiAiProviderProfile) => Promise<string | undefined>
   /** Resolve the optional durable attachment service at request time. */
   resolveAttachments?: () => AttachmentStore | undefined
+  /**
+   * Observe one assistant history message degrading to provider-neutral
+   * conversion because its stored replay state is unusable by this build.
+   */
+  onReplayDegrade?: (detail: { provider: string; model: string; reason: string }) => void
 }
 
 /** Copy profile stream knobs into pi-ai's common option vocabulary. */
@@ -170,37 +173,6 @@ function reasoningInfo(
   }
 }
 
-/** Convert one pi-ai service-tier capability to generic selector metadata. */
-function serviceTierInfo(
-  capability: PiAiServiceTierCapability | undefined,
-): Pick<LlmResolvedModelInfo, 'serviceTiers'> | Record<string, never> {
-  if (capability === undefined) return {}
-  return {
-    serviceTiers: {
-      tiers: capability.tiers.map(tier => ({
-        id: ServiceTierId(tier.id),
-        name: tier.id === 'standard' ? 'Standard' : tier.id === 'fast' ? 'Fast' : tier.id === 'ultrafast' ? 'Ultrafast' : tier.id,
-      })),
-      ...capability.defaultTier === undefined ? {} : { defaultTier: ServiceTierId(capability.defaultTier) },
-    },
-  }
-}
-
-/** Resolve a selected Harness service tier to the pi-ai wire value. */
-function resolveServiceTier(
-  capability: PiAiServiceTierCapability | undefined,
-  selected: GenerateOptions['serviceTier'],
-  model: Model<Api>,
-): string | undefined {
-  if (selected === undefined) return undefined
-  const tier = capability?.tiers.find(candidate => candidate.id === selected)
-  if (tier !== undefined) return tier.wire
-  throw new LlmError(
-    `pi-ai provider "${model.provider}" model "${model.id}" does not support service tier "${selected}"`,
-    'UNSUPPORTED_SERVICE_TIER',
-  )
-}
-
 /** Merge deployment headers while removing case-insensitive attribution collisions. */
 function requestHeaders(headers: Readonly<Record<string, string>> | undefined): Record<string, string> {
   const attribution = attributionHeaders()
@@ -261,11 +233,7 @@ export class PiAiAdapter extends LlmAdapter {
     // The configured name, not the route key: `displayName` exists so a
     // deployment can label a route, and a label only the configuration surface
     // reads would leave every selector showing the raw key.
-    const profile = this.current().profiles.get(provider)
-    return {
-      id: provider,
-      name: profile?.displayName ?? provider,
-    }
+    return { id: provider, name: this.current().profiles.get(provider)?.displayName ?? provider }
   }
 
   override providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined {
@@ -306,7 +274,6 @@ export class PiAiAdapter extends LlmAdapter {
         context: { contextWindow: resolvedModel.contextWindow },
         ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
         ...reasoningInfo(resolvedModel, defaultLevel),
-        ...serviceTierInfo(profile.modelServiceTiers.get(model)),
       }
     })
   }
@@ -327,11 +294,6 @@ export class PiAiAdapter extends LlmAdapter {
       model,
       options.reasoningEffort ?? profile.reasoning,
     )
-    const serviceTierWire = resolveServiceTier(
-      profile.modelServiceTiers.get(options.model),
-      options.serviceTier,
-      model,
-    )
     const apiKey = await this.config.resolveApiKey(options.provider, profile)
 
     const consumer = new AbortController()
@@ -350,28 +312,22 @@ export class PiAiAdapter extends LlmAdapter {
       if (containsImage && attachments === undefined) {
         throw new LlmError('pi-ai image input requires the durable attachment service', 'UNSUPPORTED_CONTENT')
       }
+      const onReplayDegrade = (reason: string): void => {
+        this.config.onReplayDegrade?.({ provider: options.provider, model: options.model, reason })
+      }
       const context = attachments === undefined
-        ? toPiContext(options)
-        : await toPiContext(options, attachments)
-      const streamOptions = {
+        ? toPiContext(options, undefined, onReplayDegrade)
+        : await toPiContext(options, attachments, onReplayDegrade)
+      const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
-        // Profile headers are deployment-owned; Harness attribution names are
+        // Profile headers are deployment-owned; attribution names are
         // Harness-owned and therefore win collisions.
         headers: requestHeaders(profile.headers),
-      }
-      const events = serviceTierWire === undefined
-        ? snapshot.models.streamSimple(model, context, streamOptions)
-        : snapshot.models.stream(model, context, {
-          ...streamOptions,
-          serviceTier: serviceTierWire,
-          ...model.api === 'openai-responses' || model.api === 'openai-codex-responses'
-            ? { reasoningEffort: reasoning === 'off' ? undefined : reasoning }
-            : {},
-        })
+      })
       const iterator = toStreamChunks(events, model.contextWindow)[Symbol.asyncIterator]()
       let exhausted = false
       try {

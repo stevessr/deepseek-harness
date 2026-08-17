@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-24-adapter-owned-reasoning-effort-capabilities.md
-2026-07-24-adapter-owned-reasoning-effort-capabilities.md: 3b08090a7bcae84f21c211c0226aee279da7d530
-2026-07-24-adapter-owned-reasoning-effort-capabilities.zh.md: 12c5e9573dc9e2770817d970dc40fe2904f18b30
+2026-07-24-adapter-owned-reasoning-effort-capabilities.md: 1e9793037f593d2f2e15140f967b1f6d13526cc9
+2026-07-24-adapter-owned-reasoning-effort-capabilities.zh.md: 143287c755e4f9c02e7ae436d65b48470aa0e89b

@@ -29,7 +29,7 @@ export interface AcpConfig {
 
 Depends on: `Stream` (`@agentclientprotocol/sdk`)
 
-Source: [`packages/acp/acp/src/index.ts:70`](../packages/acp/acp/src/index.ts)
+Source: [`packages/acp/acp/src/index.ts:71`](../packages/acp/acp/src/index.ts)
 
 <a id="deepseek-aidsh-acp-demo"></a>
 
@@ -100,7 +100,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/core/agent-default-model/src/index.ts:44`](../packages/core/agent-default-model/src/index.ts)
+Source: [`packages/core/agent-default-model/src/index.ts:41`](../packages/core/agent-default-model/src/index.ts)
 
 <a id="deepseek-aidsh-agent-instructions"></a>
 
@@ -361,30 +361,10 @@ export interface Config {
   maxSpillBytes?: number
   /** Grace period for kill escalation and inherited pipes; at most `MAX_TIMER_DELAY_MS`. */
   graceMs?: number
-  /** Additional executable paths and explicit completion grammars. */
-  shellPaths?: ShellPathConfig[]
-  /** Execution-object id or path used when a request omits `executionId`. */
-  defaultShell?: string
-  /** Maximum candidates returned by native shell completion. */
-  completionLimit?: number
-  /** Whether the settings card exposes POSIX shell selection controls. */
-  shellSelection?: boolean
-  /** Managed programmable-completion adapter timeout in milliseconds. */
-  completionTimeoutMs?: number
-}
-
-/** One configured custom executable and the grammar used for completion. */
-export interface ShellPathConfig {
-  /** Stable execution id and executable path. */
-  path: string
-  /** Grammar adapter selected for this executable. */
-  syntax: ShellSyntax
 }
 ```
 
-Depends on: [`ShellSyntax`](subsystems/shell.md)
-
-Source: [`packages/shell/bash-local/src/index.ts:57`](../packages/shell/bash-local/src/index.ts)
+Source: [`packages/shell/bash-local/src/index.ts:41`](../packages/shell/bash-local/src/index.ts)
 
 <a id="deepseek-aidsh-bash-sandbox"></a>
 
@@ -566,40 +546,6 @@ export interface Config {
 ```
 
 Source: [`packages/extensions/cordis-host-runner/src/index.ts:88`](../packages/extensions/cordis-host-runner/src/index.ts)
-
-<a id="deepseek-aidsh-cost"></a>
-
-## `@deepseek-ai/dsh-cost`
-
-```ts config-catalog
-/** Plugin configuration. */
-export interface CostConfig {
-  /** models.dev catalog endpoint. */
-  pricingUrl?: string
-  /** Catalog fetch deadline in milliseconds. */
-  fetchTimeoutMs?: number
-  /** Fallback profile for models the catalog cannot price. */
-  defaults?: PricingProfile
-  /** Manual per-model overrides; the settings namespace layers on top of these. */
-  prices?: Record<string, PricingProfile>
-  /** Upper bound on summary series buckets (day/week/month) the service returns. */
-  maxSeriesBuckets?: number
-}
-
-/** One model's billing profile, in USD per one million tokens. */
-export interface PricingProfile {
-  /** Un-cached input tokens, USD per 1M. */
-  input: number
-  /** Output tokens, USD per 1M. */
-  output: number
-  /** Cached input read tokens, USD per 1M. */
-  cacheRead: number
-  /** Cached input write tokens, USD per 1M. */
-  cacheWrite: number
-}
-```
-
-Source: [`packages/cost/cost/src/types.ts:225`](../packages/cost/cost/src/types.ts)
 
 <a id="deepseek-aidsh-credentials-local"></a>
 
@@ -903,12 +849,9 @@ Requires: `llm`
  * yml: a missing API key resolves through {@link Config.apiKeyEnv} at each
  * request (a request without any key fails with `MISSING_CREDENTIAL`, not at
  * plugin load), omitted thinking mode uses the provider default, and omitted
- * reasoning effort resolves to `high`. A disabled profile stays in the
- * configurable-provider directory but registers no route.
+ * reasoning effort resolves to `high`.
  */
 export interface Config {
-  /** Whether the official route is registered; defaults to true. */
-  enabled?: boolean
   /** Credential reference (environment-variable name) resolved per request; defaults to `DEEPSEEK_API_KEY`. */
   apiKeyEnv?: string
   /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer, then the public API. */
@@ -916,7 +859,7 @@ export interface Config {
   /** Deployment thinking policy; `disabled` limits every conversation request to `off`. */
   thinking?: 'enabled' | 'disabled'
   /** Default thinking effort (default `high`); `off` disables thinking per request. */
-  reasoningEffort?: 'off' | 'high' | 'max'
+  reasoningEffort?: 'off' | 'low' | 'high' | 'max'
   /** Default per-request output cap (default 256,000); a model's own cap and explicit request values win. */
   maxTokens?: number
   /** Positive context capacity used when the selected model has no exact value (default 1,000,000). */
@@ -925,7 +868,7 @@ export interface Config {
   models?: DeepSeekCatalogModel[]
   /** Maximum provider idle time while one stream read is outstanding (default five minutes). */
   streamIdleTimeoutMs?: number
-  /** Provider-owned model-request retry policy; omission delegates to the retry plugin fallback. */
+  /** Provider-owned model-request retry policy; omission uses normal defaults. */
   retryPolicy?: RetryPolicyConfig
 }
 
@@ -946,7 +889,7 @@ export interface DeepSeekCatalogModel {
 
 Depends on: [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts)
 
-Source: [`packages/llm/llm-deepseek/src/index.ts:63`](../packages/llm/llm-deepseek/src/index.ts)
+Source: [`packages/llm/llm-deepseek/src/index.ts:62`](../packages/llm/llm-deepseek/src/index.ts)
 
 <a id="deepseek-aidsh-llm-pi-ai"></a>
 
@@ -967,8 +910,6 @@ export interface Config {
 
 /** Configuration for one pi-ai provider route; the `providers` dict key IS the route. */
 export interface PiAiProviderProfile {
-  /** Whether this route is registered; defaults to true while remaining editable when false. */
-  enabled?: boolean
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
   /** Name shown by configuration surfaces; defaults to the route key. */
@@ -1003,10 +944,6 @@ export interface PiAiProviderProfile {
    * detection.
    */
   compat?: PiAiCompatProfile
-  /** Service tiers available to every model unless a model entry overrides them. */
-  serviceTiers?: PiAiServiceTierDeclaration
-  /** Default tier for the provider declaration. */
-  serviceTierDefault?: string
   /**
    * Context capacity for a model this route lists that neither the entry nor
    * the installed catalog sizes (default 262,144). A guess by construction, so
@@ -1046,7 +983,7 @@ export interface PiAiProviderProfile {
   websocketConnectTimeoutMs?: number
   /** Maximum provider idle time while one stream read is outstanding. */
   streamIdleTimeoutMs?: number
-  /** Provider-owned model-request retry policy; omission delegates to the retry plugin fallback. */
+  /** Provider-owned model-request retry policy; omission uses normal defaults. */
   retryPolicy?: RetryPolicyConfig
 }
 
@@ -1085,14 +1022,8 @@ export interface PiAiModelProfile {
    * declares the offered levels and their wire spellings.
    */
   reasoningEfforts?: false | PiAiReasoningEfforts
-  /** Whether {@link reasoningEfforts} appends to or replaces inherited level mappings; defaults to `override`. */
-  reasoningEffortsMode?: PiAiReasoningEffortsMode
   /** Reasoning-dispatch switches for this model, winning over the route's. */
   compat?: PiAiCompatProfile
-  /** Service tiers supported by this model; omission inherits the provider declaration. */
-  serviceTiers?: PiAiServiceTierDeclaration
-  /** Default service tier for this model, or the inherited provider default. */
-  serviceTierDefault?: string
 }
 
 /**
@@ -1120,9 +1051,6 @@ export interface PiAiCompatProfile {
   supportsReasoningEffort?: boolean
 }
 
-/** Service-tier declaration accepted by a provider or model profile. */
-export type PiAiServiceTierDeclaration = boolean | readonly string[] | Readonly<Record<string, string>>
-
 /** One request modality a pi-ai model may accept. */
 export type PiAiModality = Model<Api>['input'][number]
 
@@ -1135,9 +1063,6 @@ export type PiAiModality = Model<Api>['input'][number]
  * from the dict is not offered.
  */
 export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | null>>
-
-/** How a custom reasoning map relates to the installed model map. */
-export type PiAiReasoningEffortsMode = 'append' | 'override'
 
 /** One reasoning-dispatch wire format a profile may name. */
 export type PiAiThinkingFormat = Exclude<PiThinkingFormat, WithheldThinkingFormat>
@@ -1154,7 +1079,7 @@ type WithheldThinkingFormat = 'chat-template' | 'qwen-chat-template'
 
 Depends on: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`)
 
-Source: [`packages/llm/llm-pi-ai/src/config.ts:189`](../packages/llm/llm-pi-ai/src/config.ts)
+Source: [`packages/llm/llm-pi-ai/src/config.ts:172`](../packages/llm/llm-pi-ai/src/config.ts)
 
 <a id="deepseek-aidsh-llm-replay"></a>
 
@@ -1231,16 +1156,11 @@ Source: [`packages/test-support/llm-replay/src/index.ts:776`](../packages/test-s
 Requires: `agents`
 
 ```ts config-catalog
-/** Fallback retry configuration used only when no adapter policy reaches the loop. */
-export interface Config {
-  /** Fallback for failures that have no provider-owned policy; omission uses normal retry defaults. */
-  retryPolicy?: RetryPolicyConfig
-}
+/** This policy executor has no config; providers own `retryPolicy`. */
+export type Config = Readonly<Record<string, never>>
 ```
 
-Depends on: [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts)
-
-Source: [`packages/llm/llm-retry/src/index.ts:28`](../packages/llm/llm-retry/src/index.ts)
+Source: [`packages/llm/llm-retry/src/index.ts:24`](../packages/llm/llm-retry/src/index.ts)
 
 <a id="deepseek-aidsh-lsp-stdio"></a>
 
@@ -1282,7 +1202,7 @@ export interface LspLocalServerConfig {
 }
 ```
 
-Source: [`packages/lsp/lsp-stdio/src/index.ts:83`](../packages/lsp/lsp-stdio/src/index.ts)
+Source: [`packages/lsp/lsp-stdio/src/index.ts:82`](../packages/lsp/lsp-stdio/src/index.ts)
 
 <a id="deepseek-aidsh-mcp-client"></a>
 
@@ -1291,17 +1211,8 @@ Source: [`packages/lsp/lsp-stdio/src/index.ts:83`](../packages/lsp/lsp-stdio/src
 Requires: `tools`
 
 ```ts config-catalog
-/** A static one-server config or a settings-backed manager config. */
-export type Config = McpServerConfig | ManagerConfig
-
-/** One server entry stored by the WebUI's custom MCP settings page. */
-export type McpServerConfig = StdioConfig | StreamableHttpConfig
-
-/** A manager-mode plugin config whose servers are sourced from settings. */
-export interface ManagerConfig {
-  /** Composition-provided server entries, overridden by the user settings layer. */
-  servers: ManagedMcpServerConfig[]
-}
+/** Configuration for one stdio or Streamable HTTP MCP server. */
+export type Config = StdioConfig | StreamableHttpConfig
 
 /** Config for connecting to an MCP server via a spawned child process over stdio. */
 export interface StdioConfig {
@@ -1333,14 +1244,16 @@ export interface StdioConfig {
 export interface StreamableHttpConfig {
   /** Selects Streamable HTTP transport. */
   transport: 'streamable-http'
-  /** Stable local namespace for this server's model-facing tool names. */
+  /**
+   * Stable local namespace for this server's model-facing tool names
+   * (`mcp__<serverName>__<rawName>`). Must match `[A-Za-z0-9_-]{1,32}` and be
+   * unique across live mcp-client instances.
+   */
   serverName: string
   /** MCP endpoint URL. */
   url: string
-  /** Additional static headers attached to MCP requests. */
+  /** Additional headers attached to MCP requests. */
   headers: Record<string, string>
-  /** Optional OAuth 2.0 flow; token state uses the credentials service when composed. */
-  oauth?: OAuthConfig
   /** Per-tool-call timeout in milliseconds. */
   toolCallTimeoutMs: number
   /** Fail plugin activation when the initial connection or tool synchronization fails. */
@@ -1348,9 +1261,6 @@ export interface StreamableHttpConfig {
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
 }
-
-/** One server entry accepted from the WebUI's settings-backed manager. */
-export type ManagedMcpServerConfig = StdioConfig | ManagedStreamableHttpConfig
 
 /** Automatic reconnect policy for one MCP server connection. */
 export interface ReconnectConfig {
@@ -1363,29 +1273,9 @@ export interface ReconnectConfig {
   /** Consecutive failed attempts per outage before giving up for good (default 10). */
   maxAttempts?: number
 }
-
-/** Configuration for optional OAuth 2.0 authorization on one HTTP server. */
-export interface OAuthConfig {
-  /** Browser redirect URI registered with the authorization server. */
-  redirectUrl: string
-  /** Dynamic-registration display name. */
-  clientName?: string
-  /** Pre-registered public client id; omission uses dynamic registration. */
-  clientId?: string
-  /** Credential reference for a pre-registered client secret; requires {@link clientId}. */
-  clientSecretEnv?: string
-  /** OAuth scopes requested during authorization. */
-  scopes?: string[]
-}
-
-/** Streamable HTTP server settings without static OAuth client metadata. */
-export interface ManagedStreamableHttpConfig extends Omit<StreamableHttpConfig, 'oauth'> {
-  /** Explicitly reject the static-only OAuth block in settings-backed entries. */
-  oauth?: never
-}
 ```
 
-Source: [`packages/mcp/mcp-client/src/index.ts:160`](../packages/mcp/mcp-client/src/index.ts)
+Source: [`packages/mcp/mcp-client/src/index.ts:98`](../packages/mcp/mcp-client/src/index.ts)
 
 <a id="deepseek-aidsh-message-feedback"></a>
 
@@ -1510,8 +1400,6 @@ export interface Config {
    * PowerShell 5.1), falling back to a bare `pwsh` resolved through PATH.
    */
   pwshPath?: string
-  /** POSIX shell selection controls are not served by the PowerShell provider. */
-  shellSelection?: boolean
 }
 ```
 
@@ -1971,7 +1859,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/skill/skill/src/index.ts:322`](../packages/skill/skill/src/index.ts)
+Source: [`packages/skill/skill/src/index.ts:279`](../packages/skill/skill/src/index.ts)
 
 <a id="deepseek-aidsh-skill-filesystem"></a>
 
@@ -2009,29 +1897,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/skill/skill-filesystem/src/index.ts:50`](../packages/skill/skill-filesystem/src/index.ts)
-
-<a id="deepseek-aidsh-skill-manager"></a>
-
-## `@deepseek-ai/dsh-skill-manager`
-
-Requires: `settings`
-
-```ts config-catalog
-/** Deployment-varying skill roots used for inventory discovery. */
-export interface Config {
-  /** Harness home; defaults to `$DSH_HOME` or `~/.dsh`. */
-  dshHome?: string
-  /** Shared agent config root; defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
-  agentsHome?: string
-  /** Bundled skill root; defaults to `$DSH_BUNDLED_SKILL_DIR` when default roots are included. */
-  bundledSkillDir?: string
-  /** Additional skill roots grouped under the system location. */
-  customSkillDirs?: string[]
-}
-```
-
-Source: [`packages/skill/skill-manager/src/index.ts:44`](../packages/skill/skill-manager/src/index.ts)
+Source: [`packages/skill/skill-filesystem/src/index.ts:49`](../packages/skill/skill-filesystem/src/index.ts)
 
 <a id="deepseek-aidsh-spill-local"></a>
 
@@ -2504,7 +2370,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/shell/tool-bash-persistent/src/index.ts:412`](../packages/shell/tool-bash-persistent/src/index.ts)
+Source: [`packages/shell/tool-bash-persistent/src/index.ts:400`](../packages/shell/tool-bash-persistent/src/index.ts)
 
 <a id="deepseek-aidsh-tool-fs"></a>
 
@@ -2703,7 +2569,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/skill/tool-skill/src/index.ts:63`](../packages/skill/tool-skill/src/index.ts)
+Source: [`packages/skill/tool-skill/src/index.ts:61`](../packages/skill/tool-skill/src/index.ts)
 
 <a id="deepseek-aidsh-tool-str-replace-editor"></a>
 
@@ -2721,7 +2587,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/fs/tool-str-replace-editor/src/index.ts:528`](../packages/fs/tool-str-replace-editor/src/index.ts)
+Source: [`packages/fs/tool-str-replace-editor/src/index.ts:497`](../packages/fs/tool-str-replace-editor/src/index.ts)
 
 <a id="deepseek-aidsh-tool-subagent"></a>
 
@@ -2955,9 +2821,9 @@ Source: [`packages/typert/loader/src/index.ts:47`](../packages/typert/loader/src
 export interface Config {
   /**
    * The deployment's default {@link ApprovalPolicy} for sessions without an
-   * `approval/policy` override. `'ask'` delegates to composed answerers,
-   * `'always'` grants each requested action once without prompting, and
-   * `'never'` rejects every ask without prompting.
+   * `approval/policy` override — `'ask'` delegates to the composed answerers
+   * (fail-closed with none); `'never'` auto-rejects every ask without
+   * prompting (the deterministic CI/unattended stance).
    */
   readonly policy?: ApprovalPolicy
 }
@@ -2968,15 +2834,14 @@ export interface Config {
  *
  * - `'ask'` (the default) — delegate to the composed answerers; with none
  *   composed the chain falls through to the fail-closed `'unavailable'`.
- * - `'always'` — automatically grant the requested action once without
- *   prompting an answerer.
  * - `'never'` — never prompt anyone: every ask resolves `'rejected'`
- *   deterministically.
+ *   deterministically. The strict headless stance (CI, unattended runs) and
+ *   the policy whose outcome is knowable without asking.
  */
-export type ApprovalPolicy = 'ask' | 'always' | 'never'
+export type ApprovalPolicy = 'ask' | 'never'
 ```
 
-Source: [`packages/interaction/user-approval/src/index.ts:181`](../packages/interaction/user-approval/src/index.ts)
+Source: [`packages/interaction/user-approval/src/index.ts:177`](../packages/interaction/user-approval/src/index.ts)
 
 <a id="deepseek-aidsh-web"></a>
 
@@ -3182,17 +3047,13 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-client-ui-permission-presets` ([`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-plan` ([`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-settings` ([`packages/client/ui-settings/src/index.ts`](../packages/client/ui-settings/src/index.ts))
-- `@deepseek-ai/dsh-client-ui-settings-cost` ([`packages/client/ui-settings-cost/src/index.ts`](../packages/client/ui-settings-cost/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-settings-general` ([`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-settings-models` ([`packages/client/ui-settings-models/src/index.ts`](../packages/client/ui-settings-models/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-settings-plugin-inventory` ([`packages/client/ui-settings-plugin-inventory/src/index.ts`](../packages/client/ui-settings-plugin-inventory/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-settings-plugins` ([`packages/client/ui-settings-plugins/src/index.ts`](../packages/client/ui-settings-plugins/src/index.ts))
-- `@deepseek-ai/dsh-client-ui-settings-skills` ([`packages/client/ui-settings-skills/src/index.ts`](../packages/client/ui-settings-skills/src/index.ts))
-- `@deepseek-ai/dsh-client-ui-shell-bang` ([`packages/client/ui-shell-bang/src/index.ts`](../packages/client/ui-shell-bang/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-sidebar` ([`packages/client/ui-sidebar/src/index.ts`](../packages/client/ui-sidebar/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-skill` ([`packages/client/ui-skill/src/index.ts`](../packages/client/ui-skill/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-subagent` ([`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts))
-- `@deepseek-ai/dsh-client-ui-terminal` ([`packages/client/ui-terminal/src/index.ts`](../packages/client/ui-terminal/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-theme` ([`packages/client/ui-theme/src/index.ts`](../packages/client/ui-theme/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-tool` ([`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-trajectory` ([`packages/client/ui-trajectory/src/index.ts`](../packages/client/ui-trajectory/src/index.ts))
@@ -3218,13 +3079,11 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-session-log-export` — requires `commands` ([`packages/session-query/session-log-export/src/index.ts`](../packages/session-query/session-log-export/src/index.ts))
 - `@deepseek-ai/dsh-session-projection` ([`packages/session/session-projection/src/index.ts`](../packages/session/session-projection/src/index.ts))
 - `@deepseek-ai/dsh-session-stats` — requires `sessionProjections` ([`packages/session/session-stats/src/index.ts`](../packages/session/session-stats/src/index.ts))
-- `@deepseek-ai/dsh-shell-bang` — requires `shell` · `commands` ([`packages/interaction/shell-bang/src/index.ts`](../packages/interaction/shell-bang/src/index.ts))
 - `@deepseek-ai/dsh-skill-badge` — requires `skills` ([`packages/skill/skill-badge/src/index.ts`](../packages/skill/skill-badge/src/index.ts))
 - `@deepseek-ai/dsh-storage` ([`packages/storage/storage/src/index.ts`](../packages/storage/storage/src/index.ts))
 - `@deepseek-ai/dsh-subagent` ([`packages/subagent/subagent/src/index.ts`](../packages/subagent/subagent/src/index.ts))
 - `@deepseek-ai/dsh-subprocess-local` ([`packages/subprocess/subprocess-local/src/index.ts`](../packages/subprocess/subprocess-local/src/index.ts))
 - `@deepseek-ai/dsh-terminal` ([`packages/terminal/terminal/src/index.ts`](../packages/terminal/terminal/src/index.ts))
-- `@deepseek-ai/dsh-terminal-web` — requires `connection` · `agents` · `agentPresets` ([`packages/terminal/terminal-web/src/index.ts`](../packages/terminal/terminal-web/src/index.ts))
 - `@deepseek-ai/dsh-tool-ask-user` — requires `tools` · `userQuestions` ([`packages/interaction/tool-ask-user/src/index.ts`](../packages/interaction/tool-ask-user/src/index.ts))
 - `@deepseek-ai/dsh-tool-call-timeout-policy` — requires `tools` ([`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts))
 - `@deepseek-ai/dsh-tool-cordis` — requires `tools` · `systemPrompt` · `dynamicCordisRunner` · `cordisInspect` ([`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts))
@@ -3285,7 +3144,6 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 - `@deepseek-ai/dsh-sdk-protocol` ([`packages/sdk/protocol/src/index.ts`](../packages/sdk/protocol/src/index.ts))
 - `@deepseek-ai/dsh-session-telemetry` ([`packages/session/session-telemetry/src/index.ts`](../packages/session/session-telemetry/src/index.ts))
 - `@deepseek-ai/dsh-session-title-llm` ([`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts))
-- `@deepseek-ai/dsh-ssh` ([`packages/ssh/ssh/src/index.ts`](../packages/ssh/ssh/src/index.ts))
 - `@deepseek-ai/dsh-subagent-in-process-driver` ([`packages/subagent/subagent-in-process-driver/src/index.ts`](../packages/subagent/subagent-in-process-driver/src/index.ts))
 - `@deepseek-ai/dsh-timeout` ([`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts))
 - `@deepseek-ai/dsh-typert-generator` ([`packages/typert/generator/src/index.ts`](../packages/typert/generator/src/index.ts))
