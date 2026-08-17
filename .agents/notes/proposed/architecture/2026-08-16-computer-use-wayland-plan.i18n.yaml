@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-08-16-computer-use-wayland-plan.md
+2026-08-16-computer-use-wayland-plan.md: a22844df78b0d9e11caf13df93f9ab65cc769de5
+2026-08-16-computer-use-wayland-plan.zh.md: e0d2b7b2605505f5c416b5784c9cf620ed08d3c8
