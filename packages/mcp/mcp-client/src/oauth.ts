@@ -61,6 +61,16 @@ export interface McpOAuthControl {
   logout(): Promise<void>
   /** Complete the pending authorization-code exchange. */
   completeAuthorization(code: string, state: string): Promise<void>
+  /**
+   * Override the OAuth redirect URL for the next authorization attempt with the
+   * browser page origin the user reached the WebUI through. A tunnel
+   * deployment's callback must land on the tunnel hostname, not the process
+   * loopback the automatic config derived. The metadata `redirect_uris[0]`
+   * updates in lockstep so dynamic (re)registration advertises the same URI.
+   * @param serverName - stable local MCP namespace, included in the callback query.
+   * @param publicOrigin - absolute http(s) origin from the browser.
+   */
+  applyPublicOrigin(serverName: string, publicOrigin: string): void
 }
 
 /** One model-facing MCP tool exposed through the management surface. */
@@ -114,8 +124,11 @@ export interface McpOAuthRegistry {
   /**
    * Request a fresh connection generation for one MCP server.
    * @param serverName - configured MCP server namespace.
+   * @param publicOrigin - the browser page origin the user reached the WebUI
+   * through; when present, the OAuth redirect URL follows it so a tunnel
+   * hostname receives the authorization callback instead of the process loopback.
    */
-  reconnect(serverName: string): Promise<void>
+  reconnect(serverName: string, publicOrigin?: string): Promise<void>
   /**
    * Remove saved authorization and restart one OAuth-enabled server.
    * @param serverName - configured MCP server namespace.
@@ -276,10 +289,10 @@ export function createMcpOAuthStateStore(
  * Cordis config, settings, session logs, or the Web API.
  */
 export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
-  private readonly metadata: OAuthClientMetadata
+  private metadata: OAuthClientMetadata
   private readonly staticClientId: string | undefined
   private readonly staticClientSecret: string | undefined
-  private readonly config: OAuthConfig
+  private config: OAuthConfig
   private readonly onDiscovery: (() => void) | undefined
   private clientInfo: OAuthClientInformationMixed | undefined
   private tokenSet: OAuthTokens | undefined
@@ -342,6 +355,27 @@ export class McpOAuthProvider implements OAuthClientProvider, McpOAuthControl {
   /** @returns the redirect URI configured for this OAuth client. */
   get redirectUrl(): string {
     return this.config.redirectUrl
+  }
+
+  /**
+   * Re-derive the redirect URL from a browser page origin so a tunnel hostname
+   * receives the authorization callback instead of the process loopback the
+   * automatic config derived at load. Called before a manual reconnect from the
+   * WebUI; the SDK reads {@link redirectUrl} and {@link clientMetadata} live at
+   * authorization time, so the next attempt uses the updated URI.
+   * @param serverName - stable local MCP namespace, included in the callback query.
+   * @param publicOrigin - absolute http(s) origin from the browser.
+   */
+  applyPublicOrigin(serverName: string, publicOrigin: string): void {
+    const origin = new URL(publicOrigin)
+    if (origin.protocol !== 'http:' && origin.protocol !== 'https:') {
+      throw new TypeError(`MCP OAuth publicOrigin must be an http(s) URL, got ${publicOrigin}`)
+    }
+    const callback = new URL(`${origin.origin}${MCP_OAUTH_CALLBACK_PATH}`)
+    callback.searchParams.set('serverName', serverName)
+    const redirectUrl = callback.toString()
+    this.config = { ...this.config, redirectUrl }
+    this.metadata = { ...this.metadata, redirect_uris: [redirectUrl] }
   }
 
   /** @returns metadata used for dynamic client registration. */
@@ -613,9 +647,10 @@ export function ensureMcpOAuthRegistry(ctx: Context): McpOAuthRegistry {
       if (oauth === undefined) throw new Error('MCP OAuth callback does not identify one pending server')
       await oauth.completeAuthorization(code, state)
     },
-    reconnect: async (serverName) => {
+    reconnect: async (serverName, publicOrigin) => {
       const record = records.get(serverName)
       if (record === undefined) throw new Error(`MCP server "${serverName}" is not configured`)
+      if (publicOrigin !== undefined && record.oauth !== undefined) record.oauth.applyPublicOrigin(serverName, publicOrigin)
       await record.server.reconnect()
     },
     logout: async (serverName) => {

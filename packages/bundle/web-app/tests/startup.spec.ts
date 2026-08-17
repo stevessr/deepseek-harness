@@ -12,7 +12,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { internals, provideCmdline } from '@deepseek-ai/dsh-cmdline'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply, WEB_STARTUP_SERVICE, type WebStartupValues } from '../src/startup.ts'
+import { apply, WEB_STARTUP_SERVICE, type StartupConfig, type WebStartupValues } from '../src/startup.ts'
 
 /** What one fixture boot observed. */
 interface Observed {
@@ -34,7 +34,7 @@ afterEach(async () => {
  * @param args - the invocation's inner arguments.
  * @returns the service value and observed consumer/process effects.
  */
-async function bootProvider(args: string[]): Promise<{
+async function bootProvider(args: string[], providerConfig?: StartupConfig): Promise<{
   values: WebStartupValues | undefined
   observed: Observed
 }> {
@@ -48,8 +48,7 @@ export function apply(_ctx, config) { globalThis.__webStartupObserved.readerConf
   writeFileSync(join(dir, 'provider.mjs'), `
 export const name = 'web-startup'
 export const inject = ['cmdlineArgs']
-export const apply = ctx => globalThis.__webStartupApply(ctx)
-`)
+export const apply = (ctx, config) => globalThis.__webStartupApply(ctx, config)`)
   writeFileSync(join(dir, 'cordis.yml'), [
     '- id: reader',
     `  name: ${pathToFileURL(join(dir, 'reader.mjs')).href}`,
@@ -61,6 +60,8 @@ export const apply = ctx => globalThis.__webStartupApply(ctx)
     '    cloudflareAccess: !!js ctx.webStartup.cloudflareAccess',
     '- id: provider',
     `  name: ${pathToFileURL(join(dir, 'provider.mjs')).href}`,
+    providerConfig?.cloudflareAccess === undefined ? '' : '  config:',
+    providerConfig?.cloudflareAccess === undefined ? '' : `    cloudflareAccess: ${JSON.stringify(providerConfig.cloudflareAccess)}`,
     '',
   ].join('\n'))
   const observing = { write: (chunk: string) => { observed.out += chunk; return true } }
@@ -118,6 +119,23 @@ describe('web command-line provider', () => {
       trustedHosts: [],
       cloudflareAccess: undefined,
     })
+  })
+
+  it('falls back to a composed cloudflareAccess config when flags and env omit it', async () => {
+    const { values, observed } = await bootProvider([], {
+      cloudflareAccess: { teamDomain: 'config-team.cloudflareaccess.com', audience: 'config-audience' },
+    })
+    expect(values).toEqual({
+      trustedHosts: [],
+      cloudflareAccess: { teamDomain: 'config-team.cloudflareaccess.com', audience: 'config-audience' },
+    })
+    expect(observed.readerConfig).toEqual({
+      host: '127.0.0.1',
+      port: 3080,
+      trustedHosts: [],
+      cloudflareAccess: { teamDomain: 'config-team.cloudflareaccess.com', audience: 'config-audience' },
+    })
+    expect(observed.exits).toEqual([])
   })
 
   it('prints its own help and leaves the consumer pending', async () => {

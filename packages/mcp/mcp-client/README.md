@@ -90,6 +90,8 @@ Every Streamable HTTP connection probes OAuth automatically when the WebServer i
 
 The effect-scoped callback is `/mcp/oauth/callback`. It requires the authorization code and matching OAuth state, accepts an optional server name, completes exactly one pending flow when the name is omitted, then wakes the connection supervisor to reconnect. The Host completes this callback internally; the browser never submits an authorization code. Once discovery identifies an OAuth server, its Plugin configuration card can open or copy the pending authorization URL, request a manual reconnect, and enable or disable tools from the latest successful synchronization. Tool selection is process-local and resets when the connection is disposed or the Host restarts. Callback responses are fixed text with `no-store` caching and never echo codes, tokens, verifiers, or client secrets. The optional Host bridge and card disappear cleanly when no OAuth-enabled HTTP client is active.
 
+When the WebUI is reached through a tunnel hostname rather than loopback, the redirect URL must follow that hostname or the authorization server redirects the user's browser to `127.0.0.1`, which cannot reach the Host process. The card sends the browser page origin as `publicOrigin` on every login and manual reconnect; the Host re-derives the redirect URL to `<publicOrigin>/mcp/oauth/callback?serverName=<name>` for the next attempt. The authorization server must still list that URL among its allowed callback URIs.
+
 ## Model Experience
 
 ### Discovered MCP tools

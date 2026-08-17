@@ -125,9 +125,10 @@
 
     # Ordinary provider for the parsed Web flags. Its plugin-level injection
     # waits for cmdlineArgs; no launcher metadata or special row kind is needed.
+    # A tunnel deployment may compose `cloudflareAccess` here once (in a user-level
+    # overlay) instead of passing `--cloudflare-access-*` on every `dsh web`.
     - id: web-startup
       name: '@deepseek-ai/dsh-web-app/startup'
-
     # ── layer 2: transport/service ──────────────────────────────────────────────
 
     # Plain route-registration carrier; host and port come from the app's

@@ -3452,7 +3452,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         const registry = ctx.get('mcpOAuth')
         if (registry === undefined) return err(request, mcpOAuthAbsent())
         try {
-          await registry.reconnect(request.payload.serverName)
+          await registry.reconnect(request.payload.serverName, request.payload.publicOrigin)
         } catch {
           return err(request, {
             code: 'internal',

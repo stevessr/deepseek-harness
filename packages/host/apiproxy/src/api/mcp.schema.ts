@@ -34,6 +34,11 @@ export const mcpOauthValueSchema = z.object({
 /** MCP reconnect request. */
 export const mcpReconnectRequestSchema = z.object({
   serverName: z.string().min(1),
+  // The browser page origin the user reached the WebUI through; when present the
+  // OAuth redirect URL follows it so a tunnel hostname (not the process
+  // loopback) receives the authorization callback. Omitted on non-browser or
+  // loopback access, keeping the prior loopback redirect.
+  publicOrigin: z.string().optional(),
 }) satisfies z.ZodType<Wire<RequestPayload<'mcp.reconnect'>>>
 
 /** MCP reconnect response. */

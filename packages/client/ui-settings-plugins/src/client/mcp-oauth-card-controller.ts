@@ -70,6 +70,19 @@ export type McpOAuthAuthorizationNotice = (serverName: string) => void
 /** Poll cadence for MCP status transitions that happen outside the settings page. */
 const STATUS_POLL_MS = 2500
 
+/**
+ * The browser page origin the user reached the WebUI through, when it is a
+ * usable absolute http(s) origin. A tunnel deployment's OAuth callback must
+ * land on the tunnel hostname, not the process loopback the Host derived, so
+ * the controller forwards it on reconnect. Omitted on `null` origins (sandboxed
+ * pages) and non-browser contexts, letting the Host keep its loopback redirect.
+ * @returns a `publicOrigin` field spread into the reconnect payload, or empty.
+ */
+function publicOriginField(): { publicOrigin?: string } {
+  const origin = (globalThis as { location?: { origin?: string } }).location?.origin
+  return origin === undefined || origin === 'null' ? {} : { publicOrigin: origin }
+}
+
 /** Browser storage key for non-secret authorization notice state. */
 const AUTHORIZATION_NOTICE_STORAGE_KEY = 'dsh.mcp.oauth.authorization-notices.v1'
 
@@ -208,7 +221,7 @@ export class McpOAuthCardController {
   private async reconnect(serverName: string): Promise<void> {
     this.store.set({ ...this.store.getSnapshot(), reconnectingServer: serverName })
     try {
-      await this.api.mcp.reconnect({ serverName })
+      await this.api.mcp.reconnect({ serverName, ...publicOriginField() })
     } catch {
       // The following status read owns visible failure state; a slot action is fire-and-forget.
     } finally {
@@ -222,7 +235,7 @@ export class McpOAuthCardController {
   }
 
   private async login(serverName: string): Promise<void> {
-    await this.runAuthorizationAction(serverName, () => this.api.mcp.reconnect({ serverName }))
+    await this.runAuthorizationAction(serverName, () => this.api.mcp.reconnect({ serverName, ...publicOriginField() }))
   }
 
   private async logout(serverName: string): Promise<void> {

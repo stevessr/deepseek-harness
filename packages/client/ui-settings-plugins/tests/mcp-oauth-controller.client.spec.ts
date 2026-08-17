@@ -163,6 +163,40 @@ describe('MCP OAuth card controller', () => {
     controller.dispose()
   })
 
+  it('forwards the browser page origin as publicOrigin on login and manual reconnect', async () => {
+    const oauth = vi.fn(() => ok([server()]))
+    const reconnect = vi.fn(() => Promise.resolve({ result: { ok: true, value: {} } }))
+    const controller = new McpOAuthCardController({ mcp: { oauth, reconnect, logout: vi.fn() } } as never)
+    const face = controller.inject()
+    // The controller reads location.origin at call time; stub the global like a
+    // tunnel deployment would surface it. A 'null' origin (sandboxed) is omitted.
+    vi.stubGlobal('location', { origin: 'https://dsh.stevessr.eu.org' })
+    try {
+      face.login('remote')
+      await vi.waitFor(() => {
+        expect(reconnect).toHaveBeenCalledWith({ serverName: 'remote', publicOrigin: 'https://dsh.stevessr.eu.org' })
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    controller.dispose()
+  })
+
+  it('omits publicOrigin when the browser origin is null or unavailable', async () => {
+    const oauth = vi.fn(() => ok([server()]))
+    const reconnect = vi.fn(() => Promise.resolve({ result: { ok: true, value: {} } }))
+    const controller = new McpOAuthCardController({ mcp: { oauth, reconnect, logout: vi.fn() } } as never)
+    const face = controller.inject()
+    vi.stubGlobal('location', { origin: 'null' })
+    try {
+      face.reconnect('remote')
+      await vi.waitFor(() => { expect(reconnect).toHaveBeenCalledWith({ serverName: 'remote' }) })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    controller.dispose()
+  })
+
   it('starts OAuth login with reconnect and removes authorization on logout', async () => {
     const oauth = vi.fn(() => ok([server()]))
     const reconnect = vi.fn(() => Promise.resolve({ result: { ok: true, value: {} } }))

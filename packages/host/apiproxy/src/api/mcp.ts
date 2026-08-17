@@ -34,8 +34,12 @@ export interface McpToolView {
 export interface McpApi {
   /** List live MCP server statuses without secrets. */
   oauth(request: RpcRequest<{}>): Promise<RpcResponse<{ servers: McpOAuthView[] }>>
-  /** Request a fresh connection generation for one MCP server. */
-  reconnect(request: RpcRequest<{ serverName: string }>): Promise<RpcResponse<{}>>
+  /**
+   * Request a fresh connection generation for one MCP server. A browser-driven
+   * `publicOrigin` (the page origin the user reached the WebUI through) lets the
+   * OAuth redirect URL follow a tunnel hostname instead of the process loopback.
+   */
+  reconnect(request: RpcRequest<{ serverName: string; publicOrigin?: string }>): Promise<RpcResponse<{}>>
   /** Remove saved authorization and restart one OAuth-enabled server. */
   logout(request: RpcRequest<{ serverName: string }>): Promise<RpcResponse<{}>>
   /** Enable or disable one synchronized MCP tool for model use. */

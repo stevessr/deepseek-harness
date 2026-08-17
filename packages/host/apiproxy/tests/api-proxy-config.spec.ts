@@ -653,7 +653,9 @@ describe('MCP domain', () => {
         tools: [{ name: 'mcp__remote__search', description: 'Search', enabled: true }],
       }],
       completePending: async () => {},
-      reconnect: async (serverName) => { seen.push(`reconnect:${serverName}`) },
+      reconnect: async (serverName, publicOrigin?) => {
+        seen.push(`reconnect:${serverName}:${publicOrigin ?? 'none'}`)
+      },
       logout: async (serverName) => { seen.push(`logout:${serverName}`) },
       setToolEnabled: async (serverName, toolName, enabled) => { seen.push(`${serverName}:${toolName}:${String(enabled)}`) },
       attachOAuth: () => {},
@@ -669,11 +671,17 @@ describe('MCP domain', () => {
       }],
     })
     expectOk(await api.mcp.reconnect(request({ serverName: 'remote' })))
+    expectOk(await api.mcp.reconnect(request({ serverName: 'remote', publicOrigin: 'https://dsh.stevessr.eu.org' })))
     expectOk(await api.mcp.logout(request({ serverName: 'remote' })))
     expectOk(await api.mcp.setToolEnabled(request({
       serverName: 'remote', toolName: 'mcp__remote__search', enabled: false,
     })))
-    expect(seen).toEqual(['reconnect:remote', 'logout:remote', 'remote:mcp__remote__search:false'])
+    expect(seen).toEqual([
+      'reconnect:remote:none',
+      'reconnect:remote:https://dsh.stevessr.eu.org',
+      'logout:remote',
+      'remote:mcp__remote__search:false',
+    ])
   })
 
   it('exposes a standard MCP server without OAuth controls', async () => {

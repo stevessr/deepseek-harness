@@ -8,6 +8,7 @@
 
 import { Command } from 'commander'
 import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
 import { parseCmdline } from '@deepseek-ai/dsh-cmdline'
 
 /** Stable Cordis plugin name. */
@@ -36,6 +37,27 @@ export interface WebStartupValues {
   }
 }
 
+/** Plugin config: durable fallbacks for the invocation-only web flags. */
+export interface StartupConfig {
+  /**
+   * Cloudflare Access application identity used when neither the
+   * `--cloudflare-access-*` flags nor the `DSH_CLOUDFLARE_ACCESS_*` env pair
+   * names one. A tunnel deployment composes this once in a user-level
+   * `cordis.yml` overlay instead of repeating the flags on every `dsh web`.
+   */
+  cloudflareAccess?: { teamDomain: string; audience: string } | undefined
+}
+
+export const Config: z<StartupConfig> = z.object({
+  cloudflareAccess: z.union([
+    z.object({
+      teamDomain: String,
+      audience: String,
+    }),
+    z.const(undefined),
+  ]),
+})
+
 /** The web flag family, as commander parsed it. */
 interface WebOptions {
   host?: string
@@ -48,19 +70,27 @@ interface WebOptions {
 /**
  * Resolve the Cloudflare Access application identity from flags, falling back
  * to the `DSH_CLOUDFLARE_ACCESS_TEAM` / `DSH_CLOUDFLARE_ACCESS_AUDIENCE`
- * environment variables when the invocation named neither flag. Either both
- * or neither source must name the application, so a partial flag pair or a
- * partial env pair fails loudly as a typo rather than silently authorizing the
- * unstated half. A flag beats the matching env value, which keeps `--help` and
- * history legitimate; supplying one half by flag and the other by env is a
- * mixed-source contract, refused for the same reason a partial flag pair is.
+ * environment variables when the invocation named neither flag, and finally to
+ * the plugin `config.cloudflareAccess` fallback. A tunnel deployment typically
+ * composes the latter once in a user-level `cordis.yml` overlay so it does not
+ * repeat the flags or env on every `dsh web`.
+ *
+ * Either both or neither of a pair must name the application, so a partial flag
+ * pair or a partial env pair fails loudly as a typo rather than silently
+ * authorizing the unstated half. A flag beats the matching env value, which
+ * keeps `--help` and history legitimate; supplying one half by flag and the
+ * other by env is a mixed-source contract, refused for the same reason a partial
+ * flag pair is.
  * @param options - the commander-parsed Web flag family.
+ * @param config - the durable plugin config fallback.
+ * @param error - `program.error`, used to fail loudly on a partial pair.
  * @returns the resolved application identity, or undefined when no source set
  * both halves.
- * @throws via `program.error` on a partial or mixed-source configuration.
+ * @throws via `error` on a partial or mixed-source configuration.
  */
 function resolveCloudflareAccess(
   options: WebOptions,
+  config: StartupConfig | undefined,
   error: (message: string) => never,
 ): { teamDomain: string; audience: string } | undefined {
   const teamFlag = options.cloudflareAccessTeam
@@ -75,7 +105,7 @@ function resolveCloudflareAccess(
   if (teamEnv !== undefined || audienceEnv !== undefined) {
     error('error: DSH_CLOUDFLARE_ACCESS_TEAM and DSH_CLOUDFLARE_ACCESS_AUDIENCE must be set together')
   }
-  return undefined
+  return config?.cloudflareAccess
 }
 
 /**
@@ -105,14 +135,14 @@ Examples:
  * is a usage error, so on rejection (and on `--help`) nothing is provided.
  * @param ctx - context carrying the command line.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config?: StartupConfig): void {
   const program = webCommand()
   program.action(() => {
     const options = program.opts<WebOptions>()
     if (options.port !== undefined && !/^\d+$/.test(options.port)) {
       program.error(`error: --port must be a number, got ${JSON.stringify(options.port)}`)
     }
-    const cloudflareAccess = resolveCloudflareAccess(options, program.error.bind(program) as (message: string) => never)
+    const cloudflareAccess = resolveCloudflareAccess(options, config, program.error.bind(program) as (message: string) => never)
     ctx.provide(WEB_STARTUP_SERVICE, {
       ...options.host !== undefined && { host: options.host },
       ...options.port !== undefined && { port: Number(options.port) },

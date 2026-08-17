@@ -729,6 +729,21 @@ describe('createTransport', () => {
     expect(automaticMcpOAuthConfig(new Context(), 'remote')).toBeUndefined()
   })
 
+  it('applyPublicOrigin re-derives the redirect URL from a tunnel origin and advertises it in metadata', () => {
+    const provider = new McpOAuthProvider(
+      { redirectUrl: 'http://127.0.0.1:4312/mcp/oauth/callback?serverName=remote' },
+      () => {},
+    )
+    provider.applyPublicOrigin('remote', 'https://dsh.stevessr.eu.org')
+    expect(provider.redirectUrl).toBe('https://dsh.stevessr.eu.org/mcp/oauth/callback?serverName=remote')
+    expect(provider.clientMetadata.redirect_uris).toEqual(['https://dsh.stevessr.eu.org/mcp/oauth/callback?serverName=remote'])
+  })
+
+  it('applyPublicOrigin rejects a non-http(s) origin', () => {
+    const provider = new McpOAuthProvider({ redirectUrl: 'http://127.0.0.1/callback' }, () => {})
+    expect(() => provider.applyPublicOrigin('remote', 'ftp://dsh.example')).toThrow(/http\(s\) URL/)
+  })
+
   it('caches discovery and exposes an automatic server only after OAuth is detected', () => {
     const ctx = new Context()
     const registry = ensureMcpOAuthRegistry(ctx)
