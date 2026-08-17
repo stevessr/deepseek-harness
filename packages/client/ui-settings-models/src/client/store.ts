@@ -19,6 +19,65 @@ import { getPath, hasPath, nodeAtPath, rehydrateSchema } from '@deepseek-ai/dsh-
  */
 const PROBE_ROUTE = '\u0000probe'
 
+/** localStorage key for the user's provider display order (display-only). */
+const PROVIDER_ORDER_STORAGE_KEY = 'dsh.models.providerOrder.v1'
+
+/**
+ * Read the persisted display order once; a missing key, a non-array shape, or
+ * an unavailable localStorage (non-browser, private mode) all resolve to empty.
+ */
+function readPersistedOrder(): readonly string[] {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(PROVIDER_ORDER_STORAGE_KEY)
+    if (raw === null) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+  } catch {
+    return []
+  }
+}
+
+/** Persist the display order, swallowing storage failures (quota, private mode). */
+function writePersistedOrder(order: readonly string[]): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(PROVIDER_ORDER_STORAGE_KEY, JSON.stringify(order))
+  } catch (error) {
+    console.error('models settings: provider order persistence failed:', error)
+  }
+}
+
+/**
+ * Reconcile a directory's provider ids with the user's persisted display
+ * order: known ids follow the persisted sequence (stably, preserving the
+ * user's arrangement), and any directory id the order omits appends after, in
+ * directory declaration order. Persisted ids the directory no longer returns
+ * drop out — the rows they named are gone, so the order self-cleans.
+ * @param directoryOrder - provider ids in directory declaration order.
+ * @param persisted - the user's last saved display order.
+ * @returns the reconciled display order covering every current directory id.
+ */
+export function orderRows(
+  directoryOrder: readonly string[],
+  persisted: readonly string[],
+): string[] {
+  const present = new Set(directoryOrder)
+  const seen = new Set<string>()
+  const ordered: string[] = []
+  for (const provider of persisted) {
+    if (present.has(provider) && !seen.has(provider)) {
+      seen.add(provider)
+      ordered.push(provider)
+    }
+  }
+  for (const provider of directoryOrder) {
+    if (!seen.has(provider)) ordered.push(provider)
+  }
+  return ordered
+}
+
 /** One provider row the page renders. */
 export interface ProviderRow {
   /** The directory entry (route id, display name, settings address, live state). */
@@ -46,6 +105,12 @@ export interface ModelsSettingsState {
   rows: readonly ProviderRow[]
   /** Namespace views by ns, for the editor's schema/layers/secrets. */
   namespaces: ReadonlyMap<string, SettingsNamespaceView>
+  /**
+   * User-ordered provider route ids; rows are displayed in this order, with
+   * directory entries not listed appended after. Persisted to localStorage so
+   * a user's arrangement survives a refresh; display-only, never host-side.
+   */
+  providerOrder: readonly string[]
 }
 
 /**
@@ -99,8 +164,11 @@ function apiKeyEnvOf(namespace: SettingsNamespaceView | undefined, path: readonl
 export class ModelsSettingsStore {
   /** The snapshot the section renders from (uSES-safe store). */
   readonly store: SnapshotStore<ModelsSettingsState> = createSnapshotStore<ModelsSettingsState>({
-    status: 'idle', error: null, credentialError: null, writable: false, rows: [], namespaces: new Map(),
+    status: 'idle', error: null, credentialError: null, writable: false, rows: [], namespaces: new Map(), providerOrder: [],
   })
+
+  /** The user's last persisted display order, read once at construction. */
+  private readonly persistedOrder: readonly string[] = readPersistedOrder()
 
   /** Latest load wins; an older response never overwrites a newer one. */
   private generation = 0
@@ -173,18 +241,48 @@ export class ModelsSettingsStore {
       }
     }
     if (generation !== this.generation) return
+    // Display order: the user's persisted sequence, with directory entries the
+    // order omits appended after, in directory declaration order. A persisted
+    // id no directory entry returns is dropped here (the rows it named are
+    // gone), so the order self-cleans without leaving phantom gaps.
+    const directoryOrder = providers.map(entry => entry.provider)
+    const order = orderRows(directoryOrder, this.persistedOrder)
     this.store.update((s) => {
       s.status = 'ready'
       s.error = null
       s.credentialError = credentialError
       s.writable = writable
-      s.rows = rows.map(row => ({
-        ...row,
-        ...row.apiKeyEnv !== undefined && credentials[row.apiKeyEnv] !== undefined
-          ? { credential: credentials[row.apiKeyEnv] }
-          : {},
-      }))
+      s.providerOrder = order
+      s.rows = order
+        .map(provider => rows.find(row => row.entry.provider === provider))
+        .filter((row): row is ProviderRow => row !== undefined)
+        .map(row => ({
+          ...row,
+          ...row.apiKeyEnv !== undefined && credentials[row.apiKeyEnv] !== undefined
+            ? { credential: credentials[row.apiKeyEnv] }
+            : {},
+        }))
       s.namespaces = namespaces
+    })
+  }
+
+  /**
+   * Persist a new display order for the providers currently on the page. The
+   * list must cover every live provider (the section hands the full reordered
+   * array back); entries it cannot resolve are dropped on the next load.
+   * @param next - provider route ids in the new display order.
+   */
+  setProviderOrder(next: readonly string[]): void {
+    writePersistedOrder(next)
+    this.store.update((s) => {
+      s.providerOrder = [...next]
+      // Reorder the live rows to match the persisted sequence, dropping any id
+      // the directory no longer returns (setProviderOrder is display-only; the
+      // rows it cannot find have no row to place).
+      const byId = new Map(s.rows.map(row => [row.entry.provider, row]))
+      s.rows = next
+        .map(provider => byId.get(provider))
+        .filter((row): row is ProviderRow => row !== undefined)
     })
   }
 }

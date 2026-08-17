@@ -81,13 +81,34 @@
   overflow: hidden;
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-shadow-lv3);
-  /* Elevated surface: the scrollbar thumb takes the l2 elevation tokens.
-     Declared on the panel rather than the scrolling `.options` child so the
-     elevation choice sits with the surface; the custom properties inherit
-     down to whichever descendant scrolls (see ui-theme
-     styles/scrollbar.css for the rebinding contract). */
+  /* The inline width style from useResizableWidth overrides this fixed width;
+     the declaration stays as the CSS-level default for no-JS / pre-hydration. */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* Right-edge resize grip: pointer capture widens the panel. A 6px hit area
+   centered on the border, col-resize cursor, hover highlight, and a keyboard
+   focus outline. Sits above overflow so it never scrolls with `.options`. */
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 6px;
+  height: 100%;
+  margin-right: -3px;
+  cursor: col-resize;
+  background: transparent;
+}
+
+.resizeHandle:hover {
+  background: var(--dsw-alias-border-l3);
+}
+
+.resizeHandle:focus-visible {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: -1px;
 }
 
 /* Nav rail (figma .Setting-nav 501:29958): 188 wide, pad (12,22,12,0),

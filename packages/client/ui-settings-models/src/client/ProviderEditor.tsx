@@ -31,7 +31,7 @@ import {
 } from './DeepSeekModelsEditor.tsx'
 import { apiKeyFailure } from './apiKey.ts'
 import { EditorFooter } from './EditorFooter.tsx'
-import { ModelListEditor } from './ModelListEditor.tsx'
+import { ModelListEditor, THINKING_LEVELS } from './ModelListEditor.tsx'
 import { deriveKeyRef, messageOf, protocolChoices } from './store.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -464,6 +464,29 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                         announced as a choice with no identity. */}
                     {probeApi === undefined ? <option value="">{t('customApiUnset')}</option> : null}
                     {protocols.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+                  </select>
+                </div>
+              )
+              : null}
+            {/* The provider-level default thinking effort: the profile's
+                `reasoning` field, which the adapter uses as each reasoning
+                model's defaultEffort when a request names none. Omission
+                ("Provider default") leaves the adapter's own default. */}
+            {family === 'pi-ai'
+              ? (
+                <div className={styles['field']}>
+                  <span className={styles['fieldLabel']}>{t('defaultThinkingEffort')}</span>
+                  <select
+                    className={`${styles['input']} ${styles['selectInput']}`}
+                    value={stringAt(draft, 'reasoning') ?? ''}
+                    aria-label={t('defaultThinkingEffort')}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      setField('reasoning', event.target.value === '' ? undefined : event.target.value)
+                    }}
+                  >
+                    <option value="">{t('defaultThinkingEffortInherit')}</option>
+                    {THINKING_LEVELS.map(level => <option key={level} value={level}>{level}</option>)}
                   </select>
                 </div>
               )

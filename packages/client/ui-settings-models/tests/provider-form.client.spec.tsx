@@ -209,6 +209,19 @@ describe('model list editing', () => {
       .toContainEqual({ op: 'set', path: ['providers', 'openai', 'enabled'], value: false })
   })
 
+  it('writes the provider-level default thinking effort into profile.reasoning', async () => {
+    const { mutate } = await mountSection()
+    openEditor('openai')
+    fireEvent.click(screen.getByText(en.customized))
+
+    fireEvent.change(screen.getByLabelText(en.defaultThinkingEffort), { target: { value: 'high' } })
+    fireEvent.click(screen.getByText(en.apply))
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops)
+      .toContainEqual({ op: 'set', path: ['providers', 'openai', 'reasoning'], value: 'high' })
+  })
+
   it('adds, edits, and removes rows without storing emptied optional fields', async () => {
     const { mutate } = await mountSection()
     openEditor('openai')
@@ -834,11 +847,12 @@ describe('hand-declared providers', () => {
     cleanup()
 
     // A shipped route's models each carry their own protocol, so its editor
-    // offers no route-level protocol to override them with.
+    // offers no route-level protocol to override them with. pi-ai routes do
+    // expose the provider-level default thinking effort (`profile.reasoning`).
     await mountSection({ providers: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } } })
     openEditor('openai')
     fireEvent.click(screen.getByText(en.customized))
-    expect(fields()).toEqual([en.keyInput, en.providerEnabled, en.baseUrl])
+    expect(fields()).toEqual([en.keyInput, en.providerEnabled, en.baseUrl, en.defaultThinkingEffort])
     cleanup()
 
     // A hand-declared route named its own protocol at creation, so editing it
@@ -854,6 +868,7 @@ describe('hand-declared providers', () => {
       en.customDisplayName,
       en.baseUrl,
       en.customApi,
+      en.defaultThinkingEffort,
     ])
   })
 

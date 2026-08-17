@@ -267,3 +267,58 @@ describe('SettingsPanel navigation', () => {
     expect(listeners.size).toBe(0)
   })
 })
+
+describe('SettingsPanel resize grip', () => {
+  const STORAGE_KEY = 'dsh.settings.panelWidth'
+  const DEFAULT_WIDTH = 800
+  const MIN_WIDTH = 480
+
+  afterEach(() => { localStorage.clear() })
+
+  it('renders a resize separator on the panel right edge', () => {
+    mount()
+    openPanel()
+    const grip = screen.getByRole('separator')
+    expect(grip.getAttribute('aria-orientation')).toBe('vertical')
+  })
+
+  it('widens the panel on a rightward pointer drag and persists the width', () => {
+    mount()
+    openPanel()
+    const grip = screen.getByRole('separator')
+    const panel = screen.getByRole('dialog')
+
+    fireEvent.pointerDown(grip, { clientX: DEFAULT_WIDTH, pointerId: 1 })
+    fireEvent.pointerMove(grip, { clientX: DEFAULT_WIDTH + 80, pointerId: 1 })
+    fireEvent.pointerUp(grip, { clientX: DEFAULT_WIDTH + 80, pointerId: 1 })
+
+    const style = (panel as HTMLElement).style.width
+    expect(style).toBe(`${String(DEFAULT_WIDTH + 80)}px`)
+    expect(Number(localStorage.getItem(STORAGE_KEY))).toBe(DEFAULT_WIDTH + 80)
+  })
+
+  it('clamps a leftward drag at the minimum width', () => {
+    mount()
+    openPanel()
+    const grip = screen.getByRole('separator')
+    const panel = screen.getByRole('dialog')
+
+    fireEvent.pointerDown(grip, { clientX: DEFAULT_WIDTH, pointerId: 1 })
+    fireEvent.pointerMove(grip, { clientX: DEFAULT_WIDTH - 600, pointerId: 1 })
+    fireEvent.pointerUp(grip, { clientX: DEFAULT_WIDTH - 600, pointerId: 1 })
+
+    expect((panel as HTMLElement).style.width).toBe(`${String(MIN_WIDTH)}px`)
+  })
+
+  it('narrows and widens with Arrow keys', () => {
+    mount()
+    openPanel()
+    const grip = screen.getByRole('separator')
+    const panel = screen.getByRole('dialog')
+
+    fireEvent.keyDown(grip, { key: 'ArrowLeft' })
+    expect(Number((panel as HTMLElement).style.width.replace('px', ''))).toBe(DEFAULT_WIDTH - 16)
+    fireEvent.keyDown(grip, { key: 'ArrowRight' })
+    expect(Number((panel as HTMLElement).style.width.replace('px', ''))).toBe(DEFAULT_WIDTH)
+  })
+})

@@ -13,9 +13,11 @@
  */
 
 import { useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import type { IApiClient } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, IconPlusOutline16, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button, IconChevronDownOutline14, IconChevronUpOutline14, IconPlusOutline16, Modal,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-web-react'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { deriveKeyRef, messageOf, protocolChoices, providerUsable } from './store.ts'
@@ -185,6 +187,11 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
   const [savedTarget, setSavedTarget] = useState<ProviderIdentity | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
   const [dismissedSetup, setDismissedSetup] = useState<ReadonlySet<string>>(() => new Set())
+  // Pointer-drag reorder: the provider being dragged, and the provider it was
+  // dropped onto. Set on pointerup; the list re-renders from the persisted
+  // order on the next snapshot, so this is a transient hint, not the source
+  // of truth.
+  const [draggingProvider, setDraggingProvider] = useState<string | undefined>(undefined)
 
   const announceSaved = (target: ProviderIdentity): void => {
     // Announced only once the refreshed directory is in the snapshot the
@@ -262,6 +269,8 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
   // One fact decides both first-run postures on this page and the onboarding
   // step: whether the user already has a provider to talk to.
   const anyUsable = state.rows.some(providerUsable)
+  // Configured rows preserve the store's display order: `state.rows` is already
+  // reconciled against the persisted `providerOrder` in `load()`.
   const configured = state.rows.filter(row => row.configured)
   const addable = state.rows.filter(row => !row.configured && row.entry.settingsNs !== '')
   const addTarget = adding ? editing : undefined
@@ -270,6 +279,36 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
   // one whose schema names the protocols one may speak; without it mounted
   // there is nothing to declare and the entry point stays disabled.
   const protocols = protocolChoices(state.namespaces.get('llm-pi-ai'))
+  const configuredIds = configured.map(row => row.entry.provider)
+
+  /**
+   * Reorder the configured provider list by moving one id one slot up or down,
+   * then persist the result. A no-op move (first row up, last row down) is
+   * skipped so the store is not dirtied without a real change.
+   * @param provider - the route id to move.
+   * @param direction - -1 for up, +1 for down.
+   */
+  const moveProvider = (provider: string, direction: -1 | 1): void => {
+    const index = configuredIds.indexOf(provider)
+    const target = index + direction
+    if (index === -1 || target < 0 || target >= configuredIds.length) return
+    const next = [...configuredIds]
+    const [moved] = next.splice(index, 1)
+    if (moved !== undefined) next.splice(target, 0, moved)
+    controller.setProviderOrder(next)
+  }
+
+  /** Persist a pointer-drag reorder once the user releases the row. */
+  const dropProvider = (draggedProvider: string, ontoProvider: string): void => {
+    if (draggedProvider === ontoProvider) return
+    const from = configuredIds.indexOf(draggedProvider)
+    const to = configuredIds.indexOf(ontoProvider)
+    if (from === -1 || to === -1) return
+    const next = [...configuredIds]
+    const [moved] = next.splice(from, 1)
+    if (moved !== undefined) next.splice(to, 0, moved)
+    controller.setProviderOrder(next)
+  }
 
   return (
     <div className={styles['section']}>
@@ -310,9 +349,69 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
           const credentialMissing = !credentialConfigured
             && row.apiKeyEnv !== undefined
             && row.credential?.configured === false
+          const rowIndex = configuredIds.indexOf(row.entry.provider)
+          const isFirst = rowIndex === 0
+          const isLast = rowIndex === configuredIds.length - 1
+          const isDragging = draggingProvider === row.entry.provider
           return (
-            <li key={row.entry.provider} className={styles['rowCard']}>
+            <li
+              key={row.entry.provider}
+              className={styles['rowCard']}
+              onPointerOver={(event) => {
+                // A drag in flight highlights the row under the pointer as the
+                // drop target; the actual reorder commits on pointerup.
+                if (draggingProvider === undefined || draggingProvider === row.entry.provider) return
+                event.stopPropagation()
+              }}
+              onPointerUp={() => {
+                if (draggingProvider === undefined || draggingProvider === row.entry.provider) return
+                dropProvider(draggingProvider, row.entry.provider)
+                setDraggingProvider(undefined)
+              }}
+            >
               <div className={styles['rowHead']}>
+                <span className={styles['reorderControls']} aria-roledescription={t('dragHandle')}>
+                  <button
+                    type="button"
+                    className={styles['iconButton']}
+                    aria-label={t('moveUp')}
+                    title={t('moveUp')}
+                    disabled={isFirst}
+                    onClick={() => { moveProvider(row.entry.provider, -1) }}
+                  >
+                    <IconChevronUpOutline14 size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles['iconButton']}
+                    aria-label={t('moveDown')}
+                    title={t('moveDown')}
+                    disabled={isLast}
+                    onClick={() => { moveProvider(row.entry.provider, 1) }}
+                  >
+                    <IconChevronDownOutline14 size={14} />
+                  </button>
+                  <span
+                    className={`${styles['dragGrip']} ${isDragging ? styles['dragging'] : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={t('dragHandle')}
+                    aria-pressed={isDragging ? 'true' : 'false'}
+                    onPointerDown={(event: PointerEvent) => {
+                      // Pointer capture lets the drag survive leaving the row's
+                      // box; the drop target is whichever row the pointer is
+                      // over on pointerup (this li's onPointerUp above).
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                      setDraggingProvider(row.entry.provider)
+                    }}
+                    onKeyDown={(event: KeyboardEvent<HTMLSpanElement>) => {
+                      if (event.key === 'ArrowUp') { event.preventDefault(); moveProvider(row.entry.provider, -1) }
+                      else if (event.key === 'ArrowDown') { event.preventDefault(); moveProvider(row.entry.provider, 1) }
+                    }}
+                  >
+                    <span className={styles['dragGripDots']} aria-hidden="true" />
+                  </span>
+                </span>
                 <span className={styles['rowIdentity']}>
                   <span className={styles['rowName']}>{row.entry.displayName}</span>
                   {/* Only the adapter can tell a hand-declared route from a

@@ -44,7 +44,7 @@ function numberOf(model: ModelDraft, key: string): number | undefined {
   return typeof value === 'number' ? value : undefined
 }
 /** Canonical pi-ai thinking levels, kept in adapter order for the editor. */
-const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 type ThinkingLevel = typeof THINKING_LEVELS[number]
 type ThinkingMode = 'inherit' | 'disabled' | 'custom'
 

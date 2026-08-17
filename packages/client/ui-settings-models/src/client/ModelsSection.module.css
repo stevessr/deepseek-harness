@@ -72,6 +72,73 @@
   gap: 10px;
 }
 
+/* Reorder controls: up/down buttons + a drag grip, grouped before the identity. */
+.reorderControls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.iconButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dragGrip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  cursor: grab;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dragGrip:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dragGrip:focus-visible {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: 1px;
+}
+
+.dragGrip.dragging {
+  cursor: grabbing;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* Two stacked dots stand in for a grip glyph without a dedicated icon asset. */
+.dragGripDots {
+  width: 4px;
+  height: 14px;
+  background-image: radial-gradient(circle, currentColor 1.2px, transparent 1.4px);
+  background-size: 4px 5px;
+  background-position: center;
+  background-repeat: repeat-y;
+}
+
 .rowIdentity {
   display: inline-flex;
   align-items: center;

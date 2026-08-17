@@ -1,7 +1,7 @@
 /** Page-store join: directory × namespaces × credentials, with last-good rows on failure. */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RpcResponse } from '@deepseek-ai/dsh-api-remotes/client'
-import { messageOf, ModelsSettingsStore } from '../src/client/store.ts'
+import { messageOf, ModelsSettingsStore, orderRows } from '../src/client/store.ts'
 
 let nextRpc = 0
 function ok<T>(value: T): RpcResponse<T> {
@@ -261,5 +261,35 @@ describe('messageOf', () => {
     expect(messageOf(new Error('connection lost'))).toBe('connection lost')
     expect(messageOf('the host refused')).toBe('the host refused')
     expect(messageOf(undefined)).toBe('undefined')
+  })
+})
+
+describe('provider display order', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  const ids = ['deepseek-official', 'openai', 'anthropic', 'ghost']
+
+  it('preserves the persisted sequence, appending directory entries the order omits', () => {
+    expect(orderRows(ids, ['openai', 'deepseek-official'])).toEqual([
+      'openai', 'deepseek-official', 'anthropic', 'ghost',
+    ])
+  })
+
+  it('drops persisted ids the directory no longer returns', () => {
+    expect(orderRows(['a', 'b'], ['b', 'gone', 'a'])).toEqual(['b', 'a'])
+  })
+
+  it('falls back to directory order when nothing is persisted', () => {
+    expect(orderRows(ids, [])).toEqual(ids)
+  })
+
+  it('persists a reordered sequence and reflects it in the snapshot rows', async () => {
+    vi.stubGlobal('localStorage', new Map<string, string>())
+    const store = new ModelsSettingsStore(api().face)
+    await store.load()
+    const reordered = ['openai', 'anthropic', 'deepseek-official', 'ghost']
+    store.setProviderOrder(reordered)
+    expect(store.store.getSnapshot().providerOrder).toEqual(reordered)
+    expect(store.store.getSnapshot().rows.map(row => row.entry.provider)).toEqual(reordered)
   })
 })
