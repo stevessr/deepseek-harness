@@ -3,6 +3,7 @@ import { EventEmitter, once } from 'node:events'
 import { createServer, request as httpRequest } from 'node:http'
 import { PassThrough, Readable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
 import type { AddressInfo } from 'node:net'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -10,12 +11,16 @@ import type { ApiProxy } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { RpcId, type ClientRequest } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { WebServer, WebRoute, WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
-import { API_PATH, apply, HOST_EVENTS_PATH, inject, MUX_EVENTS_PATH, type HostConnectionHandle } from '../src/index.ts'
+import {
+  API_PATH, apply, HOST_EVENTS_PATH, inject, MUX_EVENTS_PATH,
+  type ConnectionConfig, type HostConnectionHandle,
+} from '../src/index.ts'
 
 /** Structural webServer fake recording both route registries. */
 function fakeHttpServer(
   routes: WebRoute[],
   upgrades: WebUpgradeRoute[],
+  indexTaps: Array<(html: string) => string> = [],
 ): Pick<WebServer, 'register' | 'registerUpgrade' | 'tapIndex' | 'port'> {
   return {
     register(route) {
@@ -29,7 +34,10 @@ function fakeHttpServer(
       upgrades.push(route)
       return () => { upgrades.splice(upgrades.indexOf(route), 1) }
     },
-    tapIndex: () => () => {},
+    tapIndex(tap) {
+      indexTaps.push(tap)
+      return () => { indexTaps.splice(indexTaps.indexOf(tap), 1) }
+    },
     port: 0,
   }
 }
@@ -74,19 +82,21 @@ function fakeResponse(): { response: ServerResponse; state: { status?: number; b
   return { response, state }
 }
 
-async function mounted(config?: { trustedHosts?: string[] }): Promise<{
+async function mounted(config?: ConnectionConfig): Promise<{
   routes: WebRoute[]
   upgrades: WebUpgradeRoute[]
+  indexTaps: Array<(html: string) => string>
   dispose: () => Promise<void>
 }> {
   const ctx = new Context()
   const routes: WebRoute[] = []
   const upgrades: WebUpgradeRoute[] = []
-  ctx.provide('webServer', fakeHttpServer(routes, upgrades) as WebServer)
+  const indexTaps: Array<(html: string) => string> = []
+  ctx.provide('webServer', fakeHttpServer(routes, upgrades, indexTaps) as WebServer)
   ctx.provide('apiProxy', {} as unknown as ApiProxy)
   const fiber = ctx.plugin({ inject: [...inject], apply }, config)
   await fiber.await()
-  return { routes, upgrades, dispose: () => fiber.dispose() }
+  return { routes, upgrades, indexTaps, dispose: () => fiber.dispose() }
 }
 
 describe('connection node half', () => {
@@ -191,6 +201,65 @@ describe('connection node half', () => {
     await routes[0]!.handler(fakeRequest({ host: 'harness.example' }), read.response)
     expect(read.state.status).not.toBe(403)
     await dispose()
+  })
+
+  it('accepts verified Access identity for management but keeps native desktop methods on loopback', async () => {
+    const originalFetch = globalThis.fetch
+    const { privateKey, publicKey } = await generateKeyPair('RS256')
+    const key = {
+      ...await exportJWK(publicKey),
+      alg: 'RS256',
+      kid: 'access-key',
+      use: 'sig',
+    }
+    globalThis.fetch = async (input: URL | RequestInfo) => {
+      expect(String(input)).toBe('https://example.cloudflareaccess.com/cdn-cgi/access/certs')
+      return Response.json({ keys: [key] })
+    }
+    const token = await new SignJWT({ email: 'operator@example.com' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'access-key' })
+      .setIssuer('https://example.cloudflareaccess.com')
+      .setAudience('access-app-audience')
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey)
+    const mountedApp = await mounted({
+      trustedHosts: ['harness.example'],
+      cloudflareAccess: {
+        teamDomain: 'example.cloudflareaccess.com',
+        audience: 'access-app-audience',
+      },
+    })
+    const { routes, indexTaps } = mountedApp
+    try {
+      expect(indexTaps).toHaveLength(1)
+      expect(indexTaps[0]!('<html><head></head></html>'))
+        .toContain('<meta name="dsh-management-auth" content="cloudflare-access" />')
+
+      for (const method of ['settings.describe', 'settings/describe']) {
+        const denied = fakeResponse()
+        await routes[0]!.handler(fakeRequest({ host: 'harness.example' }, `${API_PATH}/${method}`), denied.response)
+        expect(denied.state.status).toBe(403)
+
+        const allowed = fakeResponse()
+        await routes[0]!.handler(fakeRequest({
+          host: 'harness.example',
+          'cf-access-jwt-assertion': token,
+        }, `${API_PATH}/${method}`), allowed.response)
+        expect(allowed.state.status).toBe(404)
+      }
+
+      const native = fakeResponse()
+      await routes[0]!.handler(fakeRequest({
+        host: 'harness.example',
+        'cf-access-jwt-assertion': token,
+      }, `${API_PATH}/host.openPath`), native.response)
+      expect(native.state.status).toBe(403)
+    } finally {
+      await mountedApp.dispose()
+      globalThis.fetch = originalFetch
+    }
+    expect(indexTaps).toHaveLength(0)
   })
 
   it('passes loopback and declared-authority requests through to the bridge', async () => {

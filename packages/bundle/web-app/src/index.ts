@@ -47,12 +47,23 @@ export interface Config {
   surfaceContext: boolean
   /** Explicit `--trusted-host` authorities from this invocation. */
   trustedHosts: string[]
+  /** Cloudflare Access application allowed to authenticate remote management, from `--cloudflare-access-*`. */
+  cloudflareAccess?: { teamDomain: string; audience: string } | undefined
 }
 
 export const Config: z<Config> = z.object({
   printUrl: z.boolean().default(true),
   surfaceContext: z.boolean().default(true),
   trustedHosts: z.array(String).default([]),
+  // Object schemas default missing values to `{}`; the undefined branch keeps
+  // this deployment-only authentication block absent until both flags exist.
+  cloudflareAccess: z.union([
+    z.object({
+      teamDomain: String,
+      audience: String,
+    }),
+    z.const(undefined),
+  ]),
 })
 
 /** Bind-dependent Web values shared by the trust fence and URL display. */
@@ -61,6 +72,8 @@ export interface WebRuntimeValues {
   lanAddresses: string[]
   /** LAN literals followed by explicit invocation authorities. */
   trustedHosts: string[]
+  /** Cloudflare Access application identity passed through to the connection row. */
+  cloudflareAccess?: { teamDomain: string; audience: string } | undefined
 }
 
 /** Environment variable naming the canonical local URL of this Web GUI. */
@@ -77,18 +90,24 @@ const ALL_INTERFACES_HOST = '0.0.0.0'
  *
  * Derived entries are port-less IP literals: DNS rebinding needs an
  * attacker-controlled name, while an IP-literal Host is safe on any port and
- * an OS-assigned port is unknowable before bind.
+ * an OS-assigned port is unknowable before bind. The Cloudflare Access
+ * identity is passed through unchanged; it is not bind-dependent.
  * @param bindHost - the active webserver bind host.
  * @param extra - explicit `--trusted-host` values, in argument order.
- * @returns the LAN display addresses and invocation-derived fence authorities.
+ * @param cloudflareAccess - optional Access application identity from `--cloudflare-access-*`.
+ * @returns the LAN display addresses, invocation-derived fence authorities, and Access identity.
  */
-export function resolveLanTrust(bindHost: string, extra: readonly string[]): WebRuntimeValues {
+export function resolveLanTrust(
+  bindHost: string,
+  extra: readonly string[],
+  cloudflareAccess?: { teamDomain: string; audience: string },
+): WebRuntimeValues {
   const lanAddresses = bindHost === ALL_INTERFACES_HOST
     ? Object.values(networkInterfaces()).flat()
       .filter((iface): iface is NonNullable<typeof iface> => iface !== undefined && iface.family === 'IPv4' && !iface.internal)
       .map(iface => iface.address)
     : []
-  return { lanAddresses, trustedHosts: [...lanAddresses, ...extra] }
+  return { lanAddresses, trustedHosts: [...lanAddresses, ...extra], cloudflareAccess }
 }
 
 /** Model-visible orientation and acceptance boundary for sessions created through `dsh web`. */
@@ -133,7 +152,7 @@ export const internals: { resolveDistIndex: () => string } = { resolveDistIndex 
  * @param config - validated {@link Config}.
  */
 export function apply(ctx: Context, config: Config): void {
-  const runtime = resolveLanTrust(ctx.webServer.host, config.trustedHosts)
+  const runtime = resolveLanTrust(ctx.webServer.host, config.trustedHosts, config.cloudflareAccess)
   // Release dependent rows only after bind-dependent trust has been sampled once.
   ctx.provide(WEB_RUNTIME_SERVICE, runtime)
   ctx.plugin(FrontendStatic, { distIndex: internals.resolveDistIndex() })

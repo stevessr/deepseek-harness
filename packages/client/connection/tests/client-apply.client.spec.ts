@@ -14,6 +14,7 @@ type Win = { location?: { hostname: string; search: string; origin?: string } }
 type WebSocketGlobal = { WebSocket?: typeof WebSocket }
 
 const originalWebSocket = globalThis.WebSocket
+const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 const sockets: FakeWebSocket[] = []
 
 class FakeWebSocket extends EventTarget {
@@ -52,6 +53,8 @@ afterEach(() => {
   sockets.length = 0
   if (originalWebSocket === undefined) delete (globalThis as WebSocketGlobal).WebSocket
   else globalThis.WebSocket = originalWebSocket
+  if (originalDocument === undefined) Reflect.deleteProperty(globalThis, 'document')
+  else Object.defineProperty(globalThis, 'document', originalDocument)
 })
 
 async function mount(): Promise<ConnectionHandle> {
@@ -68,6 +71,7 @@ describe('connection client apply', () => {
     const handle = await mount()
     expect(handle.api).toBeInstanceOf(WebApiClient)
     expect(handle.isLoopback).toBe(true)
+    expect(handle.canManageHost).toBe(true)
   })
 
   it('selects the fixture client under ?fixture (and with no location at all stays real)', async () => {
@@ -79,9 +83,23 @@ describe('connection client apply', () => {
     expect(handle.isLoopback).toBe(true)
   })
 
-  it('reports non-loopback page authority through the connection handle', async () => {
+  it('keeps native loopback and authenticated remote management as separate capabilities', async () => {
     ;(globalThis as Win).location = { hostname: '192.0.2.20', search: '' }
-    expect((await mount()).isLoopback).toBe(false)
+    const remote = await mount()
+    expect(remote.isLoopback).toBe(false)
+    expect(remote.canManageHost).toBe(false)
+
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        querySelector: (selector: string) => selector === 'meta[name="dsh-management-auth"][content="cloudflare-access"]'
+          ? {}
+          : null,
+      },
+    })
+    const authenticated = await mount()
+    expect(authenticated.isLoopback).toBe(false)
+    expect(authenticated.canManageHost).toBe(true)
   })
 
   it('start() hands out one loop, rejects a second consumer, and stop() aborts the streams', async () => {

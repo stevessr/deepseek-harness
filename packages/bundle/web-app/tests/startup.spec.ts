@@ -11,7 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { internals, provideCmdline } from '@deepseek-ai/dsh-cmdline'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply, WEB_STARTUP_SERVICE, type WebStartupValues } from '../src/startup.ts'
 
 /** What one fixture boot observed. */
@@ -58,6 +58,7 @@ export const apply = ctx => globalThis.__webStartupApply(ctx)
     "    host: !!js ctx.webStartup.host ?? '127.0.0.1'",
     '    port: !!js ctx.webStartup.port ?? 3080',
     '    trustedHosts: !!js ctx.webStartup.trustedHosts',
+    '    cloudflareAccess: !!js ctx.webStartup.cloudflareAccess',
     '- id: provider',
     `  name: ${pathToFileURL(join(dir, 'provider.mjs')).href}`,
     '',
@@ -92,11 +93,17 @@ describe('web command-line provider', () => {
       '--port', '8080',
       '--trusted-host', 'lab.internal', 'lab-2.internal',
       '--trusted-host', '10.0.0.9',
+      '--cloudflare-access-team', 'example.cloudflareaccess.com',
+      '--cloudflare-access-audience', 'access-app-audience',
     ])
     expect(values).toEqual({
       host: '127.0.0.1',
       port: 8080,
       trustedHosts: ['lab.internal', 'lab-2.internal', '10.0.0.9'],
+      cloudflareAccess: {
+        teamDomain: 'example.cloudflareaccess.com',
+        audience: 'access-app-audience',
+      },
     })
     expect(observed.readerConfig).toEqual(values)
     expect(observed.exits).toEqual([])
@@ -109,6 +116,7 @@ describe('web command-line provider', () => {
       host: '127.0.0.1',
       port: 3080,
       trustedHosts: [],
+      cloudflareAccess: undefined,
     })
   })
 
@@ -116,9 +124,95 @@ describe('web command-line provider', () => {
     const { values, observed } = await bootProvider(['--help'])
     expect(observed.out).toContain('dsh --profile web')
     expect(observed.out).toContain('--trusted-host')
+    expect(observed.out).toContain('--cloudflare-access-team')
     expect(values).toBeUndefined()
     expect(observed.readerConfig).toBeUndefined()
     expect(observed.exits).toEqual([0])
+  })
+
+  it.each([
+    ['--cloudflare-access-team', 'example.cloudflareaccess.com'],
+    ['--cloudflare-access-audience', 'access-app-audience'],
+  ])('rejects incomplete Cloudflare Access configuration (%s)', async (...args) => {
+    const { values, observed } = await bootProvider(args)
+    expect(observed.out).toContain('must be provided together')
+    expect(values).toBeUndefined()
+    expect(observed.readerConfig).toBeUndefined()
+    expect(observed.exits).toEqual([1])
+  })
+
+  // Environment fallback: `DSH_CLOUDFLARE_ACCESS_TEAM` and
+  // `DSH_CLOUDFLARE_ACCESS_AUDIENCE` name the same application so a tunnel
+  // deployment can be started from a systemd unit or shell rc without spelling
+  // the flags. A flag beats the matching env value (history and --help stay
+  // legitimate); any partial or mixed-source configuration is a typo and is
+  // refused before the service publishes.
+  it('adopts the DSH_CLOUDFLARE_ACCESS_* env pair when the flags are absent', async () => {
+    vi.stubEnv('DSH_CLOUDFLARE_ACCESS_TEAM', 'env-team.cloudflareaccess.com')
+    vi.stubEnv('DSH_CLOUDFLARE_ACCESS_AUDIENCE', 'env-audience')
+    try {
+      const { values, observed } = await bootProvider([])
+      expect(values).toEqual({
+        trustedHosts: [],
+        cloudflareAccess: { teamDomain: 'env-team.cloudflareaccess.com', audience: 'env-audience' },
+      })
+      expect(observed.readerConfig).toEqual({
+        host: '127.0.0.1',
+        port: 3080,
+        trustedHosts: [],
+        cloudflareAccess: { teamDomain: 'env-team.cloudflareaccess.com', audience: 'env-audience' },
+      })
+      expect(observed.exits).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('lets the --cloudflare-access-* flags beat the env pair', async () => {
+    vi.stubEnv('DSH_CLOUDFLARE_ACCESS_TEAM', 'env-team.cloudflareaccess.com')
+    vi.stubEnv('DSH_CLOUDFLARE_ACCESS_AUDIENCE', 'env-audience')
+    try {
+      const { values, observed } = await bootProvider([
+        '--cloudflare-access-team', 'flag-team.cloudflareaccess.com',
+        '--cloudflare-access-audience', 'flag-audience',
+      ])
+      expect(values).toEqual({
+        trustedHosts: [],
+        cloudflareAccess: { teamDomain: 'flag-team.cloudflareaccess.com', audience: 'flag-audience' },
+      })
+      expect(observed.exits).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it.each([
+    ['DSH_CLOUDFLARE_ACCESS_TEAM', 'env-team.cloudflareaccess.com'],
+    ['DSH_CLOUDFLARE_ACCESS_AUDIENCE', 'env-audience'],
+  ])('rejects an incomplete DSH_CLOUDFLARE_ACCESS_* env pair (%s)', async (name, value) => {
+    vi.stubEnv(name, value)
+    try {
+      const { values, observed } = await bootProvider([])
+      expect(observed.out).toContain('must be set together')
+      expect(values).toBeUndefined()
+      expect(observed.readerConfig).toBeUndefined()
+      expect(observed.exits).toEqual([1])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('rejects a flag-supplied team paired with an env-only audience', async () => {
+    vi.stubEnv('DSH_CLOUDFLARE_ACCESS_AUDIENCE', 'env-audience')
+    try {
+      const { values, observed } = await bootProvider(['--cloudflare-access-team', 'flag-team.cloudflareaccess.com'])
+      expect(observed.out).toContain('must be provided together')
+      expect(values).toBeUndefined()
+      expect(observed.readerConfig).toBeUndefined()
+      expect(observed.exits).toEqual([1])
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('rejects a non-numeric port before the consumer activates', async () => {
@@ -136,6 +230,7 @@ describe('web command-line provider', () => {
       host: '0.0.0.0',
       port: 3080,
       trustedHosts: [],
+      cloudflareAccess: undefined,
     })
     expect(observed.exits).toEqual([])
   })

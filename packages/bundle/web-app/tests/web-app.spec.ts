@@ -143,6 +143,23 @@ describe('web-app runtime glue', () => {
     await ctx.fiber.dispose()
   })
 
+  it('passes the Cloudflare Access identity through to webRuntime', async () => {
+    stageDist()
+    const ctx = new Context()
+    ctx.provide('webServer', fakeHttpServer('0.0.0.0').server)
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const identity = { teamDomain: 'example.cloudflareaccess.com', audience: 'access-app-audience' }
+    apply(ctx, new Config({ printUrl: false, surfaceContext: false, trustedHosts: [], cloudflareAccess: identity }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(ctx.get('webRuntime')).toEqual({
+      lanAddresses: ['192.168.1.5'],
+      trustedHosts: ['192.168.1.5'],
+      cloudflareAccess: identity,
+    })
+    expect(log).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
+  })
+
   it('prints the loopback-only URL line when no LAN snapshot exists', async () => {
     stageDist()
     const ctx = new Context()

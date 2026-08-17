@@ -7,7 +7,12 @@ import type { WebRoute, WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
 import { toFetchHandler } from '@deepseek-ai/dsh-host-apiproxy'
 import { API_PATH, HOST_EVENTS_PATH, MUX_EVENTS_PATH } from './api-path.ts'
 import { bridge, DEFAULT_MAX_REQUEST_BODY_BYTES } from './http-bridge.ts'
-import { assertTrustedAuthority, isTrustedApiRequest } from './api-request-trust.ts'
+import { assertTrustedAuthority, isTrustedApiRequest, type ApiTrustRequest } from './api-request-trust.ts'
+import {
+  createCloudflareAccessAuthorizer,
+  type ApiRequestAuthorizer,
+  type CloudflareAccessConfig,
+} from './cloudflare-access.ts'
 import { HostConnectionService } from './rpc-host.ts'
 import { rejectWebSocketUpgrade, WebSocketDownlinks } from './websocket-downlink.ts'
 
@@ -20,6 +25,7 @@ export type {
   HostConnectionRpc,
 } from './rpc.ts'
 export { HostConnectionService } from './rpc-host.ts'
+export type { CloudflareAccessConfig } from './cloudflare-access.ts'
 
 export { API_PATH, HOST_EVENTS_PATH, MUX_EVENTS_PATH } from './api-path.ts'
 
@@ -57,26 +63,37 @@ export interface ConnectionConfig {
    * that is not a bare, canonical authority fails the plugin load.
    */
   trustedHosts?: string[]
+  /** Cloudflare Access application allowed to authenticate remote management requests. */
+  cloudflareAccess?: CloudflareAccessConfig | undefined
   /** Maximum buffered JSON body for every `/api` request. */
   maxRequestBodyBytes?: number
 }
 
 export const Config: z<ConnectionConfig> = z.object({
   trustedHosts: z.array(String).default([]),
+  // Object schemas default missing values to `{}`; the undefined branch keeps
+  // this deployment-only authentication block absent until both flags exist.
+  cloudflareAccess: z.union([
+    z.object({
+      teamDomain: String,
+      audience: String,
+    }),
+    z.const(undefined),
+  ]),
   maxRequestBodyBytes: z.natural().min(1).default(DEFAULT_MAX_REQUEST_BODY_BYTES),
 })
 
 /**
- * Methods gated to loopback even on a trusted-host deployment. Native dialogs
- * act on the host machine; settings, credentials, and MCP OAuth mutate local
- * configuration or authorization state, and READING them is equally
+ * Methods gated to loopback or an authenticated management request. Native
+ * dialogs act on the host machine; settings, credentials, and MCP OAuth mutate
+ * local configuration or authorization state, and READING them is equally
  * privileged — `settings.describe` returns every exposed namespace's
  * configuration and `credentials.describe` reports whether an arbitrary
  * environment-variable name is configured and where from, which is
- * reconnaissance no anonymous caller should have. `trustedHosts` is a
- * DNS-rebinding fence, explicitly not authentication, so the whole
- * management plane stays loopback-same-origin until a real authentication
- * layer exists. `llm.discoverModels` belongs to that plane on both counts: it
+ * reconnaissance no anonymous caller should have. `trustedHosts` remains a
+ * DNS-rebinding fence, explicitly not authentication; a configured Cloudflare
+ * Access application verifies remote management identity separately.
+ * `llm.discoverModels` belongs to that plane on both counts: it
  * carries a draft credential, and it makes the HOST issue a GET to a URL the
  * caller chose and reports back the status or the parsed body — an anonymous
  * LAN caller would have a probe for whatever the host can reach and the
@@ -86,7 +103,14 @@ export const Config: z<ConnectionConfig> = z.object({
  * it carries provider ids, display names, and model lists — no endpoints,
  * keys, or key state — and a LAN client's model picker legitimately needs it.
  */
-const PRIVILEGED_METHODS = new Set([
+const LOOPBACK_METHODS = new Set([
+  'host.pickDirectory',
+  'host.openPath',
+  'settings.openDocument',
+  'agentPreset.openDocument',
+])
+
+const MANAGEMENT_METHODS = new Set([
   // A preset composition names the plugins a session runs, so reading one is
   // reconnaissance; copy and remove rearrange what the deployment offers, and
   // openDocument drives the host desktop — all more than the roster beside
@@ -103,12 +127,8 @@ const PRIVILEGED_METHODS = new Set([
   // process. Pinning the switch would be a fence beside an open gate.
   'agentPreset.read',
   'agentPreset.copy',
-  'agentPreset.openDocument',
   'agentPreset.remove',
-  'host.pickDirectory',
-  'host.openPath',
   'settings.describe',
-  'settings.openDocument',
   'settings.update',
   'settings.replace',
   'settings.mutate',
@@ -122,35 +142,58 @@ const PRIVILEGED_METHODS = new Set([
   'mcp.setToolEnabled',
 ])
 
+type PrivilegedAuthority = 'loopback' | 'management'
+
+function privilegedAuthority(pathname: string): PrivilegedAuthority | undefined {
+  if (!pathname.startsWith(`${API_PATH}/`)) return undefined
+  const endpoint = pathname.slice(API_PATH.length + 1)
+  const segments = endpoint.split('/')
+  const method = segments.length === 2 ? `${segments[0]}.${segments[1]}` : endpoint
+  if (LOOPBACK_METHODS.has(method)) return 'loopback'
+  return MANAGEMENT_METHODS.has(method) ? 'management' : undefined
+}
+
+async function isManagementRequestAuthorized(
+  request: ApiTrustRequest,
+  trustedHosts: readonly string[],
+  authorizer: ApiRequestAuthorizer | undefined,
+): Promise<boolean> {
+  if (isTrustedApiRequest(request, [])) return true
+  return authorizer !== undefined
+    && isTrustedApiRequest(request, trustedHosts)
+    && await authorizer(request)
+}
+
+function injectManagementCapability(html: string): string {
+  const marker = '<meta name="dsh-management-auth" content="cloudflare-access" />'
+  const head = html.indexOf('<head>')
+  return head === -1 ? `${marker}${html}` : `${html.slice(0, head + 6)}${marker}${html.slice(head + 6)}`
+}
+
 /**
  * Mounts the API gateway under the browser transport prefix. Every request on
  * the prefix passes the browser-trust fence first (DNS-rebinding and
  * cross-site defense — [api-request-trust](./api-request-trust.ts));
- * privileged methods additionally pass it with an empty trust list, which
- * pins them to loopback.
+ * configuration methods additionally require loopback or a verified
+ * Cloudflare Access assertion; native desktop methods stay loopback-only.
  * @param ctx - Host plugin context.
  * @param config - resolved plugin config (schema defaults applied).
  */
 export function apply(ctx: Context, config?: ConnectionConfig): void {
   // The Loader resolves schema defaults; hand-built test contexts may pass none.
   const trustedHosts = config?.trustedHosts ?? []
+  const managementAuthorizer = config?.cloudflareAccess === undefined
+    ? undefined
+    : createCloudflareAccessAuthorizer(config.cloudflareAccess)
   const maxRequestBodyBytes = config?.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES
   // Config boundary: a malformed entry fails the load loudly here rather than
   // silently authorizing its hostname prefix at request time.
   for (const entry of trustedHosts) assertTrustedAuthority(entry)
   if (ctx.get('apiProxy') !== undefined) assertImageBodyCapacity(ctx, maxRequestBodyBytes)
   const connection = new HostConnectionService(ctx, trustedHosts)
-  const fetchHandler = connection.createSharedFetchHandler(API_PATH, {
+  const sharedFetchHandler = connection.createSharedFetchHandler(API_PATH, {
     async fetch(request) {
       const pathname = new URL(request.url).pathname
-      const method = pathname.startsWith(`${API_PATH}/`)
-        ? pathname.slice(API_PATH.length + 1)
-        : undefined
-      if (method !== undefined
-        && PRIVILEGED_METHODS.has(method)
-        && !isTrustedApiRequest(request, [])) {
-        return new Response('forbidden', { status: 403 })
-      }
       if (request.method === 'GET' && (pathname === MUX_EVENTS_PATH || pathname === HOST_EVENTS_PATH)) {
         return new Response('upgrade required', {
           status: 426,
@@ -162,6 +205,17 @@ export function apply(ctx: Context, config?: ConnectionConfig): void {
       return toFetchHandler(apiProxy).fetch(request)
     },
   })
+  const fetchHandler = {
+    async fetch(request: Request): Promise<Response> {
+      const authority = privilegedAuthority(new URL(request.url).pathname)
+      const authorized = authority === undefined
+        || authority === 'loopback' && isTrustedApiRequest(request, [])
+        || authority === 'management'
+          && await isManagementRequestAuthorized(request, trustedHosts, managementAuthorizer)
+      if (!authorized) return new Response('forbidden', { status: 403 })
+      return sharedFetchHandler.fetch(request)
+    },
+  }
   const route: WebRoute = {
     kind: 'prefix',
     path: API_PATH,
@@ -175,6 +229,9 @@ export function apply(ctx: Context, config?: ConnectionConfig): void {
     },
   }
   ctx.effect(() => ctx.webServer.register(route), 'client-connection: /api route')
+  if (managementAuthorizer !== undefined) {
+    ctx.effect(() => ctx.webServer.tapIndex(injectManagementCapability), 'client-connection: remote management capability')
+  }
   ctx.inject(['apiProxy'], (apiCtx) => {
     assertImageBodyCapacity(apiCtx, maxRequestBodyBytes)
     const downlinks = new WebSocketDownlinks(apiCtx.apiProxy)

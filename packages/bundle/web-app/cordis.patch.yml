@@ -155,6 +155,7 @@
         printUrl: true
         surfaceContext: true
         trustedHosts: !!js ctx.webStartup.trustedHosts
+        cloudflareAccess: !!js ctx.webStartup.cloudflareAccess
 
     # The client-plugin reload chain, always mounted: it is idle until a
     # rebuild watcher (pnpm run dev:web) actually rewrites client bundles. It
@@ -182,6 +183,11 @@
         # A deployment adding authorities keeps this expression and concatenates
         # its literals, for example: ['app.internal', ...ctx.webRuntime.trustedHosts].
         trustedHosts: !!js ctx.webRuntime.trustedHosts
+        # Cloudflare Access application identity from --cloudflare-access-* (or
+        # the DSH_CLOUDFLARE_ACCESS_* env pair). Absent on a plain loopback
+        # start; present, it makes management methods reachable over a trusted
+        # host behind a verified Access JWT.
+        cloudflareAccess: !!js ctx.webRuntime.cloudflareAccess
 
     # Loopback-only human PTY controls. The bridge delegates ownership to the
     # selected Agent's terminal registry and never accepts trusted-LAN calls.

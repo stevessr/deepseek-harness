@@ -1514,6 +1514,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      jose:
+        specifier: ^6.2.3
+        version: 6.2.3
       ws:
         specifier: ^8.21.0
         version: 8.21.0

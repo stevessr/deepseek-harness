@@ -23,6 +23,8 @@ Web GUI 宿主把每个偏管理性质的 `/api` 方法——`settings.*`、`cre
 
 Web 命令行提供方新增 `--cloudflare-access-team` 与 `--cloudflare-access-audience` flag，以及 `DSH_CLOUDFLARE_ACCESS_TEAM` / `DSH_CLOUDFLARE_ACCESS_AUDIENCE` 环境变量回退，由 `resolveCloudflareAccess` 按单一优先级解析：flag 对胜过环境变量对；任何部分或混合来源的配置都在服务发布之前经 `program.error` 大声失败，与既有"配置错误大声失败"规则一致。
 
+解析出的身份从 `webStartup` 经 `webRuntime` 胶水行（`resolveLanTrust` 在绑定派生的 LAN 信任快照旁原样透传 `cloudflareAccess`）流入 `connection` 行的 `cloudflareAccess` 配置，由 `dsh-client-connection` 插件读取以构建授权器。普通回环启动在每一层都让该字段缺席，因此授权器永不挂载。
+
 ## 曾考虑的替代方案
 
 ### 为何不放宽 trustedHosts 来授权管理？

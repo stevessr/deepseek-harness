@@ -23,6 +23,8 @@ The manifest link in `apps/web/index.html` carries `crossorigin="use-credentials
 
 The web command-line provider gains `--cloudflare-access-team` and `--cloudflare-access-audience` flags and a `DSH_CLOUDFLARE_ACCESS_TEAM` / `DSH_CLOUDFLARE_ACCESS_AUDIENCE` env fallback, resolved by `resolveCloudflareAccess` with a single precedence: a flag pair beats the env pair; any partial or mixed-source configuration fails loudly via `program.error` before the service publishes, matching the existing "misconfiguration fails loud" rule.
 
+The resolved identity flows from `webStartup` through the `webRuntime` glue row (`resolveLanTrust` passes `cloudflareAccess` through unchanged alongside the bind-derived LAN trust snapshot) into the `connection` row's `cloudflareAccess` config, which the `dsh-client-connection` plugin reads to build the authorizer. A plain loopback start leaves the field absent at every layer, so the authorizer never mounts.
+
 ## Alternatives considered
 
 ### Why not widen `trustedHosts` to authorize management?

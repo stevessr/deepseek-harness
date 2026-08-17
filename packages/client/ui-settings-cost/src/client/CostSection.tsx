@@ -483,7 +483,7 @@ function PriceEditorModal(props: PriceEditorModalProps): ReactNode {
           <label className={styles['editorField']}>
             <span className={styles['editorLabel']}>{t('modelId')}</span>
             <Input
-              className={styles['editorInput']}
+              className={styles['editorInput'] ?? ''}
               value={draft.modelId}
               placeholder={t('modelIdPlaceholder')}
               onChange={(event) => { patch('modelId', event.target.value) }}
@@ -492,19 +492,19 @@ function PriceEditorModal(props: PriceEditorModalProps): ReactNode {
         )}
         <label className={styles['editorField']}>
           <span className={styles['editorLabel']}>{t('priceInput')}</span>
-          <Input className={styles['editorInput']} inputMode="decimal" value={draft.input} onChange={(event) => { patch('input', event.target.value) }} />
+          <Input className={styles['editorInput'] ?? ''} inputMode="decimal" value={draft.input} onChange={(event) => { patch('input', event.target.value) }} />
         </label>
         <label className={styles['editorField']}>
           <span className={styles['editorLabel']}>{t('priceOutput')}</span>
-          <Input className={styles['editorInput']} inputMode="decimal" value={draft.output} onChange={(event) => { patch('output', event.target.value) }} />
+          <Input className={styles['editorInput'] ?? ''} inputMode="decimal" value={draft.output} onChange={(event) => { patch('output', event.target.value) }} />
         </label>
         <label className={styles['editorField']}>
           <span className={styles['editorLabel']}>{t('priceCacheRead')}</span>
-          <Input className={styles['editorInput']} inputMode="decimal" value={draft.cacheRead} onChange={(event) => { patch('cacheRead', event.target.value) }} />
+          <Input className={styles['editorInput'] ?? ''} inputMode="decimal" value={draft.cacheRead} onChange={(event) => { patch('cacheRead', event.target.value) }} />
         </label>
         <label className={styles['editorField']}>
           <span className={styles['editorLabel']}>{t('priceCacheWrite')}</span>
-          <Input className={styles['editorInput']} inputMode="decimal" value={draft.cacheWrite} onChange={(event) => { patch('cacheWrite', event.target.value) }} />
+          <Input className={styles['editorInput'] ?? ''} inputMode="decimal" value={draft.cacheWrite} onChange={(event) => { patch('cacheWrite', event.target.value) }} />
         </label>
       </div>
       {validation !== undefined && <p className={styles['error']}>{validation}</p>}

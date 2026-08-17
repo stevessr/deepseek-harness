@@ -62,6 +62,8 @@ export interface ConnectionHandle {
   readonly api: IApiClient
   /** Whether the current page authority is loopback; non-browser contexts default to true. */
   readonly isLoopback: boolean
+  /** Whether settings and credentials may persist through loopback or authenticated remote management. */
+  readonly canManageHost: boolean
   /** Generation-scoped Host facts, including native path-open capability. */
   readonly hostDescription: HostDescriptionSource
   /** Generic logical RPC channels over the same Connection transport. */
@@ -94,6 +96,9 @@ export function apply(ctx: Context): void {
   const fixtureClient = fixture ? new FixtureApiClient() : undefined
   const api: IApiClient = fixtureClient ?? new WebApiClient()
   const rpc = fixtureClient?.rpc ?? createWebConnectionRpc()
+  const isLoopback = pageLocation === undefined || isLoopbackHostname(pageLocation.hostname)
+  const hasRemoteManagement = typeof document !== 'undefined'
+    && document.querySelector('meta[name="dsh-management-auth"][content="cloudflare-access"]') !== null
   let started = false
   let description: HostDescription | undefined
   const descriptionListeners = new Set<() => void>()
@@ -110,7 +115,8 @@ export function apply(ctx: Context): void {
   }
   const handle: ConnectionHandle = {
     api,
-    isLoopback: pageLocation === undefined || isLoopbackHostname(pageLocation.hostname),
+    isLoopback,
+    canManageHost: isLoopback || hasRemoteManagement,
     hostDescription: {
       getSnapshot: () => description,
       subscribe: (listener) => {
