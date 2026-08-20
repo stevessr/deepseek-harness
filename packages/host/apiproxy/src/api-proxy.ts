@@ -56,6 +56,7 @@ import type { SessionRawArtifact } from '@deepseek-ai/dsh-session-persistence'
 import {
   SESSION_SEARCH_RESULT_LIMIT,
   SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS,
+  SESSION_SEARCH_PROVIDER_CALL_LIMIT,
   truncateUnicodeCodePoints,
 } from './api/session-search.ts'
 // Type-only: resolves `ctx.get('sessionProjections')` to the projection registry.
@@ -77,10 +78,6 @@ import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-cordis-host-runner/types'
 // Type-only: resolves ctx.cost for the cost domain.
 import type {} from '@deepseek-ai/dsh-cost'
-import type {} from '@deepseek-ai/dsh-skill'
-// The settings/credentials seams: brand guards run at this wire boundary; the
-// service reads stay optional (`ctx.get`) so a composition without either
-// provider still serves every other domain.
 import { SettingsConflictError, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsDescriptor, SettingsNamespace, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -112,23 +109,8 @@ import {
   inspectApiRemoteSession,
 } from '@deepseek-ai/dsh-api-remotes'
 import { canOpenNativePath, openNativePath, openNativeTextFile } from './native-path-opener.ts'
-
 /** Page size when history is called without maxMessages. */
 const DEFAULT_MAX_MESSAGES = 50
-
-/**
- * Non-model settings namespaces intentionally served to the Web client. The
- * plugin-owned entries (`agent-loop`, `llm-retry`, `shell`, `web-search-deepseek`) are the
- * host-plane sections the plugin configuration page edits; the `skills` namespace is
- * the explicit skill-management section. A namespace absent here answers
- * `settings-not-exposed` even when its owner registered it, so adding a section
- * to that page is a decision made here rather than by the registering plugin.
- * The `mcp` namespace is the WebUI-owned server list and is exposed only when
- * the settings-backed MCP manager is composed.
- */
-_WEB_SETTINGS_NAMESPACES = [
-  'agent-loop', 'llm-retry', 'shell', 'locale', 'permission', 'ui-conversation', 'ui-theme', 'web-search-deepseek', 'mcp', 'skills',
-] as const
 
 /** Bound cold-log stat fan-out and settle each started batch before cancellation returns. */
 const COLD_SUMMARY_BATCH_SIZE = 16

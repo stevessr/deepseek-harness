@@ -36,6 +36,22 @@ export interface ToolBridgeOptions {
 /** State for one sync generation: the current set of disposers keyed by public name. */
 export type ToolDisposers = Map<string, () => void>
 
+/** Secret-free tool metadata retained by the live MCP management surface. */
+export interface McpToolInventoryEntry {
+  /** Server-qualified public name registered with the harness. */
+  name: string
+  /** Description returned by the MCP server, or an empty string. */
+  description: string
+}
+
+/** Process-local selection state applied while synchronizing a server's tools. */
+export interface ToolSyncManagement {
+  /** Public tool names deliberately excluded from registration. */
+  disabledToolNames: ReadonlySet<string>
+  /** Publish the complete fetched inventory after a successful registry swap. */
+  onInventory(tools: readonly McpToolInventoryEntry[]): void
+}
+
 /** Canonical MCP result exposed to Code Mode without discarding protocol blocks. */
 export type McpResult<Structured extends JsonValue = JsonValue> = {
   content: JsonValue[]
@@ -145,9 +161,11 @@ export async function syncTools(
   ctx: Context,
   opts: ToolBridgeOptions,
   previous: ToolDisposers,
+  management?: ToolSyncManagement,
 ): Promise<ToolDisposers> {
   // Phase 1: fetch and build the next generation without touching the registry.
   const definitions = new Map<string, ToolDefinition>()
+  const inventory: McpToolInventoryEntry[] = []
   let cursor: string | undefined
   do {
     const response = await listToolsUncached(client, cursor)
@@ -169,6 +187,7 @@ export async function syncTools(
         tool.execution?.taskSupport === 'required',
         opts,
       ))
+      inventory.push({ name: publicName, description: tool.description ?? '' })
     }
     cursor = response.nextCursor
   } while (cursor)
@@ -178,6 +197,7 @@ export async function syncTools(
   const disposers: ToolDisposers = new Map()
   try {
     for (const [publicName, definition] of definitions) {
+      if (management?.disabledToolNames.has(publicName) === true) continue
       disposers.set(publicName, ctx.tools.register(definition))
     }
   } catch (error) {
@@ -185,10 +205,12 @@ export async function syncTools(
     // registration occupies this server's namespace. Roll back so the model
     // sees either the full generation or none of it — never a partial set.
     for (const dispose of disposers.values()) dispose()
+    management?.onInventory([])
     ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
     if (opts.registrationFailure === 'throw') throw error
     return new Map()
   }
+  management?.onInventory(inventory.map(tool => ({ ...tool })))
   return disposers
 }
 

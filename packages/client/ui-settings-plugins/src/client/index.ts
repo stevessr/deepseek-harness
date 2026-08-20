@@ -223,8 +223,7 @@ export function apply(ctx: ClientContext): void {
     }, AgentLoopCard)
     yield ctx.slots.register({
       name: 'settings.plugin.item',
-      id: 'llm-retry',
-      order: 15,
+      key: RETRY_NS,
       locale: NS,
       inject: () => retry.inject(),
     }, RetryCard)
