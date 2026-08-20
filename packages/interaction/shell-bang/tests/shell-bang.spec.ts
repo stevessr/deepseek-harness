@@ -187,7 +187,7 @@ describe('shell-bang execution records', () => {
     const definition = register.mock.calls[0]?.[0] as CommandDefinition
     const signal = new AbortController().signal
     const agent = { session: { header: { cwd: '/workspace' } } } as unknown as CommandInvocation['agent']
-    const context: CommandInvocation = { commandId: 'command-1' as never, agent, rawInput: ' echo ok', signal }
+    const context: CommandInvocation = { commandId: 'command-1' as never, agent, rawInput: ' echo ok', attachments: [], signal }
     const metadata = definition.runMetadata?.(context)
 
     expect(metadata).toEqual({ shellProfile })
