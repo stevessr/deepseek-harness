@@ -4,22 +4,19 @@ import { describe, expect, it } from 'vitest'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-runtime/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
+import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply, inject, refreshIfLoaded } from '@deepseek-ai/dsh-client-ui-settings-cost/client'
 import { CostSection } from '../src/client/CostSection.tsx'
 import { CostSettingsStore } from '../src/client/store.ts'
-
-// The service reads its initial locale from the browser; these specs assert
-// the shipped Chinese copy, so they state the browser they assume.
-usePinnedBrowserLanguages('zh-CN')
 
 async function bench(isLoopback = true) {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
+  locale.setLocale('zh')
   ctx.provide('locale', locale)
   new TestRemote(ctx)
-  ctx.provide('connection', { api: {}, isLoopback } as never)
+  ctx.provide('connection', { api: {}, isLoopback, canManageHost: isLoopback } as never)
   return { ctx, slots: ctx.get('slots') as SlotRegistry, locale }
 }
 
@@ -50,7 +47,7 @@ describe('ui-settings-cost apply', () => {
       entry.inject as unknown as () => import('../src/client/CostSection.tsx').CostSectionInjected
     )()
     expect(injected.controller).toBeInstanceOf(CostSettingsStore)
-    expect(typeof injected.useSnapshot).toBe('function')
+    expect(injected.hooks.snapshot).toBe(injected.controller.store)
 
     const after = await bench()
     await after.ctx.plugin({ inject: [...inject], apply }).await()

@@ -689,7 +689,7 @@ describe('endpoint interrogation', () => {
     expect(checkboxes().map(box => box.checked)).toEqual([true, false, false])
 
     fireEvent.change(screen.getByLabelText(en.fetchSearch), { target: { value: 'beta' } })
-    fireEvent.click(screen.getByText(en.fetchSelectAll))
+    fireEvent.click(screen.getByText(en.fetchSelectVisible))
     fireEvent.click(screen.getByText(en.fetchAdopt))
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })

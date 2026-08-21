@@ -642,13 +642,9 @@ describe('installLlmReplay (through the real LlmRuntime)', () => {
       maxDelayMs: 1,
       jitterRatio: 0,
     })
-    expect(ctx.llm.providerRetryPolicy('empty')).toMatchObject({
-      mode: 'normal',
-      maxRetries: 5,
-      initialDelayMs: 500,
-      maxDelayMs: 10_000,
-      jitterRatio: 0.1,
-    })
+    // An omitted provider policy is resolved by the optional llm-retry
+    // fallback, not invented by the replay adapter.
+    expect(ctx.llm.providerRetryPolicy('empty')).toBeUndefined()
     expect(await drain(ctx.llm.stream({ provider: 'deepseek', model: 'pro', messages: [] }))).toEqual(TEXT_CHUNKS)
 
     dispose()

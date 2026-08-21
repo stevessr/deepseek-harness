@@ -69,6 +69,7 @@ async function boot(): Promise<Context> {
   } as unknown as NonNullable<typeof context.loader.internal>
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
+  context.locale.setLocale('zh')
   return context
 }
 

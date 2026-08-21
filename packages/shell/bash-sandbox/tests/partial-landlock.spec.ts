@@ -170,16 +170,19 @@ describe('partial Landlock runner-failure classification', () => {
       expect(background).not.toBeInstanceOf(SandboxUnavailableError)
     } else {
       expect(foreground).toMatchObject({
-        exitCode: 127,
         signal: null,
         sandbox: { mode: 'read-only', denied: false, enforcement: 'full' },
       })
+      // Linux retries a no-shebang executable through /bin/sh; the resulting
+      // status is shell-dependent, so only require the ordinary child failure.
+      const foregroundExitCode = (foreground as { exitCode: number }).exitCode
+      expect(foregroundExitCode).not.toBe(0)
       expect((foreground as { stderr: { text: string } }).stderr.text.length).toBeGreaterThan(0)
 
       const background = bash.start(bash.resolve(request))
       await background.done
       expect(background.status).toBe('completed')
-      expect(background.exitCode).toBe(127)
+      expect(background.exitCode).toBe(foregroundExitCode)
       expect(background.signal).toBeNull()
       expect(background.sandbox).toEqual({ mode: 'read-only', denied: false, enforcement: 'full' })
       const output = background.readOutput().delta

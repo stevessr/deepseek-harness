@@ -21,9 +21,6 @@
       "path": "../ui-primitives"
     },
     {
-      "path": "../ui-renderer"
-    },
-    {
       "path": "../ui-settings"
     },
     {

@@ -130,11 +130,13 @@ describe('web command-line provider', () => {
       cloudflareAccess: { teamDomain: 'config-team.cloudflareaccess.com', audience: 'config-audience' },
     })
     expect(values).toEqual({
+      openBrowser: true,
       trustedHosts: [],
       cloudflareAccess: { teamDomain: 'config-team.cloudflareaccess.com', audience: 'config-audience' },
     })
     expect(observed.readerConfig).toEqual({
       host: '127.0.0.1',
+      openBrowser: true,
       port: 3080,
       trustedHosts: [],
       cloudflareAccess: { teamDomain: 'config-team.cloudflareaccess.com', audience: 'config-audience' },
@@ -176,11 +178,13 @@ describe('web command-line provider', () => {
     try {
       const { values, observed } = await bootProvider([])
       expect(values).toEqual({
+        openBrowser: true,
         trustedHosts: [],
         cloudflareAccess: { teamDomain: 'env-team.cloudflareaccess.com', audience: 'env-audience' },
       })
       expect(observed.readerConfig).toEqual({
         host: '127.0.0.1',
+        openBrowser: true,
         port: 3080,
         trustedHosts: [],
         cloudflareAccess: { teamDomain: 'env-team.cloudflareaccess.com', audience: 'env-audience' },
@@ -200,6 +204,7 @@ describe('web command-line provider', () => {
         '--cloudflare-access-audience', 'flag-audience',
       ])
       expect(values).toEqual({
+        openBrowser: true,
         trustedHosts: [],
         cloudflareAccess: { teamDomain: 'flag-team.cloudflareaccess.com', audience: 'flag-audience' },
       })
@@ -248,9 +253,10 @@ describe('web command-line provider', () => {
 
   it('publishes the all-interfaces host for LAN serving', async () => {
     const { values, observed } = await bootProvider(['--host', '0.0.0.0'])
-    expect(values).toEqual({ host: '0.0.0.0', trustedHosts: [] })
+    expect(values).toEqual({ host: '0.0.0.0', openBrowser: true, trustedHosts: [] })
     expect(observed.readerConfig).toEqual({
       host: '0.0.0.0',
+      openBrowser: true,
       port: 3080,
       trustedHosts: [],
       cloudflareAccess: undefined,

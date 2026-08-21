@@ -17,14 +17,12 @@ import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionListState, WorkspaceListState } from '@deepseek-ai/dsh-client-runtime/client'
 import { Button, IconPlusOutline16, Input, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { Area, AreaChart, CartesianGrid, Line, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import {
   CostSettingsStore, DEFAULT_COST_SELECTION, formatBucketLabel, formatTokens, formatUsd, totalInputTokens,
   type CostUsageSelection,
 } from './store.ts'
-import type { CostSettingsState } from './store.ts'
 import type { en } from './locales.ts'
 import styles from './CostSection.module.css'
 
@@ -35,8 +33,10 @@ export type CostT = (key: keyof typeof en) => string
 export interface CostSectionInjected {
   /** The page store (loaded on mount, refreshed on pushed invalidations). */
   controller: CostSettingsStore
-  /** uSES subscription hook bound to the store. */
-  useSnapshot: SnapshotSelectorHook<CostSettingsState>
+  /** Controller snapshot source bound by the UI renderer as useSnapshot. */
+  hooks: {
+    snapshot: CostSettingsStore['store']
+  }
 }
 
 /** Props delivered by the slot outlet through the four framework shares. */
@@ -44,6 +44,8 @@ export type CostSectionProps =
   PropsRuntime<'settings.section'>
   & PropsLocale<'settings.cost'>
   & InjectFace<CostSectionInjected>
+
+type BoundCostSectionInjected = InjectFace<CostSectionInjected>
 
 /** One labeled figure in the summary strip. */
 function StatCell({ label, value }: { label: string; value: string }): ReactNode {
@@ -530,9 +532,9 @@ interface SessionPickerItem {
   workspacePath?: string
 }
 
-function Loaded({ injected, runtime, t }: { injected: CostSectionInjected; runtime: CostSectionProps; t: CostT }): ReactNode {
-  const { controller } = injected
-  const state = injected.useSnapshot(snapshot => snapshot)
+function Loaded({ injected, runtime, t }: { injected: BoundCostSectionInjected; runtime: CostSectionProps; t: CostT }): ReactNode {
+  const { controller, useSnapshot } = injected
+  const state = useSnapshot(snapshot => snapshot)
   useEffect(() => {
     if (state.status === 'idle') void controller.load()
   }, [controller, state.status])

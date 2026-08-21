@@ -403,6 +403,17 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     })
   }
 
+  const allCandidatesPicked = candidates !== undefined
+    && candidates.length > 0
+    && candidates.every(candidate => picked.has(candidate.id))
+
+  const toggleAllCandidates = (): void => {
+    if (candidates === undefined) return
+    setPicked(candidates.every(candidate => picked.has(candidate.id))
+      ? new Set()
+      : new Set(candidates.map(candidate => candidate.id)))
+  }
+
 
   // A route the adapter already describes answers without an endpoint; only a
   // draft with neither has nothing to ask about.
@@ -647,8 +658,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
             />
           </label>
           <div className={styles['candidateActions']}>
+            <button type="button" className={styles['linkButton']} disabled={visibleCandidates.length === 0} onClick={toggleAllCandidates}>
+              {t(allCandidatesPicked ? 'fetchDeselectAll' : 'fetchSelectAll')}
+            </button>
             <button type="button" className={styles['linkButton']} disabled={visibleCandidates.length === 0} onClick={() => { setVisiblePicked('all') }}>
-              {t('fetchSelectAll')}
+              {t('fetchSelectVisible')}
             </button>
             <button type="button" className={styles['linkButton']} disabled={visibleCandidates.length === 0} onClick={() => { setVisiblePicked('none') }}>
               {t('fetchSelectNone')}

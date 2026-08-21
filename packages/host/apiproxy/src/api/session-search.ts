@@ -5,7 +5,7 @@ export const SESSION_SEARCH_RESULT_LIMIT = 20
 export const SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS = 240
 
 /** Maximum number of provider calls per sidebar search request. */
-export const SESSION_SEARCH_PROVIDER_CALL_LIMIT = 10
+export const SESSION_SEARCH_PROVIDER_CALL_LIMIT = 100
 
 /**
  * Return the longest prefix containing at most `maximum` Unicode code points.

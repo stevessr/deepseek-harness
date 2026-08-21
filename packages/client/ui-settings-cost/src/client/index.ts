@@ -6,7 +6,6 @@
  */
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-api-remotes/client'
-import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the shell's SlotMap merge (the 'settings.section' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -56,11 +55,10 @@ export function apply(ctx: ClientContext): void {
 
   const connection = ctx.get('connection') as ConnectionHandle
   const controller = new CostSettingsStore(connection.api)
-  const useSnapshot = bindSnapshotSelector(controller.store)
   const t = ctx.locale.bind(NS) as CostT
   const injected = (): CostSectionInjected => ({
     controller,
-    useSnapshot,
+    hooks: { snapshot: controller.store },
   })
 
   ctx.effect(() => {

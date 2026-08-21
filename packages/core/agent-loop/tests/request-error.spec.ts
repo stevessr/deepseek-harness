@@ -91,10 +91,9 @@ describe('agent/request-error', () => {
       },
     ])
     expect(agent.session.events.filter(event => event.type === 'turn/start')).toHaveLength(1)
-    expect(seen.map(item => item.retryPolicy)).toEqual([
-      expect.objectContaining({ mode: 'normal' }),
-      expect.objectContaining({ mode: 'normal' }),
-    ])
+    // The event carries only an adapter-owned policy. The mock adapter omits
+    // one; llm-retry resolves its fallback separately when composed.
+    expect(seen.map(item => item.retryPolicy)).toEqual([undefined, undefined])
     expect(statuses).toEqual(['running', 'idle'])
   })
 
