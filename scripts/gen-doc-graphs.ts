@@ -67,6 +67,7 @@ const GROUP_ORDER = [
   'core',
   'typert',
   'goal',
+  'experimental',
   'process',
   'bash',
   'pty',
@@ -247,6 +248,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations, while the model consumer owns workspace authority and cursor-free rendering.',
   },
   {
+    key: 'fileReferences',
+    pkg: 'file-reference',
+    title: 'File reference discovery',
+    mode: 'seam',
+    implementations: ['file-reference-local'],
+    note: 'The interface returns path-only completion candidates within the addressed Agent cwd through its unary Remote contract; providers own namespace access and ranking without reading file contents.',
+  },
+  {
     key: 'sessionReferenceResolver',
     pkg: 'session-reference',
     title: 'Cross-session snapshot preparation',
@@ -332,6 +341,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies.',
   },
   {
+    key: 'skillManager',
+    pkg: 'skill-manager',
+    title: 'Per-skill settings manager',
+    mode: 'core',
+    consumers: ['skill', 'ui-settings-skills'],
+    note: 'Owns persisted per-skill invocation modes and the grouped inventory Remote; the skill registry applies the policy and the WebUI edits it.',
+  },
+  {
     key: 'agents',
     pkg: 'agent',
     title: 'Agent service',
@@ -378,6 +395,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     implementations: ['subprocess-local', 'subprocess-e2b'],
     consumers: ['bash-local', 'bash-sandbox', 'terminal-bash', 'lsp-stdio', 'subagent-acp', 'subagent-codex', 'subagent-claude-code'],
     note: 'The bash executors, the PTY shell backend, the LSP host, and the out-of-process ACP, Codex, and Claude Code subagent backends spawn through ctx.subprocess; the service owns process coordinates, tree/session lifetime, stdio dispositions, terminal mechanics, and kill escalation.',
+  },
+  {
+    key: 'ssh',
+    pkg: 'ssh',
+    title: 'OpenSSH connection service',
+    mode: 'core',
+    note: 'Owns the configured local OpenSSH client and remote command lifecycle; the package-local remote filesystem and bash providers use it without exposing SSH fields to model-facing contracts.',
   },
   {
     key: 'shell',
@@ -476,6 +500,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     implementations: ['subagent-spawn-in-process', 'subagent-fork-in-process', 'subagent-acp', 'subagent-codex', 'subagent-claude-code', 'subagent-dsh-sdk'],
     consumers: ['tool-subagent', 'tool-subagent-control', 'tool-ralph'],
     note: 'Providers implement transports; the service also owns optional Activation-based continuation orchestration, tool-subagent selects one-shot or continuable delegation, tool-subagent-control delivers follow-ups, and tool-ralph requires one fresh structured-output route.',
+  },
+  {
+    key: 'agentTeams',
+    pkg: 'agent-team',
+    title: 'Agent Teams coordination domain',
+    mode: 'core',
+    consumers: ['tool-agent-team'],
+    note: 'Owns the implicit-root roster, durable peer mailbox, shared task DAG, and continuable-child lifecycle; tool-agent-team contributes the scoped model policy and controls.',
   },
   {
     key: 'jobs',

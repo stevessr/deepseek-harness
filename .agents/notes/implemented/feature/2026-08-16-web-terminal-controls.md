@@ -14,6 +14,11 @@ The Web GUI terminal plugin exposed a sidebar footer button even though the term
 
 The terminal settings use the shared page menu primitive for the default shell and each custom shell path's completion grammar. The trigger uses the page token colors, capsule radius, focus ring, disabled state, selected item, and portal menu behavior instead of a browser-native select.
 
+## Alternatives considered
+
+- Keep the sidebar footer action — this would expose a page-level overlay through a navigation-only control and would require the sidebar to own terminal UI state.
+- Keep native selects — this would preserve browser defaults but leave terminal settings visually and behaviorally inconsistent with the shared settings menus.
+
 ## Consequences
 
 The terminal overlay no longer has a page-provided open button, so hosts decide how to expose or mount the overlay. Shell settings retain keyboard-accessible menu selection and preserve the existing JSON edit/reset flow for execution objects and custom paths. Generic settings selectors remain unchanged outside the terminal controls.

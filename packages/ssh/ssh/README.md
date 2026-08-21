@@ -18,7 +18,7 @@ The filesystem row accepts `cwd`, an absolute POSIX path or an `ssh://host/path`
 
 #### What the model sees
 
-The model sees the same filesystem and shell tool contracts as a local deployment. Tool results contain paths from the remote POSIX execution world; the transport and SSH connection fields are not added to prompts or tool schemas.
+The model sees the same `SshFileSystem` and shell tool contracts as a local deployment. Tool results contain paths from the remote POSIX execution world; the transport and SSH connection fields are not added to prompts or tool schemas.
 
 #### Token effect
 
@@ -28,7 +28,7 @@ Remote transport does not add prompt sections or tool fields. Token use follows 
 
 Connection configuration is not injected into model requests. Remote command output can change normal tool-result content and therefore the usual request cache prefix.
 
-## Security and limitations
+## Known Limitations and Deferred Work
 
 - OpenSSH runs locally, so the deployment host must provide an `ssh` executable and credentials that work without an interactive password prompt.
 - Remote providers require a POSIX shell with `readlink`, GNU-style `stat`, `base64`, `mktemp`, and standard file utilities. Windows OpenSSH targets need a separate provider.

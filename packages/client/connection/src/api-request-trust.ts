@@ -21,7 +21,12 @@ export interface ApiTrustRequest {
   headers: IncomingHttpHeaders | Headers
 }
 
-/** Read one single-valued request header from Node HTTP or Fetch headers. */
+/**
+ * Read one single-valued request header from Node HTTP or Fetch headers.
+ * @param headers - Node HTTP or Fetch request headers.
+ * @param name - Header name to read.
+ * @returns The string header value, or undefined for a multi-valued or absent header.
+ */
 export function apiRequestHeader(headers: IncomingHttpHeaders | Headers, name: string): string | undefined {
   if (headers instanceof Headers) return headers.get(name) ?? undefined
   const value = headers[name]

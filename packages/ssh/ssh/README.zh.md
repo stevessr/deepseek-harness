@@ -12,23 +12,23 @@
 
 文件系统行接受绝对 POSIX 路径或 `ssh://host/path` 工作区 URI 形式的 `cwd`，以及用于整文件文本读取的正数字节上限 `maxReadBytes`。需要工作区注册表保留远程工作区身份时，将该 URI 作为 Session 的 `cwd`。文件身份、版本、目录列表、读取、原子写入和字面编辑均通过远程命令完成；提供方返回 `ssh://` 文件 URL，而不是本地 `file://` URL。
 
-## Model Experience
+## 模型体验
 
 ### 远程文件和命令
 
-#### What the model sees
+#### 模型看到的内容
 
-模型看到的文件系统和 Shell 工具契约与本地部署相同。工具结果包含远程 POSIX 执行世界中的路径；传输方式和 SSH 连接字段不会加入提示词或工具 schema。
+模型看到的 `SshFileSystem` 和 Shell 工具契约与本地部署相同。工具结果包含远程 POSIX 执行世界中的路径；传输方式和 SSH 连接字段不会加入提示词或工具 schema。
 
-#### Token effect
+#### Token 影响
 
 远程传输不会增加提示词 section 或工具字段。Token 用量遵循现有文件系统和 Shell 工具结果。
 
-#### KV Cache effect
+#### KV Cache 影响
 
 连接配置不会注入模型请求。远程命令输出可能改变通常的工具结果内容，因此会产生正常的请求缓存前缀变化。
 
-## 安全性和限制
+## 已知限制与暂缓事项
 
 - OpenSSH 在本地运行，因此部署主机必须提供 `ssh` 可执行文件，并且凭据必须能在无交互密码提示的情况下使用。
 - 远程提供方要求 POSIX Shell 以及 `readlink`、GNU 风格 `stat`、`base64`、`mktemp` 和标准文件工具。Windows OpenSSH 目标需要单独的提供方。

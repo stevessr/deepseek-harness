@@ -68,7 +68,14 @@ const LAYOUT_CHILDREN = {
 
 async function bench(nodes: ToolResultNode[]) {
   const runtime = await SlotTestRuntime.create()
-  runtime.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
+  runtime.provide('connection', {
+    api: { settings: {
+      describe: vi.fn(), openDocument: vi.fn(), update: vi.fn(), replace: vi.fn(), mutate: vi.fn(),
+    } } as never,
+    isLoopback: false,
+    canManageHost: false,
+    hostDescription: { getSnapshot: () => undefined, subscribe: () => () => {} },
+  })
   // ui-theme's Appearance row binds a durable scope through these two.
   runtime.provide('remote', { $on: () => () => {} })
   runtime.provide('settingsScope', { bind: () => stubSettingsScope().scope } as never)

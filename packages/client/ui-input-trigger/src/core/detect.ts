@@ -1,10 +1,11 @@
 /**
- * Trigger detection pure core. Scans backward from
- * the caret for a live trigger char under the guard tier and applies the
- * word-boundary rules. A leading `!` owns the complete shell-command line;
- * `/` and `@` keep the single-token word-boundary rules. Zero React / DOM /
- * cordis.
+ * Trigger detection pure core. Scans backward from the caret for a live
+ * trigger char under the guard tier and applies the word-boundary rules. A
+ * leading `!` owns the complete shell-command line; `@` uses the shared file
+ * reference grammar, including open quoted tokens, while `/` keeps the
+ * single-token word-boundary rules. Zero React / DOM / cordis.
  */
+import { activeAtToken } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { TriggerChar } from '../types.ts'
 import type { DetectTrigger } from './contract.ts'
 
@@ -31,12 +32,12 @@ function boundaryOk(draft: string, index: number, char: TriggerChar): boolean {
 }
 
 /**
- * Detect a trigger token at the caret. Scans left from the caret and stops
- * at the first whitespace (the token under edit never spans whitespace);
- * trigger chars failing the guard tier or the word boundary are treated as
- * ordinary token chars and the scan continues (`user@host`, URL slashes).
- * Guard tiers: plain = '/', '@', and a leading '!' live; claimed =
- * '/' and a leading '!' suppressed, '@' live; frozen = none.
+ * Detect a trigger token at the caret. `@` first uses the shared grammar,
+ * including an open quoted token that may span whitespace. Slash detection
+ * scans left to the first whitespace; slashes failing the word boundary are
+ * treated as ordinary token chars and the scan continues (URL slashes).
+ * A leading `!` is live only in the plain tier; claimed suppresses both `/`
+ * and `!` while `@` remains live; frozen suppresses every trigger.
  *
  * @param draft - Full draft text.
  * @param caret - Caret offset into `draft`.
@@ -56,20 +57,33 @@ export const detectTrigger: DetectTrigger = (draft, caret, guard) => {
     return {
       trigger: '!',
       query: draft.slice(leading + 1, caret),
+      quoted: false,
       position: 'leading',
       span: { start: leading, end: caret, draftRev: 0 },
+    }
+  }
+  const at = activeAtToken(draft, caret)
+  if (at !== undefined) {
+    const start = caret - at.prefix.length
+    return {
+      trigger: '@',
+      query: at.query,
+      quoted: at.quoted,
+      position: draft.search(/\S/) === start ? 'leading' : 'inline',
+      span: { start, end: caret, draftRev: 0 },
     }
   }
   for (let i = caret - 1; i >= 0; i--) {
     const ch = draft.charAt(i)
     if (WHITESPACE.test(ch)) return null
-    if (ch !== '/' && ch !== '@') continue
-    if (guard.tier === 'claimed' && ch === '/') continue
+    if (ch !== '/') continue
+    if (guard.tier === 'claimed') continue
     if (!boundaryOk(draft, i, ch)) continue
     return {
       trigger: ch,
       query: draft.slice(i + 1, caret),
-      position: draft.search(/\S/u) === i ? 'leading' : 'inline',
+      quoted: false,
+      position: draft.search(/\S/) === i ? 'leading' : 'inline',
       span: { start: i, end: caret, draftRev: 0 },
     }
   }

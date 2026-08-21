@@ -20,7 +20,15 @@ The inventory also returns an `orphaned` list: persisted override keys that matc
 
 ## Model Experience
 
+### Managed skill policy
+
+#### What the model sees
+
 Effective invocation overrides are applied by `ctx.skills.list()` and `ctx.skills.get()`, so the durable `dsh-tool-skill` catalog, the `skill` tool, and the user `/name` gesture all observe the selected mode without changing their own enforcement code. `name` mode makes catalog entries render as `- \`name\`` with no description; `disabled` and `hidden` remove the skill from the model catalog and loader. Existing sessions republish a replacement catalog on their next step when the persisted mode changes.
+
+#### Token effect
+
+The manager adds no independent prompt text. Its effective mode changes the catalog lines and loaded skill results owned by `dsh-tool-skill`, so those consumers determine the resulting token use.
 
 #### KV Cache effect
 

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-08-16-cloudflare-access-remote-management.md
-2026-08-16-cloudflare-access-remote-management.md: d8c19d69bfd4277cb2d499697b6ad807b1bcc05f
-2026-08-16-cloudflare-access-remote-management.zh.md: 3e73bacae6a8bd26c7dda719bcd6a040c9a8c3f8
+2026-08-16-cloudflare-access-remote-management.md: fb3296db2186c82181c4684602b9c7d3d3ee13d8
+2026-08-16-cloudflare-access-remote-management.zh.md: 790287fb1d088f8c00254ae978e2b397035ea70b

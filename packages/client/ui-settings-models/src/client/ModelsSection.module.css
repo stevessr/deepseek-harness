@@ -739,6 +739,8 @@ select.input {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
+  justify-content: flex-end;
+  margin-bottom: 6px;
 }
 
 .candidateName {

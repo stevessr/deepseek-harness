@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-08-pi-ai-per-model-reasoning-declarations.md
-2026-08-08-pi-ai-per-model-reasoning-declarations.md: 9c7af21d933173ac88e690de45165d48706de021
-2026-08-08-pi-ai-per-model-reasoning-declarations.zh.md: 9af2c5edf332524fef2e03cf0d3cc51a7d0b3dc6
+2026-08-08-pi-ai-per-model-reasoning-declarations.md: 304bf9a447613a86779d3cfd5a6ca3ff5fb07ccd
+2026-08-08-pi-ai-per-model-reasoning-declarations.zh.md: d60dc7b0423885bf4952814f6a4ac00de8c60646

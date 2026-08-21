@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-16-web-terminal-controls.md
-2026-08-16-web-terminal-controls.md: 0559bd0328a16b33b05f81b1357859f9792803ec
-2026-08-16-web-terminal-controls.zh.md: aa7aaf3f73190fbcccb0e9bd052cb1d72436d606
+2026-08-16-web-terminal-controls.md: 5bd335857549fa8bce4abb43ff244c9e22c80536
+2026-08-16-web-terminal-controls.zh.md: ab6e11410d13f0a8b1eceb4745e51a76e7798ba3

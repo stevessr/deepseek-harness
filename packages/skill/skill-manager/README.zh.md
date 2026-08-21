@@ -20,7 +20,15 @@
 
 ## 模型体验
 
+### 受管理的 skill 策略
+
+#### 模型看到的内容
+
 `ctx.skills.list()` 与 `ctx.skills.get()` 应用生效后的调用覆盖项，因此 `dsh-tool-skill` 的持久目录、`skill` 工具和用户 `/name` 手势都会在不变更自身执行代码的情况下遵守所选模式。`name` 模式使目录条目渲染为 `- \`name\`` 且不带描述；`disabled` 与 `hidden` 会从模型目录和加载器中移除该 skill。已有会话会在下一个 step 重新发布替换目录。
+
+#### Token 影响
+
+管理器不添加独立的提示词文本。生效模式会改变由 `dsh-tool-skill` 所有的目录行和已加载 skill 结果，因此最终 token 用量由这些消费方决定。
 
 #### KV Cache 影响
 

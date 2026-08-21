@@ -499,8 +499,11 @@ completePending(serverName: string | undefined, code: string, state: string): Pr
 /**
  * Request a fresh connection generation for one MCP server.
  * @param serverName - configured MCP server namespace.
+ * @param publicOrigin - the browser page origin the user reached the WebUI
+ * through; when present, the OAuth redirect URL follows it so a tunnel
+ * hostname receives the authorization callback instead of the process loopback.
  */
-reconnect(serverName: string): Promise<void>
+reconnect(serverName: string, publicOrigin?: string): Promise<void>
 
 /**
  * Remove saved authorization and restart one OAuth-enabled server.
@@ -533,7 +536,7 @@ attachOAuth(serverName: string, control: McpOAuthControl): void
 register(serverName: string, control: McpOAuthControl | undefined, server: McpOAuthServerControl): () => void
 ```
 
-Source: [`packages/mcp/mcp-client/src/oauth.ts:101`](../../packages/mcp/mcp-client/src/oauth.ts)
+Source: [`packages/mcp/mcp-client/src/oauth.ts:111`](../../packages/mcp/mcp-client/src/oauth.ts)
 
 <a id="ctxtools--toolruntime"></a>
 

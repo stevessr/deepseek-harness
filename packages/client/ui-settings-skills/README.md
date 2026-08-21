@@ -10,7 +10,19 @@ Mode writes go through the client settings scope to the `skills` namespace owned
 
 ## Model Experience
 
-The section writes only settings values; model-visible effects belong to the Host skill-manager. See that package's Model Experience section for catalog, token, and KV-cache effects.
+### Skills settings
+
+#### What the model sees
+
+The section writes only settings values; model-visible effects belong to the Host `@deepseek-ai/dsh-skill-manager` plugin. See that package's Model Experience section for catalog, token, and KV-cache effects.
+
+#### Token effect
+
+This package adds no model-visible text or tool schema; token effects are owned by the Host skill-manager and dsh-tool-skill.
+
+#### KV Cache effect
+
+This package does not assemble requests. A mode change can alter the durable skill catalog through the Host skill-manager, which owns the resulting cache-prefix change.
 
 ## Known Limitations and Deferred Work
 

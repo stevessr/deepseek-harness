@@ -10,7 +10,19 @@ WebUI 的 Skills 设置页。该浏览器插件注册一个 `settings.section` �
 
 ## 模型体验
 
-本设置页只写 settings 值；模型可见的效果属于 Host skill-manager。目录、token 与 KV-cache 影响请参见该包的 Model Experience 章节。
+### Skills 设置
+
+#### 模型看到的内容
+
+本设置页只写 settings 值；模型可见的效果属于 Host `@deepseek-ai/dsh-skill-manager` 插件。目录、token 与 KV-cache 影响请参见该包的 Model Experience 章节。
+
+#### Token 影响
+
+本包不添加模型可见文本或工具 schema；token 影响由 Host skill-manager 与 dsh-tool-skill 负责。
+
+#### KV Cache 影响
+
+本包不组装请求。模式变更可能通过 Host skill-manager 改变持久 skill 目录，后者负责由此产生的缓存前缀变化。
 
 ## Known Limitations and Deferred Work
 
